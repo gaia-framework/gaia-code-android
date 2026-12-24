@@ -17,4 +17,15 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "GAIA Code"
+
 include(":app")
+include(":core:model")
+include(":core:domain")
+include(":core:data")
+include(":core:designsystem")
+include(":feature:session")
+include(":feature:auth")
+include(":feature:review")
+include(":feature:tasks")
+include(":feature:editor")
+include(":feature:workbench")

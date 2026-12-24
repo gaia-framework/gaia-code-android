@@ -10,6 +10,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.gaiaframework.code.CodeReply
+import com.gaiaframework.code.android.core.data.HttpConnections
+import com.gaiaframework.code.android.core.data.HttpWorkspace
+import com.gaiaframework.code.android.core.designsystem.AppTheme
+import com.gaiaframework.code.android.feature.review.Changes
+import com.gaiaframework.code.android.feature.session.Panel
+import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -45,7 +51,7 @@ class HunkUiTest {
             """{"id":"demo","title":"Check results","repository":"Calendar","branch":"topic","host":"Lab","model":"one",
             "state":"review","version":${4 + writes.size},"updatedAt":"now","targetId":"pc","review":${review("head","branch",diff)}}"""
         val client =
-            Workspace { path, body ->
+            HttpWorkspace { path, body ->
                 val result =
                     when (path) {
                         "code/capabilities" -> caps
@@ -83,13 +89,13 @@ class HunkUiTest {
                     }
                 CodeReply(200, result)
             }
-        val model = Studio()
-        runBlocking { model.signIn(client, "local", "demo") }
+        val model = WorkbenchViewModel(HttpConnections)
+        runBlocking { model.pairing.signIn(client, "local", "demo") }
         compose.setContent {
             val ui = model.state.collectAsState().value
-            AppTheme { Changes(ui, model, checkNotNull(ui.selected)) }
+            AppTheme { Changes(ui, model.review, checkNotNull(ui.selected)) }
         }
-        compose.runOnIdle { model.panel(Panel.CHANGES) }
+        compose.runOnIdle { model.editor.panel(Panel.CHANGES) }
         compose.onAllNodesWithText("Stage hunk").assertCountEquals(0)
         compose.onNodeWithText("Unstaged").performClick()
         compose.onAllNodesWithText("Stage hunk").assertCountEquals(2)

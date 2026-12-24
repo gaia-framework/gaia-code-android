@@ -3,6 +3,7 @@ package com.gaiaframework.code.android
 import android.content.Context
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -12,6 +13,9 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import com.gaiaframework.code.android.core.data.GrantStore
+import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert
 import org.junit.Assume
@@ -22,18 +26,18 @@ import org.junit.Test
 class PairingTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val args get() = InstrumentationRegistry.getArguments()
-    private lateinit var model: Studio
+    private lateinit var model: WorkbenchViewModel
     private lateinit var store: GrantStore
 
     private fun initialize() {
         Assume.assumeTrue(args.containsKey("authPort"))
         compose.activityRule.scenario.onActivity {
-            model = ViewModelProvider(it)[Studio::class.java]
+            model = ViewModelProvider(it)[WorkbenchViewModel::class.java]
             store = GrantStore(it.getSharedPreferences("navigation", Context.MODE_PRIVATE))
         }
     }
 
-    private fun waitFor(check: (StudioState) -> Boolean) {
+    private fun waitFor(check: (WorkbenchState) -> Boolean) {
         compose.waitUntil(timeoutMillis = 30000) {
             val ui = model.state.value
             !ui.busy && check(ui)
@@ -49,6 +53,9 @@ class PairingTest {
         val checkbox = compose.onNodeWithText("Stay connected until this pairing expires")
         checkbox.performScrollTo().assertIsOff()
         if (keep) checkbox.performClick()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("Connect").fetchSemanticsNodes().size == 1
+        }
         compose.onNodeWithText("Connect").performScrollTo().performClick()
         waitFor { it.access?.interactive == true }
         Assert.assertEquals(keep, store.present)
@@ -65,7 +72,7 @@ class PairingTest {
         val routine = requireNotNull(model.state.value.catalog).single()
         check(routine.checksOnly)
         compose.onNodeWithText(routine.name).performScrollTo().performClick()
-        compose.onNodeWithText("Configured checks · No model").assertExists()
+        compose.onNodeWithText("Configured checks Â· No model").assertExists()
         compose.onNodeWithText("Run once").performClick()
         waitFor { it.selected != null }
         val task = requireNotNull(model.state.value.selected)
@@ -153,7 +160,7 @@ class PairingTest {
                 .isEmpty(),
         )
         connect(false)
-        compose.runOnIdle { model.disconnect() }
+        compose.runOnIdle { model.pairing.disconnect() }
         waitFor { it.access == null }
         Assert.assertFalse(store.present)
     }

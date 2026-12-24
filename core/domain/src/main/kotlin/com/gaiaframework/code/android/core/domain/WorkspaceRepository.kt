@@ -1,0 +1,109 @@
+package com.gaiaframework.code.android.core.domain
+
+import com.gaiaframework.code.CodeReview
+import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.CodeSessions
+import com.gaiaframework.code.android.core.model.Exchange
+import com.gaiaframework.code.android.core.model.FileBrowser
+import com.gaiaframework.code.android.core.model.FilePage
+import com.gaiaframework.code.android.core.model.Grant
+import com.gaiaframework.code.android.core.model.Shell
+import com.gaiaframework.code.android.core.model.Source
+import com.gaiaframework.code.android.core.model.TerminalResult
+
+/** A single session-scoped repository. SDK actions share its authenticated transport. */
+interface WorkspaceRepository {
+    val sessions: CodeSessions
+
+    suspend fun pair(code: String): Grant
+
+    suspend fun revoke()
+
+    suspend fun tree(
+        s: CodeSession,
+        browser: FileBrowser,
+    ): FilePage
+
+    suspend fun source(
+        s: CodeSession,
+        path: String,
+    ): Source
+
+    suspend fun save(
+        s: CodeSession,
+        source: Source,
+        text: String,
+    ): CodeSession
+
+    suspend fun stage(
+        s: CodeSession,
+        path: String,
+        stage: Boolean,
+        hunk: String? = null,
+    ): CodeSession
+
+    suspend fun preview(
+        s: CodeSession,
+        checkpoint: String,
+    ): CodeReview
+
+    suspend fun restore(
+        s: CodeSession,
+        checkpoint: String,
+    ): CodeSession
+
+    suspend fun snapshot(s: CodeSession): CodeSession
+
+    suspend fun recover(s: CodeSession): CodeSession
+
+    suspend fun discuss(
+        s: CodeSession,
+        question: String? = null,
+    ): List<Exchange>
+
+    suspend fun run(
+        s: CodeSession,
+        input: String,
+    ): TerminalResult
+
+    suspend fun shell(
+        s: CodeSession,
+        op: String,
+        shell: Shell?,
+        line: String? = null,
+    ): Shell
+
+    suspend fun close(
+        s: CodeSession,
+        shell: Shell,
+    )
+}
+
+interface WorkspaceConnections {
+    fun normalize(server: String): String
+
+    fun open(
+        server: String,
+        grant: Grant? = null,
+    ): WorkspaceRepository
+}
+
+interface GrantVault {
+    val server: String
+    val selected: String?
+    val present: Boolean
+
+    fun saveSelection(
+        server: String,
+        session: String?,
+    )
+
+    suspend fun remember(
+        server: String,
+        grant: Grant,
+    )
+
+    suspend fun restore(server: String): Grant
+
+    fun forget()
+}

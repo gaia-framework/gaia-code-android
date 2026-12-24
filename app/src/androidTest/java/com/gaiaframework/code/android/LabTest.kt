@@ -16,6 +16,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gaiaframework.code.ProjectChange
 import com.gaiaframework.code.ReviewScope
+import com.gaiaframework.code.android.feature.session.Panel
+import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import org.junit.Assert
 import org.junit.Assume
 import org.junit.Rule
@@ -24,9 +27,9 @@ import java.io.File
 
 class LabTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-    private lateinit var model: Studio
+    private lateinit var model: WorkbenchViewModel
 
-    private fun ready(check: (StudioState) -> Boolean = { true }) {
+    private fun ready(check: (WorkbenchState) -> Boolean = { true }) {
         compose.waitUntil(timeoutMillis = 60000) {
             val s = model.state.value
             require(s.error == null) { s.error.orEmpty() }
@@ -35,7 +38,7 @@ class LabTest {
         compose.waitForIdle()
     }
 
-    private fun step(action: Studio.() -> Unit) {
+    private fun step(action: WorkbenchViewModel.() -> Unit) {
         compose.runOnIdle { model.action() }
         ready()
     }
@@ -50,7 +53,7 @@ class LabTest {
         scenario.moveToState(Lifecycle.State.CREATED)
         scenario.moveToState(Lifecycle.State.RESUMED)
         scenario.recreate()
-        scenario.onActivity { Assert.assertSame(model, ViewModelProvider(it)[Studio::class.java]) }
+        scenario.onActivity { Assert.assertSame(model, ViewModelProvider(it)[WorkbenchViewModel::class.java]) }
         ready()
     }
 
@@ -67,7 +70,7 @@ class LabTest {
     private fun connect() {
         val args = InstrumentationRegistry.getArguments()
         Assume.assumeTrue(args.containsKey("port"))
-        compose.activityRule.scenario.onActivity { model = ViewModelProvider(it)[Studio::class.java] }
+        compose.activityRule.scenario.onActivity { model = ViewModelProvider(it)[WorkbenchViewModel::class.java] }
         compose.onNodeWithText("Server URL").performTextReplacement("http://127.0.0.1:" + args.getString("port") + "/api/v1/")
         compose.onNodeWithText("Pairing code").performTextInput(requireNotNull(args.getString("nonce")))
         compose
@@ -98,7 +101,7 @@ class LabTest {
     ) {
         val draft = original + "\nLocal draft only"
         try {
-            step { edit(draft) }
+            step { editor.edit(draft) }
             resize(true)
             Assert.assertEquals(
                 item,
@@ -115,8 +118,8 @@ class LabTest {
                     ?.id,
             )
             Assert.assertEquals(draft, model.state.value.buffer)
-            step { edit(original) }
-            step { selectId(null) }
+            step { editor.edit(original) }
+            step { navigation.selectId(null) }
             compose.onNodeWithText("New task").performClick()
             val last = requireNotNull(model.state.value.access).targets.last()
             val details = hasText(last.name) and hasText(last.branch + " · " + last.host)
@@ -136,7 +139,7 @@ class LabTest {
             compose.onNodeWithText("Cancel").performClick()
             ready { it.newTask == null }
         } finally {
-            if (model.state.value.opened != null) step { edit(original) }
+            if (model.state.value.opened != null) step { editor.edit(original) }
         }
     }
 
@@ -145,7 +148,7 @@ class LabTest {
         val item =
             model.state.value.sessions
                 .single()
-        step { selectId(item.id) }
+        step { navigation.selectId(item.id) }
         val session = requireNotNull(model.state.value.selected)
         val target = requireNotNull(model.state.value.access).targets.single { it.id == session.targetId }
         Assert.assertTrue(target.host.startsWith("Local Agent · "))
@@ -155,8 +158,8 @@ class LabTest {
             val alternate = access.models.first { it != session.model }
             compose.onNodeWithText("Model · " + session.model).performScrollTo().performClick()
             compose.onNodeWithText(alternate).performClick()
-            step { draft("Private draft for resize test") }
-            step { refresh() }
+            step { tasks.draft("Private draft for resize test") }
+            step { navigation.refresh() }
             cycle()
             Assert.assertEquals(alternate, model.state.value.turnModel)
             Assert.assertEquals("Private draft for resize test", model.state.value.taskDraft)
@@ -166,7 +169,7 @@ class LabTest {
                     ?.model,
             )
             compose.onNodeWithText("Model · " + alternate).assertExists()
-            step { draft("") }
+            step { tasks.draft("") }
         }
         Assert.assertTrue(session.review?.checks?.isNotEmpty() == true)
         if (target.local) {
@@ -182,7 +185,7 @@ class LabTest {
         capture("local-changes")
         tab("Files")
         val path = requireNotNull(session.review).files.map { it.path }.first { it in model.state.value.files }
-        step { open(path) }
+        step { editor.open(path) }
         Assert.assertEquals(
             path,
             model.state.value.opened
@@ -195,7 +198,7 @@ class LabTest {
                 ?.path,
         )
         verifyResizing(item.id, model.state.value.buffer)
-        step { selectId(null) }
+        step { navigation.selectId(null) }
         compose.onNodeWithText("New task").performClick()
         val row = hasText(target.name) and hasText(target.branch + " · " + target.host)
         compose.onNode(row).performScrollTo().performClick()
@@ -241,31 +244,31 @@ class LabTest {
         if (args.getString("resize") == "true") verifyResizing(item.id, original)
         if (args.getString("exercise") != "true")return
         val updated = original + "\n<!-- Android disposable review -->\n"
-        step { edit(updated) }
+        step { editor.edit(updated) }
         cycle()
         Assert.assertEquals(updated, model.state.value.buffer)
         compose.onNodeWithText("Save").performClick()
         ready { it.panel == Panel.CHANGES }
-        step { scope(ReviewScope.UNSTAGED) }
-        step { stage(requireNotNull(state.value.selected), "docs/testing.md", true) }
-        step { scope(ReviewScope.STAGED) }
+        step { review.scope(ReviewScope.UNSTAGED) }
+        step { review.stage(requireNotNull(state.value.selected), "docs/testing.md", true) }
+        step { review.scope(ReviewScope.STAGED) }
         Assert.assertTrue(
             model.state.value.currentReview!!
                 .diff
                 .contains("Android disposable review"),
         )
-        step { stage(requireNotNull(state.value.selected), "docs/testing.md", false) }
+        step { review.stage(requireNotNull(state.value.selected), "docs/testing.md", false) }
         tab("Files")
-        step { open("docs/testing.md") }
+        step { editor.open("docs/testing.md") }
         Assert.assertEquals(updated, model.state.value.buffer)
-        step { edit(original) }
-        step { save() }
+        step { editor.edit(original) }
+        step { editor.save() }
         tab("Files")
-        step { open("docs/testing.md") }
+        step { editor.open("docs/testing.md") }
         Assert.assertEquals(original, model.state.value.buffer)
         val project = requireNotNull(args.getString("project"))
 
-        fun change(action: ProjectChange) = step { project(requireNotNull(state.value.projects), action) }
+        fun change(action: ProjectChange) = step { navigation.project(requireNotNull(state.value.projects), action) }
         change(ProjectChange.Create(project))
         val group = requireNotNull(model.state.value.projects).projects.single()
         change(ProjectChange.Assign(item.id, group.id))
@@ -292,13 +295,13 @@ class LabTest {
             ready { it.shell?.output?.contains("ANDROID_SHELL_OK") == true }
             capture("shell")
         } finally {
-            step { terminal("close") }
+            step { editor.terminal("close") }
         }
     }
 
     @Test fun startJob() {
         connect()
-        if (model.state.value.selected != null)step { selectId(null) }
+        if (model.state.value.selected != null)step { navigation.selectId(null) }
         compose.onNodeWithText("New task").performClick()
         compose.onNodeWithText("Example App · Terminal lab").performClick()
         compose.onNodeWithText("Model · openai/gpt-6-luna").assertExists()

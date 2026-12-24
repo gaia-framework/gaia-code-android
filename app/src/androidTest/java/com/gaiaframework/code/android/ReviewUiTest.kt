@@ -21,6 +21,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.gaiaframework.code.CodeReply
 import com.gaiaframework.code.CodeReview
 import com.gaiaframework.code.CodeTransport
+import com.gaiaframework.code.android.core.data.CodeHttp
+import com.gaiaframework.code.android.core.data.HttpConnections
+import com.gaiaframework.code.android.core.data.HttpWorkspace
+import com.gaiaframework.code.android.core.data.endpoint
+import com.gaiaframework.code.android.core.designsystem.AppTheme
+import com.gaiaframework.code.android.feature.review.PatchView
+import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
+import com.gaiaframework.code.android.feature.tasks.Start
+import com.gaiaframework.code.android.feature.workbench.Workbench
 import com.gaiaframework.code.patches
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -81,8 +90,8 @@ class ReviewUiTest {
                 reads.add(path)
                 transport.exchange(path, null)
             }
-        val model = Studio()
-        runBlocking { model.signIn(Workspace(readOnly), root.toString(), null) }
+        val model = WorkbenchViewModel(HttpConnections)
+        runBlocking { model.pairing.signIn(HttpWorkspace(readOnly), root.toString(), null) }
         compose.setContent {
             val ui = model.state.collectAsState().value
             AppTheme { Workbench(ui, model) {} }
@@ -113,7 +122,7 @@ class ReviewUiTest {
             "state":"review","version":4,"updatedAt":"now","targetId":"pc"}"""
         var available = false
         val client =
-            Workspace { path, body ->
+            HttpWorkspace { path, body ->
                 check(body == null)
                 when (path) {
                     "code/capabilities" -> CodeReply(200, caps)
@@ -123,8 +132,8 @@ class ReviewUiTest {
                     else -> error(path)
                 }
             }
-        val model = Studio()
-        runBlocking { model.signIn(client, "local", null) }
+        val model = WorkbenchViewModel(HttpConnections)
+        runBlocking { model.pairing.signIn(client, "local", null) }
         compose.setContent {
             val ui = model.state.collectAsState().value
             AppTheme { Workbench(ui, model) {} }
@@ -158,7 +167,7 @@ class ReviewUiTest {
         val checks = """{"sha":"abc","state":"pending","checks":[{"name":"Build","status":"passed"}],"truncated":true}"""
         val writes = mutableListOf<String>()
         val client =
-            Workspace { path, body ->
+            HttpWorkspace { path, body ->
                 if (body != null) writes += body
                 when (path) {
                     "code/capabilities" -> CodeReply(200, caps)
@@ -178,8 +187,8 @@ class ReviewUiTest {
                     else -> error(path)
                 }
             }
-        val studio = Studio()
-        runBlocking { studio.signIn(client, "local", null) }
+        val studio = WorkbenchViewModel(HttpConnections)
+        runBlocking { studio.pairing.signIn(client, "local", null) }
         compose.setContent {
             val ui = studio.state.collectAsState().value
             AppTheme { Workbench(ui, studio) {} }
@@ -246,7 +255,7 @@ diff --git a/both.md b/both.md
         var offline = true
         var submitted: String? = null
         val client =
-            Workspace { path, body ->
+            HttpWorkspace { path, body ->
                 when (path) {
                     "code/capabilities" -> CodeReply(200, caps)
                     "code/sessions" -> CodeReply(200, """{"sessions":[$task]}""")
@@ -268,15 +277,15 @@ diff --git a/both.md b/both.md
                     else -> error(path)
                 }
             }
-        val studio = Studio()
-        runBlocking { studio.signIn(client, "local", "demo") }
+        val studio = WorkbenchViewModel(HttpConnections)
+        runBlocking { studio.pairing.signIn(client, "local", "demo") }
         compose.setContent {
             val ui = studio.state.collectAsState().value
             AppTheme { Workbench(ui, studio) {} }
         }
         compose.onNodeWithText("Local Agent offline", substring = true).assertExists()
         offline = false
-        compose.runOnIdle { studio.refresh() }
+        compose.runOnIdle { studio.navigation.refresh() }
         compose.onNodeWithText("Local Agent offline", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Model · one").performScrollTo().performClick()
         compose.onNodeWithText("two").performClick()
@@ -293,7 +302,7 @@ diff --git a/both.md b/both.md
             "state":"blocked","version":4,"updatedAt":"now","targetId":"pc","interruptedBase":"base"}"""
         val writes = mutableListOf<String>()
         val client =
-            Workspace { path, body ->
+            HttpWorkspace { path, body ->
                 when (path) {
                     "code/capabilities" -> CodeReply(200, caps)
                     "code/sessions" -> CodeReply(200, """{"sessions":[$task]}""")
@@ -317,8 +326,8 @@ diff --git a/both.md b/both.md
                     else -> error(path)
                 }
             }
-        val studio = Studio()
-        runBlocking { studio.signIn(client, "local", "demo") }
+        val studio = WorkbenchViewModel(HttpConnections)
+        runBlocking { studio.pairing.signIn(client, "local", "demo") }
         compose.setContent {
             val ui = studio.state.collectAsState().value
             AppTheme { Workbench(ui, studio) {} }
@@ -342,7 +351,7 @@ diff --git a/both.md b/both.md
             "model":"sample","state":"running","version":1,"updatedAt":"now","targetId":"one"}"""
         val posts = mutableListOf<String>()
         val client =
-            Workspace { path, body ->
+            HttpWorkspace { path, body ->
                 when {
                     path == "code/capabilities" -> CodeReply(200, caps)
                     path == "code/sessions" && body == null -> CodeReply(200, """{"sessions":[]}""")
@@ -353,25 +362,29 @@ diff --git a/both.md b/both.md
                     else -> error("Unexpected request")
                 }
             }
-        val studio = Studio()
-        runBlocking { studio.signIn(client, "local", null) }
-        studio.compose()
+        val studio = WorkbenchViewModel(HttpConnections)
+        runBlocking { studio.pairing.signIn(client, "local", null) }
+        studio.tasks.compose()
         compose.setContent {
             val ui = studio.state.collectAsState().value
-            AppTheme { ui.newTask?.let { Start(requireNotNull(ui.access), studio, it, ui.busy, ui.error) } }
+            AppTheme { ui.newTask?.let { Start(requireNotNull(ui.access), studio.tasks, it, ui.busy, ui.error) } }
         }
         compose.onNodeWithText("Instructions").performTextInput("Review my changes")
         compose.onNodeWithText("Start").performClick()
         compose.onNodeWithText("Review my changes").assertExists()
         compose.onNodeWithText("Retry uses the same request ID.").assertExists()
-        compose.runOnIdle { studio.refresh() }
+        compose.runOnIdle { studio.navigation.refresh() }
         compose.runOnIdle { assertEquals(1, posts.size) }
         compose.onNodeWithText("Retry").performClick()
         compose.onNodeWithText("Instructions").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(2, posts.size)
             assertEquals(posts.first(), posts.last())
-            assertEquals("demo", studio.state.value.selected?.id)
+            assertEquals(
+                "demo",
+                studio.state.value.selected
+                    ?.id,
+            )
         }
     }
 
@@ -381,7 +394,7 @@ diff --git a/both.md b/both.md
             "targets":[{"id":"managed","name":"Calendar","host":"Managed","branch":"main"},
             {"id":"laptop","name":"Calendar","host":"Local Agent · Laptop","branch":"develop","local":true}]}"""
         val client =
-            Workspace { path, body ->
+            HttpWorkspace { path, body ->
                 check(body == null)
                 when (path) {
                     "code/capabilities" -> CodeReply(200, caps)
@@ -389,12 +402,12 @@ diff --git a/both.md b/both.md
                     else -> error("Unexpected request")
                 }
             }
-        val studio = Studio()
-        runBlocking { studio.signIn(client, "local", null) }
-        studio.compose()
+        val studio = WorkbenchViewModel(HttpConnections)
+        runBlocking { studio.pairing.signIn(client, "local", null) }
+        studio.tasks.compose()
         compose.setContent {
             val ui = studio.state.collectAsState().value
-            AppTheme { Start(requireNotNull(ui.access), studio, requireNotNull(ui.newTask)) }
+            AppTheme { Start(requireNotNull(ui.access), studio.tasks, requireNotNull(ui.newTask)) }
         }
         val local = hasText("Calendar") and hasText("develop · Local Agent · Laptop")
         compose.onNode(local).performScrollTo().performClick()

@@ -1,8 +1,46 @@
 # GAIA Code for Android
 
+[Architecture and contributor guide](ARCHITECTURE.md)
+
 GAIA Code is an independently installable Compose client for the local Code pilot.
 The package is `com.gaiaframework.code.android`. It uses a Code-only pairing and
 shares the Kotlin session SDK with the Android Assistant.
+
+## Architecture
+
+The app uses Jetpack Compose and MVVM. `MainActivity` constructs the two
+view models and injects the connection factory and encrypted preference
+store. `CodeApp` collects their state with the activity lifecycle and routes
+an authorized Android handoff. The Android Assistant and this app can be
+built and installed independently.
+
+| Module | Responsibility |
+| --- | --- |
+| `:app` | Activity entry points, signature checks, lifecycle binding and integration tests |
+| `:core:model` | JVM types for files, paging, terminal leases and paired grants alongside the versioned Kotlin SDK |
+| `:core:domain` | JVM interfaces for workspace operations, connection creation and device storage |
+| `:core:data` | OkHttp transport, file decoding, SDK adapter, Android Keystore and navigation preferences |
+| `:core:designsystem` | Theme, toolbar buttons, captions and confirmation dialogs |
+| `:feature:auth` | Pairing form, server selection, opt-in and safe resume selection |
+| `:feature:session` | Workbench state, snapshot reconciliation, access checks and action handlers |
+| `:feature:tasks` | Session navigation, projects, task creation, history, follow-ups, side questions, routines and CI |
+| `:feature:review` | Diff rendering, hunk controls, approval and interrupted checkout recovery |
+| `:feature:editor` | Paged repository search, file editor and remote terminal |
+| `:feature:workbench` | Adaptive navigation, tabs, foreground polling and unsaved-change dialogs |
+
+`PairingViewModel` retains the server and opt-in selection. The one-time
+code stays in the screen and clears on pause. A saved selection can resume
+only on the same server, after a fresh authorization check. An incoming
+handoff takes precedence over that selection.
+
+`WorkbenchViewModel` exposes a read-only `StateFlow<WorkbenchState>`.
+Its pairing, navigation, task, review and editor handlers share one
+session store and the view model's coroutine scope. Workspace actions run
+one at a time. Search cancels superseded reads. Polling observes server
+state without resubmitting commands. The snapshot reducer rejects stale or
+unrelated revisions and keeps unsaved text attached to its original revision.
+The feature modules depend on the domain contracts through the session
+module. Only the app assembles the concrete HTTP and storage adapters.
 
 ## Run locally
 
@@ -14,8 +52,16 @@ repository location, supply `-PpilotRepo=<path>`.
 Push-Location ../android
 .\gradlew.bat :sdk:code:publishPilotPublicationToPilotRepository
 Pop-Location
-.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
+.\gradlew.bat testDebugUnitTest :core:model:test :core:domain:test
+.\gradlew.bat checkKotlinSources ktlintCheck lintDebug
 ```
+
+The version catalog is in `gradle/libs.versions.toml`. Run
+`checkKotlinSources` for all production, test and instrumentation Kotlin
+sources, including Android modules using built-in Kotlin. The separate
+`ktlintCheck` task checks Gradle scripts and JVM source sets.
+`formatKotlinSources` applies source formatting locally.
 
 Install the debug APK on the intended device. In the Assistant, open **More →
 Code preview → Pair GAIA Code** to request a one-time code. Use your trusted

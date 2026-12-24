@@ -57,10 +57,20 @@ async function main() {
   async function verify(label, expectedRotation) {
     for(let i=0;i<12;i++) {
       await wait(650)
-      const xml = '/data/local/tmp/gaia-code-handoff.xml'
-      await asyncShell('uiautomator','dump',xml)
-      const screen = await asyncShell('cat',xml)
-      await asyncShell('rm','-f',xml)
+      // Rotation and resizing can briefly leave UIAutomator without an active window.
+      // Only retry the observation. Never repeat the handoff or a task operation.
+      const xml = '/data/local/tmp/gaia-code-handoff-'+randomUUID()+'.xml'
+      let screen
+      try {
+        const result = await asyncShell('uiautomator','dump',xml)
+        if (!result.includes(xml)) {
+          console.log('Waiting for the active window after a display change')
+          continue
+        }
+        screen = await asyncShell('cat',xml)
+      } finally {
+        await asyncShell('rm','-f',xml)
+      }
       if (screen.includes(label) && (expectedRotation === undefined || screen.includes('rotation="'+expectedRotation+'"'))) return
     }
     throw Error('Failed to display '+label)
@@ -126,6 +136,7 @@ async function main() {
 }
 
 main().catch(e=>{
-  console.error(e.message?.startsWith('Command failed')?'Device command failed near '+e.stack.match(/handoff.cjs:\d+/g)?.slice(0,5):e.message)
+  const command = e.message?.match(/\bshell (wm|cat|rm|am|input|uiautomator)\b/)?.[1]
+  console.error(e.message?.startsWith('Command failed')?'Device command failed: '+(command || 'adb')+' (exit '+e.code+')':e.message)
   process.exitCode=1
 })

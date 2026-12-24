@@ -9,6 +9,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
+import com.gaiaframework.code.android.core.data.CodeHttp
+import com.gaiaframework.code.android.core.data.HttpConnections
+import com.gaiaframework.code.android.core.data.HttpWorkspace
+import com.gaiaframework.code.android.core.data.endpoint
+import com.gaiaframework.code.android.core.designsystem.AppTheme
+import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
+import com.gaiaframework.code.android.feature.workbench.Workbench
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -23,14 +31,14 @@ class FileNavigationTest {
         val port = InstrumentationRegistry.getArguments().getString("peerPort")?.toIntOrNull()
         assumeTrue(port != null)
         val root = endpoint("http://127.0.0.1:$port")
-        val model = Studio()
-        runBlocking { model.signIn(Workspace(CodeHttp(root, "synthetic")), root.toString(), "demo") }
+        val model = WorkbenchViewModel(HttpConnections)
+        runBlocking { model.pairing.signIn(HttpWorkspace(CodeHttp(root, "synthetic")), root.toString(), "demo") }
         compose.setContent {
             val ui = model.state.collectAsState().value
             AppTheme { Workbench(ui, model) {} }
         }
 
-        fun ready(check: (StudioState) -> Boolean) {
+        fun ready(check: (WorkbenchState) -> Boolean) {
             compose.waitUntil(timeoutMillis = 15000) {
                 val ui = model.state.value
                 check(ui) && !ui.busy && !ui.fileBrowser.loading

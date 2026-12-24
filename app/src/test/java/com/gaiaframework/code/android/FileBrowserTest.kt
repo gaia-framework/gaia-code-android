@@ -1,6 +1,12 @@
 package com.gaiaframework.code.android
 
 import com.gaiaframework.code.CodeReply
+import com.gaiaframework.code.android.core.data.HttpConnections
+import com.gaiaframework.code.android.core.data.HttpWorkspace
+import com.gaiaframework.code.android.core.data.decodePage
+import com.gaiaframework.code.android.core.model.FileBrowser
+import com.gaiaframework.code.android.feature.session.Panel
+import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,9 +42,9 @@ class FileBrowserTest {
         "targets":[{"id":"pc","name":"App","host":"Lab","branch":"topic","interactive":true}]}"""
     private val root = "code/sessions/demo/tree?limit=250"
 
-    private suspend fun files(request: suspend (String) -> CodeReply): Studio {
+    private suspend fun files(request: suspend (String) -> CodeReply): WorkbenchViewModel {
         val peer =
-            Workspace { path, body ->
+            HttpWorkspace { path, body ->
                 assertNull(body)
                 when (path) {
                     "code/capabilities" -> CodeReply(200, caps)
@@ -47,9 +53,9 @@ class FileBrowserTest {
                     else -> request(path)
                 }
             }
-        val model = Studio()
-        model.signIn(peer, "local", "demo")
-        model.panel(Panel.FILES)
+        val model = WorkbenchViewModel(HttpConnections)
+        model.pairing.signIn(peer, "local", "demo")
+        model.editor.panel(Panel.FILES)
         return model
     }
 
@@ -67,21 +73,21 @@ class FileBrowserTest {
                         else -> error(path)
                     }
                 }
-            model.searchFiles("A")
+            model.editor.searchFiles("A")
             advanceTimeBy(200)
-            model.searchFiles("A+b/# k&")
+            model.editor.searchFiles("A+b/# k&")
             advanceTimeBy(200)
             assertEquals(listOf(root), calls)
             advanceTimeBy(100)
             assertEquals(listOf("a+B/# k&.kt"), model.state.value.files)
-            model.moveFiles(true)
+            model.editor.moveFiles(true)
             assertEquals(listOf("a+B/# k&2.kt"), model.state.value.files)
             assertEquals(2, model.state.value.fileBrowser.pageNumber)
-            model.moveFiles(true)
-            model.moveFiles(false)
+            model.editor.moveFiles(true)
+            model.editor.moveFiles(false)
             assertEquals(query, calls.last())
             assertEquals(4, calls.size)
-            model.searchFiles("x".repeat(513))
+            model.editor.searchFiles("x".repeat(513))
             assertEquals("A+b/# k&", model.state.value.fileBrowser.query)
         }
 
@@ -94,7 +100,7 @@ class FileBrowserTest {
                 }
             for (repeated in listOf(false, true)) {
                 repeat = repeated
-                model.moveFiles(true)
+                model.editor.moveFiles(true)
                 assertTrue(
                     model.state.value.fileBrowser.error
                         ?.contains("changed") == true,
@@ -103,7 +109,7 @@ class FileBrowserTest {
                     model.state.value.files
                         .isEmpty(),
                 )
-                model.retryFiles()
+                model.editor.retryFiles()
                 assertEquals(listOf("visible"), model.state.value.files)
             }
         }
@@ -126,17 +132,17 @@ class FileBrowserTest {
                         else -> error(path)
                     }
                 }
-            model.open("main")
-            model.edit("unsaved")
-            model.searchFiles("slow")
+            model.editor.open("main")
+            model.editor.edit("unsaved")
+            model.editor.searchFiles("slow")
             advanceTimeBy(300)
             assertFalse(model.state.value.busy)
-            model.searchFiles("fast")
+            model.editor.searchFiles("fast")
             advanceTimeBy(300)
             runCurrent()
             assertTrue(stopped.isCompleted)
             assertEquals(listOf("fast"), model.state.value.files)
-            model.open("fast")
+            model.editor.open("fast")
             assertEquals(
                 "main",
                 model.state.value.opened
@@ -156,7 +162,7 @@ class FileBrowserTest {
                         stopped.complete(Unit)
                     }
                 }
-            model.selectId(null)
+            model.navigation.selectId(null)
             runCurrent()
             assertTrue(stopped.isCompleted)
             assertNull(model.state.value.selected)
