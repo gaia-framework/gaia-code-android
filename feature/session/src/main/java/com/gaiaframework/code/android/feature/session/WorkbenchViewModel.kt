@@ -12,6 +12,7 @@ class WorkbenchViewModel(
     val state = store.state
     val editor = EditorActions(store)
     val navigation = NavigationActions(store, editor)
+    val linked = LinkedActions(store, navigation)
     val tasks = TaskActions(store, navigation)
     val review = ReviewActions(store)
     val pairing = PairingActions(store, connections, navigation)

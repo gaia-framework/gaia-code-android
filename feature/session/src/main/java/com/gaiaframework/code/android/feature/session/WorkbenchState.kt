@@ -41,6 +41,7 @@ data class NewTask(
 }
 
 data class WorkbenchState(
+    val linked: LinkedTasks? = null,
     val catalog: List<CodeRoutine>? = null,
     val hosted: HostedCi? = null,
     val access: CodeCapabilities? = null,
@@ -96,6 +97,16 @@ data class WorkbenchState(
             scope == ReviewScope.BRANCH &&
             selected?.review?.let { !it.truncated && it.revision.isNotBlank() } == true
     val canStartRoutine get() = !busy && !dirty && shell == null && taskDraft.isBlank()
+    val supportsLinks get() = access?.let { it.supported && it.projects && it.canReview } == true
+    val canLink get() =
+        supportsLinks &&
+            canStartRoutine &&
+            question.isBlank() &&
+            line.isBlank() &&
+            newTask == null &&
+            restore == null &&
+            catalog == null &&
+            hosted == null
     val canTerminal get() = interactive && target?.local == false
     val canShell get() = canTerminal && target?.shell == true
     val canRestore get() =
@@ -116,6 +127,7 @@ data class WorkbenchState(
                 access = next,
                 hosted = hosted.takeIf { access == next },
                 catalog = catalog.takeIf { access == next },
+                linked = linked.takeIf { next.canReview && next.projects && next.supported && next.targets == access?.targets },
                 turnModel = next.turnModel(turnModel),
                 diff = diff.takeIf { retainScope },
                 scope = if (retainScope) scope else ReviewScope.BRANCH,

@@ -23,7 +23,7 @@ built and installed independently.
 | `:core:designsystem` | Theme, toolbar buttons, captions and confirmation dialogs |
 | `:feature:auth` | Pairing form, server selection, opt-in and safe resume selection |
 | `:feature:session` | Workbench state, snapshot reconciliation, access checks and action handlers |
-| `:feature:tasks` | Session navigation, projects, task creation, history, follow-ups, side questions, routines and CI |
+| `:feature:tasks` | Session navigation, projects, linked tasks, task creation, history, follow-ups, side questions, routines and CI |
 | `:feature:review` | Diff rendering, hunk controls, approval and interrupted checkout recovery |
 | `:feature:editor` | Paged repository search, file editor and remote terminal |
 | `:feature:workbench` | Adaptive navigation, tabs, foreground polling and unsaved-change dialogs |
@@ -34,9 +34,10 @@ only on the same server, after a fresh authorization check. An incoming
 handoff takes precedence over that selection.
 
 `WorkbenchViewModel` exposes a read-only `StateFlow<WorkbenchState>`.
-Its pairing, navigation, task, review and editor handlers share one
-session store and the view model's coroutine scope. Workspace actions run
-one at a time. Search cancels superseded reads. Polling observes server
+Its pairing, navigation, linked task, task, review and editor handlers share one
+session store and the view model's coroutine scope. The store accepts one
+operation at a time. A paired rerun submits two independent checks within
+one operation. Search cancels superseded reads. Polling observes server
 state without resubmitting commands. The snapshot reducer rejects stale or
 unrelated revisions and keeps unsaved text attached to its original revision.
 The feature modules depend on the domain contracts through the session
@@ -119,6 +120,34 @@ node scripts/pairing.cjs emulator-5582 scripts/isolated-grants.mjs
 node scripts/handoff.cjs emulator-5582
 node scripts/large-files.cjs emulator-5582
 ```
+
+## Linked tasks
+
+On a host with projects and review access, open **Linked tasks** from the
+toolbar. Finish any open draft or terminal session first. Select a project
+or all active tasks and choose two different tasks. Archived versions are
+excluded. Review cards stack on phones and sit side by side in wider windows.
+Expand a summary, changed files or saved check output to inspect either task.
+
+**Rerun checks** acts on one task. **Rerun both checks** submits two
+independent requests. If one response goes missing, **Retry request** reuses
+its original request ID. Refresh to see current status. No action runs on
+reconnect. On hosts that support saved pairs, running both checks saves
+the pair in your account. **Open last check pair** reloads both reviews.
+**Resume pending checks** reuses saved IDs only for unchanged, eligible
+reviews. **Forget pair** removes that recovery record and leaves both tasks
+intact. On older hosts, keep the comparison open until retries are resolved.
+
+Choose **Prepare handoff here** in the destination card. The instructions
+start empty. Optionally insert the other task’s latest review summary,
+edit it, check the destination and model, then select **Send handoff**.
+Only the approved instructions and model go into that turn. It can edit
+files and run checks. Pending handoff retries and unsent text stay in
+memory. A changed local checkout, queued instructions, an interrupted task
+or a routine run can block the handoff. Review the task before continuing.
+
+Run `LinkedTasksTest` with the app unit tests. `LinkedTasksUiTest` uses
+synthetic worktrees and a simulated transport for phone and tablet testing.
 
 ## Approved routines and GitHub checks
 

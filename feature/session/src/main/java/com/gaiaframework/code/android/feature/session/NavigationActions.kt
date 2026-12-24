@@ -23,7 +23,17 @@ class NavigationActions internal constructor(
     private suspend fun loadList(service: WorkspaceRepository) {
         val list = service.sessions.sessions()
         val projects = if (store.ui.access?.projects == true) service.sessions.projects() else null
-        store.ui = store.ui.copy(sessions = list, projects = projects)
+        val updated = store.ui.copy(sessions = list, projects = projects)
+        val linked =
+            updated.linked?.takeIf { pair ->
+                val choices = pair.choices(updated).associateBy { it.id }
+                pair.ids.all { id ->
+                    val row = choices[id] ?: return@all false
+                    val task = pair.details[id]?.session
+                    task == null || row.targetId == task.targetId
+                }
+            }
+        store.ui = updated.copy(linked = linked)
     }
 
     fun openHandoff(route: CodeHandoff) {
@@ -33,6 +43,7 @@ class NavigationActions internal constructor(
             return
         }
         if (!store.ui.canStartRoutine ||
+            store.ui.linked != null ||
             store.ui.newTask != null ||
             store.ui.question.isNotBlank() ||
             store.ui.line.isNotBlank() ||

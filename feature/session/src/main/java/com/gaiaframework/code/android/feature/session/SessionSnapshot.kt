@@ -21,7 +21,7 @@ internal fun WorkbenchState.withSession(
         } else {
             next.copy(review = null, comments = emptyList(), history = emptyList(), checkpoints = emptyList())
         }
-    val summary = visible.copy(review = null, history = emptyList(), comments = emptyList(), checkpoints = emptyList(), message = null)
+    val summary = visible.asSummary()
     val status = hosted?.takeIf { visible.canInspectCi(access) && it.sha == visible.pushed }
     val updated = copy(hosted = status, selected = visible, checkout = verification, sessions = sessions.withSnapshot(summary))
     if (previous?.version == next.version) return updated
@@ -37,3 +37,6 @@ internal fun WorkbenchState.withSession(
         panel = if (panel in updated.panels) panel else Panel.TASK,
     )
 }
+
+internal fun CodeSession.asSummary() =
+    copy(review = null, history = emptyList(), comments = emptyList(), checkpoints = emptyList(), message = null, queuedPrompt = null)

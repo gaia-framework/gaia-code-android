@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
@@ -51,6 +52,7 @@ import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.tasks.HostedChecks
+import com.gaiaframework.code.android.feature.tasks.LinkedTasksDialog
 import com.gaiaframework.code.android.feature.tasks.Navigation
 import com.gaiaframework.code.android.feature.tasks.Questions
 import com.gaiaframework.code.android.feature.tasks.Routines
@@ -110,6 +112,9 @@ import kotlinx.coroutines.delay
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium,
             )
+            if (ui.supportsLinks) {
+                Tool(Icons.AutoMirrored.Outlined.CompareArrows, "Linked tasks", ui.canLink) { model.linked.open() }
+            }
             Tool(Icons.Outlined.Refresh, "Refresh", !ui.busy) { model.navigation.refresh() }
             Tool(Icons.AutoMirrored.Outlined.Logout, "Disconnect") { exit = true }
         }
@@ -176,6 +181,7 @@ import kotlinx.coroutines.delay
     if (catalog != null && access != null) {
         Routines(catalog, access, ui.busy, { model.tasks.catalog(false) }, model.tasks::runRoutine, model.tasks::openRun)
     }
+    ui.linked?.let { LinkedTasksDialog(ui, it, model.linked) }
     ui.hosted?.let { HostedChecks(it, selected?.commitSha, model.tasks::inspectCi) }
     ui.newTask?.let { Start(requireNotNull(ui.access), model.tasks, it, ui.busy, ui.error) }
     if (exit) {
