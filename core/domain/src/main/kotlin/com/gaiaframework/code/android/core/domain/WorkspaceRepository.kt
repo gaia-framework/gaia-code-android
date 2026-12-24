@@ -3,6 +3,8 @@ package com.gaiaframework.code.android.core.domain
 import com.gaiaframework.code.CodeReview
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.CodeSessions
+import com.gaiaframework.code.DebugRequest
+import com.gaiaframework.code.android.core.model.DebugLaunch
 import com.gaiaframework.code.android.core.model.Exchange
 import com.gaiaframework.code.android.core.model.FileBrowser
 import com.gaiaframework.code.android.core.model.FilePage
@@ -77,6 +79,12 @@ interface WorkspaceRepository {
         s: CodeSession,
         shell: Shell,
     )
+
+    suspend fun debug(
+        s: CodeSession,
+        shell: Shell,
+        request: DebugRequest,
+    ): Shell
 }
 
 interface WorkspaceConnections {
@@ -104,6 +112,13 @@ interface GrantVault {
     )
 
     suspend fun restore(server: String): Grant
+
+    suspend fun rememberLaunch(
+        task: String,
+        launch: DebugLaunch,
+    ) = Unit
+
+    suspend fun savedLaunch(task: String): DebugLaunch? = null
 
     fun forget()
 }

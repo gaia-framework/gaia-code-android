@@ -5,15 +5,35 @@ import com.gaiaframework.code.CodeDecision
 import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ReviewScope
+import com.gaiaframework.code.RevisionRange
 
 class ReviewActions internal constructor(
     private val store: SessionStore,
 ) {
+    val rebase = RebaseActions(store)
+
     fun decide(decision: CodeDecision) {
         val service = store.api ?: return
-        if (store.ui.selected != decision.session || store.ui.scope != ReviewScope.BRANCH || store.ui.dirty) return
+        if (store.ui.selected != decision.session ||
+            store.ui.scope != ReviewScope.BRANCH ||
+            store.ui.dirty ||
+            store.ui.range != null
+        ) {
+            return
+        }
         if (!store.ui.checkout.allows(decision.action) || !decision.action.available(decision.session, store.ui.access ?: return)) return
         store.once { store.update(service.sessions.submit(CodeCommand.Review(decision))) }
+    }
+
+    fun range(range: RevisionRange) {
+        val service = store.api ?: return
+        val task = store.ui.selected ?: return
+        val access = store.ui.access ?: return
+        if (!access.reviewScopes || !range.available(task, access)) return
+        store.once {
+            val patch = service.sessions.range(task, access, range)
+            if (store.api === service) store.ui = store.ui.copy(scope = ReviewScope.BRANCH, diff = patch, range = range)
+        }
     }
 
     fun scope(scope: ReviewScope) {
@@ -30,7 +50,7 @@ class ReviewActions internal constructor(
                     return@once
                 }
             if (scope == ReviewScope.BRANCH && patch.revision != s.review?.revision) throw CodeFailure(409)
-            store.ui = store.ui.copy(scope = scope, diff = patch)
+            store.ui = store.ui.copy(scope = scope, diff = patch, range = null)
         }
     }
 

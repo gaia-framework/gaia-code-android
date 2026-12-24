@@ -2,7 +2,7 @@ package com.gaiaframework.code.android.feature.editor
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -40,18 +40,29 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
 ) {
     val shell = ui.shell
     val scroll = rememberScrollState()
-    val content = shell?.output ?: ui.output
+    val debugging = shell?.debug?.active == true
+    val content = if (debugging) shell.debug?.output.orEmpty() else shell?.output ?: ui.output
     LaunchedEffect(content) { scroll.scrollTo(scroll.maxValue) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (ui.canShell)"Snapshot terminal" else "Run a command", style = MaterialTheme.typography.titleMedium)
+        Text(
+            when {
+                ui.debugOnly -> "Isolated debugger"
+                ui.canShell -> "Snapshot terminal"
+                else -> "Run a command"
+            },
+            style = MaterialTheme.typography.titleMedium,
+        )
         Caption(
-            if (ui.canShell) {
+            if (ui.debugOnly) {
+                "Run a debugger in an isolated snapshot. Shell commands are disabled."
+            } else if (ui.canShell) {
                 "Five-minute scratch copy. No network. File changes are discarded."
             } else {
                 "One command in an isolated snapshot. No network. Times out after 30 seconds."
             },
         )
         if (shell != null) Caption("Snapshot · " + shell.revision.take(12))
+        if (shell == null && ui.extensions.isNotEmpty()) Extensions(ui, model.tools)
         Surface(
             Modifier.fillMaxWidth().weight(1f),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -73,15 +84,34 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
         }
         if (ui.canShell && shell == null) {
             Button({ model.terminal("open") }, enabled = !ui.busy && !ui.dirty) {
-                Text(if (ui.reconnect)"Reconnect" else "Open terminal")
+                Text(
+                    when {
+                        ui.reconnect -> "Reconnect"
+                        ui.debugOnly -> "Open snapshot"
+                        else -> "Open terminal"
+                    },
+                )
             }
         } else {
             if (shell != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ model.terminal("interrupt") }, enabled = !ui.busy) { Text("Interrupt") }
-                    OutlinedButton({ model.terminal("close") }, enabled = !ui.busy) { Text("Close terminal") }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (shell.dap) Debugger(ui, model.debugger)
+                    if (!debugging &&
+                        !ui.debugOnly
+                    ) {
+                        OutlinedButton({ model.terminal("interrupt") }, enabled = !ui.busy) { Text("Interrupt") }
+                    }
+                    OutlinedButton(
+                        { model.terminal("close") },
+                        enabled = !ui.busy,
+                    ) { Text(if (ui.debugOnly) "Close snapshot" else "Close terminal") }
                 }
             }
+            if (debugging) {
+                Caption("Debugger active. Use Debugger to pause, step or stop.")
+                return@Column
+            }
+            if (ui.debugOnly) return@Column
             val submit = if (shell != null)"line" else "run"
             val ready = !ui.busy && ui.line.isNotBlank() && ui.line.none { it.isISOControl() }
             OutlinedTextField(

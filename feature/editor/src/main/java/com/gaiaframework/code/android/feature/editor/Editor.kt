@@ -76,7 +76,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     model: EditorActions,
 ) {
     var discard by remember { mutableStateOf(false) }
-    val canSave = ui.verified && ui.interactive && !ui.busy && ui.editedAt == ui.selected?.version && ui.dirty && ui.shell == null
+    val canSave = ui.canSaveFile
     Row(verticalAlignment = Alignment.CenterVertically) {
         Tool(Icons.Outlined.Close, "Close file", !ui.busy) { if (ui.dirty) discard = true else model.open(null) }
         Text(
@@ -87,6 +87,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
         Button(model::save, enabled = canSave) { Text("Save") }
     }
     if (discard) Confirm("Discard file edits?", file.path, "Discard", { discard = false }, model::discard)
+    if (ui.canPreviewMerge || ui.merge != null) MergeTools(ui, model.tools)
     if (ui.editedAt !=
         ui.selected?.version
     ) {

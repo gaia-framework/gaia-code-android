@@ -32,6 +32,7 @@ import com.gaiaframework.code.ReviewScope
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.feature.session.ReviewActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.canRebase
 import com.gaiaframework.code.android.feature.session.canStage
 import com.gaiaframework.code.android.feature.session.hunks
 import com.gaiaframework.code.patches
@@ -44,17 +45,18 @@ import com.gaiaframework.code.patches
     val access = ui.access ?: return
     val review = ui.currentReview ?: return
     val patches = remember(review) { review.patches().map { it.copy(lines = it.displayLines()) } }
-    val branch = ui.scope == ReviewScope.BRANCH
+    val branch = ui.scope == ReviewScope.BRANCH && ui.range == null
     val enabled = !ui.busy && !ui.dirty && ui.shell == null && ui.error == null
-    val actions = CodeAction.entries.filter { it.available(s, access) && branch && ui.checkout.allows(it) }
+    val actions = CodeAction.entries.filter { it != CodeAction.RERUN && it.available(s, access) && branch && ui.checkout.allows(it) }
     var decision by remember(s.id) { mutableStateOf<Pending?>(null) }
+    ui.rebase?.let { RebaseDialog(ui, it, model.rebase) }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
         if (access.reviewScopes && s.state == "review") {
             item {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ReviewScope.entries.forEach { scope ->
                         FilterChip(
-                            ui.scope == scope,
+                            ui.range == null && ui.scope == scope,
                             { model.scope(scope) },
                             label = { Text(scope.title) },
                             enabled =
@@ -62,6 +64,13 @@ import com.gaiaframework.code.patches
                         )
                     }
                 }
+            }
+            if (ui.managed && access.ranges) item { RangePicker(ui, model, s) }
+        }
+        if (branch && s.state == "review") item { CheckStatusCard(ui, s, model) }
+        if (ui.canRebase) {
+            item {
+                OutlinedButton(model.rebase::inspect, enabled = enabled) { Text("Preview rebase") }
             }
         }
         item {
@@ -110,9 +119,7 @@ import com.gaiaframework.code.patches
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     actions.forEach { a ->
-                        OutlinedButton({
-                            if (a == CodeAction.RERUN) model.decide(CodeDecision(s, a, access)) else decision = Pending(s, a)
-                        }, enabled = enabled) { Text(a.title) }
+                        OutlinedButton({ decision = Pending(s, a) }, enabled = enabled) { Text(a.title) }
                     }
                 }
             }

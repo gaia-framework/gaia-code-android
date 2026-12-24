@@ -1,0 +1,107 @@
+package com.gaiaframework.code.android.feature.session
+
+import com.gaiaframework.code.CodeFailure
+import com.gaiaframework.code.DebugAction
+import com.gaiaframework.code.DebugRequest
+import com.gaiaframework.code.DebugRuntime
+import com.gaiaframework.code.android.core.model.DebugLaunch
+import com.gaiaframework.code.android.core.model.Shell
+import com.gaiaframework.code.android.core.model.Source
+import kotlinx.coroutines.CancellationException
+
+class DebugActions internal constructor(
+    private val store: SessionStore,
+) {
+    private val ui get() = store.ui
+
+    /** Bind every action to the exact lease and sequence shown by the controls. Never replay a lost step. */
+    fun send(
+        lease: Shell,
+        request: DebugRequest,
+    ) {
+        val service = store.api ?: return
+        val task = ui.selected ?: return
+        if (!ui.canDebug || ui.busy || lease != ui.shell || !request.allowed(lease.debug, lease.adapters)) return
+        store.once {
+            try {
+                val result = service.debug(task, lease, request)
+                if (store.api !== service) return@once
+                store.ui = ui.copy(shell = result)
+                if (request.action == DebugAction.START && result.debug?.state != "error") {
+                    // Saving a conditional line without its private expression would change its behavior.
+                    val launch =
+                        DebugLaunch(
+                            requireNotNull(request.runtime).id,
+                            requireNotNull(request.path),
+                            request.mode,
+                            request.lines.filterNot(request.conditions::containsKey),
+                        )
+                    store.launches[task.id] = launch
+                    try {
+                        store.vault?.rememberLaunch(task.id, launch)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        if (store.api === service) store.ui = ui.copy(error = "Launch preferences saved for this session only.")
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (store.api !== service || (error as? CodeFailure)?.denied == true) throw error
+                try {
+                    val reconciled = service.shell(task, "read", lease)
+                    if (store.api !== service) return@once
+                    store.ui = ui.copy(shell = reconciled)
+                    // The host consumes a sequence even if adapter startup fails.
+                    // Reconcile a lost launch only when the new process is visible.
+                    val current = reconciled.debug
+                    if (request.action == DebugAction.START &&
+                        reconciled.sequence > lease.sequence &&
+                        current?.active == true &&
+                        current.runtime == request.runtime?.id &&
+                        current.path == request.path
+                    ) {
+                        return@once
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (readError: Exception) {
+                    if (store.api === service) store.ui = ui.copy(shell = null, reconnect = true)
+                    throw readError
+                }
+                throw error
+            }
+        }
+    }
+
+    suspend fun savedLaunch(): DebugLaunch? {
+        val task = ui.selected ?: return null
+        val generation = store.generation
+        return try {
+            val launch = store.launches[task.id] ?: store.vault?.savedLaunch(task.id)
+            launch?.takeIf { store.generation == generation && ui.selected?.id == task.id }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun source(path: String): Source? {
+        val service = store.api ?: return null
+        val task = ui.selected ?: return null
+        val lease = ui.shell ?: return null
+        if (!ui.canShell || !DebugRuntime.safePath(path) || lease.revision != task.review?.revision) return null
+        return try {
+            service.source(task, path).takeIf { store.api === service && ui.shell?.id == lease.id && ui.selected?.version == task.version }
+        } catch (e: CodeFailure) {
+            if (e.status == 401 || e.status == 403) store.handle(e)
+            null
+        } catch (_: java.io.IOException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+}

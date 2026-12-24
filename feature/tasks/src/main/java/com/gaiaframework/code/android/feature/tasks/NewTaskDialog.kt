@@ -51,7 +51,7 @@ import com.gaiaframework.code.android.feature.session.TaskActions
             }
             if (access.models.size > 1 || draft.model != null && draft.model !in access.models) {
                 ModelPicker(access.models, draft.model ?: access.model ?: "Default", !busy) {
-                    model.draft(draft.copy(model = it))
+                    model.draft(draft.copy(model = it, allowDebug = false))
                 }
             } else {
                 Caption("Model · ${access.model ?: access.models.singleOrNull() ?: "Default"}")
@@ -63,7 +63,7 @@ import com.gaiaframework.code.android.feature.session.TaskActions
                         Modifier
                             .fillMaxWidth()
                             .selectable(selected, enabled = !busy, role = Role.RadioButton) {
-                                model.draft(draft.copy(targetId = t.id))
+                                model.draft(draft.copy(targetId = t.id, allowDebug = false))
                             }.padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -74,6 +74,11 @@ import com.gaiaframework.code.android.feature.session.TaskActions
                             if (t.local) Caption("Uses an approved local checkout. Only configured checks can run.")
                         }
                     }
+                }
+            }
+            if (access.targets.any { it.id == draft.targetId && it.agentDebug && !it.local }) {
+                DebugApproval(draft.allowDebug, !busy) {
+                    model.draft(draft.copy(allowDebug = it))
                 }
             }
         },

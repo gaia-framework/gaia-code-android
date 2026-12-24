@@ -2,6 +2,7 @@ package com.gaiaframework.code.android
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
@@ -85,10 +86,16 @@ class LinkedTasksUiTest {
 
     private fun tap(text: String) = linked(text).performScrollTo().performClick()
 
+    private fun awaitAcceptance() {
+        val result = hasText("Accepted. Refresh to check progress.") and hasAnyAncestor(isDialog())
+        compose.waitUntil(timeoutMillis = 5000) { compose.onAllNodes(result).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(result).assertExists()
+    }
+
     @Test fun resumeOnlyMatchingReview() {
         compare(saved = true)
         tap("Resume pending checks (1)")
-        linked("Accepted. Refresh to check progress.").assertExists()
+        awaitAcceptance()
         val (path, body) = writes.single()
         assertEquals("code/sessions/b/actions", path)
         assertTrue(body.contains("original-b"))
@@ -104,8 +111,10 @@ class LinkedTasksUiTest {
         linked("summary b").performScrollTo().performTextReplacement("approved text")
         tap("Model · first")
         compose.onNodeWithText("second").performClick()
+        linked("Model · second").assertExists()
+        linked("Send handoff").assertIsEnabled()
         tap("Send handoff")
-        linked("Accepted. Refresh to check progress.").assertExists()
+        awaitAcceptance()
         val (path, body) = writes.single()
         assertEquals("code/sessions/a/turns", path)
         assertTrue(body.contains("approved text") && body.contains("second"))
@@ -115,7 +124,7 @@ class LinkedTasksUiTest {
     @Test fun retryOnlyTheUnconfirmedCheck() {
         compare()
         tap("Rerun both checks")
-        linked("Accepted. Refresh to check progress.").assertExists()
+        awaitAcceptance()
         linked("Rerun both checks").assertIsNotEnabled()
         tap("Retry request")
         compose.waitForIdle()

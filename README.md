@@ -43,6 +43,27 @@ unrelated revisions and keeps unsaved text attached to its original revision.
 The feature modules depend on the domain contracts through the session
 module. Only the app assembles the concrete HTTP and storage adapters.
 
+### SDK and managed workspace boundaries
+
+The sibling Android repository’s `:sdk:code` module owns the Kotlin wire
+types and validation for the Debug Adapter Protocol (DAP) and rebase plans.
+The app’s `HttpWorkspace` sends `DebugRequest` payloads only for a shell
+advertising `dap: true`. It verifies that each action advances the sequence
+on the same lease and revision. `DebugActions` uses a read to reconcile a
+lost response. The controls use structured snapshots from actions and reads,
+without parsing terminal output or sending debugger commands as shell text.
+The host advertises installed adapters with runtime IDs, supported file
+extensions, run or test modes and feature flags. A legacy DAP lease with no
+catalog offers Node.js and Python. An empty catalog offers no launches.
+Android packages no debugger, compiler or browser engine.
+
+The SDK’s `CodeClient` requires the rebase capability and a clean, unpublished
+managed task. `RebasePlan` pins the task version, review revision, head,
+base and target. `RebaseActions` retains conflict choices across preview
+rounds. Only a ready preview with a changed target can reach the separate
+approval step. The host validates the plan again before rewriting the task
+branch. The Android app never pushes that branch as part of a rebase.
+
 ## Run locally
 
 Use JDK 17 or later with the Android SDK for API 37. Build the sibling Android
@@ -154,6 +175,9 @@ synthetic worktrees and a simulated transport for phone and tablet testing.
 When the server advertises `routines`, choose **Routines** in the task list.
 Review the exact instructions, target, branch, host and model before **Run
 once**. A checks-only routine runs the configured checks without a model.
+If a prerequisite is listed, run that checks routine first. Reopen the
+catalog to see its latest result. **Run once** stays disabled until the
+server confirms a pass. Existing history remains available.
 An existing schedule displays its next run and remaining count. Manage
 schedules in the signed-in Assistant. Starting a task never publishes it.
 If recent runs are available, select one to reopen it after a fresh access
@@ -199,6 +223,12 @@ cannot verify it.
   a separate, read-only question when the server permits it. Preview the
   changes a checkpoint restore would make before confirming it. A blocked
   checkout may also offer a recovery check.
+- **Task** and **Changes → Branch** show the saved revision beside its check
+  results. **Checks failed** means at least one check reported a failure.
+  **Checks incomplete** means a final result is missing and no check has
+  failed. **No check results for this revision** can appear after editing.
+  Choose **Run checks** to verify that revision. **View check output** shows
+  failures first. All checks must pass for **Checks passed** to appear.
 - **Changes** loads Git scopes, folds files and shows old and new line numbers.
   Files with only additions or only deletions use one line-number column.
   Open **Unstaged** to stage a file or **Staged** to unstage it. When the
@@ -220,11 +250,78 @@ cannot verify it.
   scratch copy, interrupt, reconnect and close. This does not change the retained
   checkout. Commands are never retried automatically.
 - Targets marked as local by the server support editing, review, staging,
-  configured checks, recovery and commits when authorized. They do not offer
+  configured checks, recovery, isolated debugging and commits when authorized. They do not offer
   an arbitrary command prompt, interactive shell, checkpoint restore or push.
 
+### Managed workspaces
+
+These controls require an interactive managed target and the corresponding
+server grants. They are hidden on local checkouts.
+
+- **Changes → Compare revisions** compares the base, checkpoints, commit
+  and current review in either direction. Both endpoints must be saved
+  snapshots. Return to **Branch** to approve a change.
+- **Files → Compare with target** previews the common base, current file,
+  incoming branch file and automatic result. **Use in editor** only loads
+  the selected text. Edit any conflict markers, then choose **Save**.
+  The server verifies the task version, file digest and target branch tip.
+  A stale save leaves the draft intact.
+- **Terminal → Workspace extensions** lists approved recipes for this
+  target. Review the image and command before running an isolated snapshot.
+  Browser reports include viewport and content widths, missing alternative
+  text and a tappable JPEG when available. The app displays untrusted text
+  and images without opening URLs or running HTML.
+- **Terminal → Open terminal → Debugger** appears when the lease supports
+  the Debug Adapter Protocol. Choose a host-provided runtime and mode.
+  Enter a relative script or project path that matches the displayed
+  extensions, then select a source line or type its number. Choose **Set
+  breakpoint** before **Start debugger** to launch with that breakpoint.
+  You can change up to 64 breakpoints. The source view highlights the
+  reported paused line when the snapshot matches the review. **Variables**,
+  **Stack** and **Output** show the adapter’s structured results. Select
+  **Expand inspector** for more space and **Show debugger controls** to
+  return to the controls. Step in,
+  out or over while paused. Continue or pause the program and choose
+  **Stop debugger** when finished. Returning to the terminal keeps the
+  program running. Close the terminal to release the scratch copy.
+  An approved local debug-only target uses **Debug → Open snapshot**
+  instead. This grant does not enable terminal commands.
+- Hosts can enable TypeScript, Chromium, .NET, Go, C and C++, Rust,
+  Java or other adapters independently. Available controls follow the
+  selected adapter. .NET Debug is best for stepping and inspecting locals.
+  Release builds can optimize away variables or combine source lines, so
+  breakpoints may move to a nearby executable statement or never pause.
+  While paused, choose a thread or frame in **Stack**.
+  Open **Variables** to inspect child values or watch a variable path
+  such as `cart.total`. Select **Remove** to stop watching it. The host
+  limits the watch list to eight paths. Conditional breakpoints accept
+  comparisons such as `count == 3`. Breakpoints apply to the selected
+  file. An optional exception toggle asks the adapter to pause on errors.
+- For Chromium, choose **Browser → Capture page**. Tap the image to
+  select a point or enter coordinates for the 1280 × 720 viewport.
+  Choose **Click** to send the action while the program runs. Capturing
+  the page alone does not interact with it.
+- Launches remember the selected path, mode, runtime and initial lines
+  per task. Conditional lines and expressions are discarded. Remembered connections keep these settings encrypted. Opening
+  a debugger never starts a saved launch automatically.
+- **Allow isolated debugging this turn** is off by default. It only
+  appears on eligible targets for a new task or an immediate follow-up.
+  When enabled, the coding model may inspect runtime variables, program
+  output and page text during that turn. Screenshots stay in the task
+  for your review. Open **Task** to see the browser evidence.
+  Tap a capture to expand it. Each image identifies its source revision.
+- **Changes → Branch → Preview rebase** applies to clean, unpublished,
+  committed task branches when the host advertises `rebase`. Compare the
+  task head, base and target before choosing how to handle each text,
+  rename or binary conflict. **Keep task** selects the replayed commit.
+  **Keep target** selects the upstream version including earlier replays.
+  **Preview choices** includes prior choices in later rounds. Changes
+  require a ready preview followed by **Review and apply → Apply rebase**.
+  If the target already matches the base, the preview offers only **Close**.
+  Refresh after a stale result and rerun checks after a successful rebase.
+
 The server determines the available actions. This preview does not provide
-local phone execution, a language server, debugger, PR creation, selective
+local phone execution, a language server, PR creation, selective
 restore, notifications or an Android release pipeline.
 
 ## Device checks
@@ -272,6 +369,49 @@ usage and a disposable emulator. It backgrounds the app, stops its process,
 changes the emulator to tablet dimensions, then checks that reconnecting
 loads the same session. It resets size and density afterwards. Inspect
 the server task before attempting a rerun if a check times out.
+
+### Managed workspace device checks
+
+`AdvancedWorkspaceUiTest` uses synthetic shell and Git responses to cover
+debugger controls, conflict choices, explicit approval and up-to-date branches.
+The SDK’s `RebaseTest` checks cumulative choices across multiple previews.
+`ManagedWorkspaceUiTest` is opt-in on an Android emulator or an isolated
+debug handset build with the `.qa.pilot89` application ID suffix. Use a disposable
+managed Metrics task containing `hello.js`, `debug.py` and `index.html`.
+Reverse a loopback port to the QA API and supply the task ID and a fresh
+one-time code in the debug app’s private `cache/managed-pair` JSON file
+with keys `id` and `code`. Keep both values out of command arguments and
+logs. Pass the port as `managedPort` to the instrumentation runner. Set
+`tablet=true` for the tablet recipe and `managedDebug=true` for a temporary
+Python debug adapter. Use `managedMode=debug` for Python alone. For Node.js,
+use `managedMode=node` with a dedicated QA task whose `hello.js` sets
+`const count = 30;` on line 1 and logs the result on line 2. The test
+steps from entry to the second-line breakpoint, verifies `count` and the
+stack, then stops the debugger and closes the terminal. For a dedicated
+unpublished task with a divergent upstream, `managedMode=rebase`
+previews the rebase and cancels at confirmation. Two emulator-only modes
+require `allowFixtureWrite=android85`, a disposable `android85` target,
+and an unpublished QA branch. Never use these with personal checkouts.
+
+- `managedMode=merge-save` expects a single conflict in `note.md`.
+  Its task version reads `Android revision.` and its upstream version reads
+  `Android upstream.`. The test explicitly saves `Android merged.` and
+  reopens the file. Run the configured checks and commit this one change.
+- `managedMode=rebase-apply` previews a replay of this single commit,
+  chooses the task side for conflicts, confirms the rewrite, then opens
+  the file to verify the resolution. No mode pushes or publishes.
+- `managedMode=adapter-<id>` uses the disposable Metrics target with
+  files listed in `ManagedWorkspaceUiTest.adapters`. Each program sets
+  `n` to 3 before the chosen breakpoint. These tests inspect and watch
+  that value in unoptimized builds. `adapter-dotnet-release` verifies
+  the first executable point without assuming optimized locals survive.
+  The Chromium fixture also changes the label of a button
+  at (19, 17) when clicked and verifies that the screenshot changed.
+
+All other modes reject rebase application and file writes. The test consumes its one-time
+input, closes the shell and revokes the grant. Optional captures run only
+on the emulator. `ManagedActionsTest` covers explicit saves and conflicts
+with synthetic responses.
 
 ### Local pairing check
 

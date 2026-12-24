@@ -5,6 +5,7 @@ import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeReview
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.CodeTransport
+import com.gaiaframework.code.DebugRequest
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.core.model.Exchange
 import com.gaiaframework.code.android.core.model.FILE_QUERY_LIMIT
@@ -205,7 +206,10 @@ class HttpWorkspace(
     ) = buildJsonObject {
         put("op", op)
         if (op == "open") put("version", s.version) else put("id", requireNotNull(shell).id)
-        if (op == "interrupt" || op == "line") put("sequence", requireNotNull(shell).sequence)
+        if (op == "interrupt" || op == "line") {
+            require(!requireNotNull(shell).debugOnly)
+            put("sequence", shell.sequence)
+        }
         if (op == "line") {
             require(!line.isNullOrBlank() && line.none { it.isISOControl() })
             put("line", line)
@@ -218,7 +222,20 @@ class HttpWorkspace(
         shell: Shell?,
         line: String?,
     ) = fetch<Shell>("${at(s)}/shell", lease(s, op, shell, line)).also {
-        require(op == "open" || (it.id == shell?.id && it.sequence >= shell.sequence))
+        require(op == "open" || (it.id == shell?.id && it.sequence >= shell.sequence && it.revision == shell.revision))
+    }
+
+    override suspend fun debug(
+        s: CodeSession,
+        shell: Shell,
+        request: DebugRequest,
+    ): Shell {
+        require(shell.dap && request.allowed(shell.debug, shell.adapters))
+        val result = fetch<Shell>("${at(s)}/shell", request.payload(shell.id, shell.sequence))
+        if (result.id != shell.id || result.sequence <= shell.sequence || result.revision != shell.revision || !result.dap) {
+            throw CodeFailure(409)
+        }
+        return result
     }
 
     override suspend fun close(

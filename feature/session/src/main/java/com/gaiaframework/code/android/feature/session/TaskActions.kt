@@ -12,11 +12,19 @@ class TaskActions internal constructor(
         if (!store.ui.busy && store.ui.selected?.resumable == true) {
             store.ui =
                 store.ui.copy(
+                    approvedDebugVersion = null,
                     turnModel =
                         store.ui.access
                             ?.turnModel(name)
                             ?.takeUnless { it == store.ui.selected?.model },
                 )
+        }
+    }
+
+    fun approveDebug(approved: Boolean) {
+        val ui = store.ui
+        if (!ui.busy && ui.canApproveDebug) {
+            store.ui = ui.copy(approvedDebugVersion = ui.selected?.version.takeIf { approved })
         }
     }
 
@@ -68,7 +76,7 @@ class TaskActions internal constructor(
     fun runRoutine(routine: CodeRoutine) {
         val service = store.api ?: return
         val access = store.ui.access ?: return
-        if (!store.ui.canStartRoutine || routine !in store.ui.catalog.orEmpty() || routine.target(access) == null) return
+        if (!routine.ready || !store.ui.canStartRoutine || routine !in store.ui.catalog.orEmpty() || routine.target(access) == null) return
         store.ui = store.ui.copy(catalog = null)
         store.once {
             val result = service.sessions.submit(CodeCommand.RunRoutine(routine, access))
@@ -95,8 +103,9 @@ class TaskActions internal constructor(
         val access = store.ui.access ?: return
         if (!access.canCreate || access.targets.none { it.id == draft.targetId } || store.ui.dirty || store.ui.shell != null) return
         if (draft.prompt.isBlank() || draft.model != null && draft.model !in access.models) return
+        if (draft.allowDebug && access.targets.none { it.id == draft.targetId && it.agentDebug && !it.local }) return
         store.once {
-            val command = draft.retry ?: CodeCommand.Start(draft.targetId, draft.prompt.trim(), draft.model)
+            val command = draft.retry ?: CodeCommand.Start(draft.targetId, draft.prompt.trim(), draft.model, draft.allowDebug)
             store.ui = store.ui.copy(newTask = draft.copy(attempted = command))
             val result = service.sessions.submit(command)
             if (store.api === service) store.select(result)
@@ -110,18 +119,23 @@ class TaskActions internal constructor(
         if (!stop && (!s.resumable || store.ui.dirty || store.ui.shell != null || store.ui.taskDraft.isBlank())) return
         val prompt = store.ui.taskDraft.trim()
         val model = store.ui.access?.turnModel(store.ui.turnModel)
+        val allowDebug = store.ui.allowDebug
         val retry =
             store.ui.attemptedTurn?.takeIf {
-                it.session.id == s.id && it.session.version == s.version && it.prompt == prompt && it.model == model
+                it.session.id == s.id &&
+                    it.session.version == s.version &&
+                    it.prompt == prompt &&
+                    it.model == model &&
+                    it.allowDebug == allowDebug
             }
-        val c = if (stop) CodeCommand.Stop(s) else retry ?: CodeCommand.Turn(s, prompt, model)
+        val c = if (stop) CodeCommand.Stop(s) else retry ?: CodeCommand.Turn(s, prompt, model, allowDebug)
         store.once {
             if (c is CodeCommand.Turn) store.ui = store.ui.copy(attemptedTurn = c)
             store.update(service.sessions.submit(c))
             if (!stop &&
                 store.ui.taskDraft.trim() == prompt
             ) {
-                store.ui = store.ui.copy(taskDraft = "", turnModel = null, attemptedTurn = null)
+                store.ui = store.ui.copy(taskDraft = "", turnModel = null, attemptedTurn = null, approvedDebugVersion = null)
             }
         }
     }

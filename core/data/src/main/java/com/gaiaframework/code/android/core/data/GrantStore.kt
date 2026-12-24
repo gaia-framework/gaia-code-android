@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.gaiaframework.code.android.core.domain.GrantVault
+import com.gaiaframework.code.android.core.model.DebugLaunch
 import com.gaiaframework.code.android.core.model.Grant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,6 +19,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 private const val KEY = "gaia.code.pairing.v1"
 private const val GRANT = "sealed_grant"
+private const val DEBUG = "sealed_debug."
 private const val IV_SIZE = 12
 
 /** Only a paired Code bearer may resume. The exact server origin and API path are authenticated. */
@@ -97,9 +99,55 @@ class GrantStore(
             }
         }
 
+    override suspend fun rememberLaunch(
+        task: String,
+        launch: DebugLaunch,
+    ) {
+        val grant = preferences.getString(GRANT, null) ?: return
+        val aad = "$server\u0000$task".encodeToByteArray()
+        val encoded =
+            withContext(Dispatchers.IO) {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, cipherKey(false))
+                cipher.updateAAD(aad)
+                require(cipher.iv.size == IV_SIZE)
+                val plain = Json.encodeToString(launch).encodeToByteArray()
+                try {
+                    Base64.encodeToString(cipher.iv + cipher.doFinal(plain), Base64.NO_WRAP)
+                } finally {
+                    plain.fill(0)
+                }
+            }
+        if (preferences.getString(GRANT, null) == grant) {
+            preferences.edit().putString(DEBUG + task, encoded).apply()
+        }
+    }
+
+    override suspend fun savedLaunch(task: String): DebugLaunch? {
+        if (!present) return null
+        val encoded = preferences.getString(DEBUG + task, null) ?: return null
+        val aad = "$server\u0000$task".encodeToByteArray()
+        return withContext(Dispatchers.IO) {
+            val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+            require(bytes.size > IV_SIZE)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, cipherKey(false), GCMParameterSpec(128, bytes, 0, IV_SIZE))
+            cipher.updateAAD(aad)
+            val plain = cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE)
+            try {
+                Json.decodeFromString<DebugLaunch>(plain.decodeToString())
+            } finally {
+                plain.fill(0)
+            }
+        }
+    }
+
     override fun forget() {
-        preferences
-            .edit()
+        val editor = preferences.edit()
+        preferences.all.keys
+            .filter { it.startsWith(DEBUG) }
+            .forEach(editor::remove)
+        editor
             .remove(GRANT)
             .remove("selected")
             .apply()

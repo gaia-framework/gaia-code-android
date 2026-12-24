@@ -8,12 +8,16 @@ import com.gaiaframework.code.CodeReview
 import com.gaiaframework.code.CodeRoutine
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.HostedCi
+import com.gaiaframework.code.MergePreview
 import com.gaiaframework.code.ReviewScope
+import com.gaiaframework.code.RevisionRange
 import com.gaiaframework.code.SessionBrowser
 import com.gaiaframework.code.android.core.model.Exchange
 import com.gaiaframework.code.android.core.model.FileBrowser
 import com.gaiaframework.code.android.core.model.Shell
 import com.gaiaframework.code.android.core.model.Source
+import com.gaiaframework.code.extensions
+import com.gaiaframework.code.managed
 
 enum class Panel(
     val title: String,
@@ -36,8 +40,15 @@ data class NewTask(
     val model: String?,
     val prompt: String = "",
     val attempted: CodeCommand.Start? = null,
+    val allowDebug: Boolean = false,
 ) {
-    val retry get() = attempted?.takeIf { it.targetId == targetId && it.model == model && it.prompt == prompt.trim() }
+    val retry get() =
+        attempted?.takeIf {
+            it.targetId == targetId &&
+                it.model == model &&
+                it.prompt == prompt.trim() &&
+                it.allowDebug == allowDebug
+        }
 }
 
 data class WorkbenchState(
@@ -54,6 +65,10 @@ data class WorkbenchState(
     val error: String? = null,
     val scope: ReviewScope = ReviewScope.BRANCH,
     val diff: CodeReview? = null,
+    val range: RevisionRange? = null,
+    val rebase: RebaseReview? = null,
+    val merge: MergePreview? = null,
+    val guest: GuestReport? = null,
     val missingLast: Boolean = false,
     val restore: RestoreDecision? = null,
     val fileBrowser: FileBrowser = FileBrowser(),
@@ -64,6 +79,7 @@ data class WorkbenchState(
     val output: String = "",
     val messages: List<Exchange> = emptyList(),
     val taskDraft: String = "",
+    val approvedDebugVersion: Long? = null,
     val attemptedTurn: CodeCommand.Turn? = null,
     val turnModel: String? = null,
     val checkout: Checkout = Checkout.CURRENT,
@@ -77,6 +93,18 @@ data class WorkbenchState(
     val files get() = fileBrowser.files
     val verified get() = checkout == Checkout.CURRENT
     val dirty get() = opened != null && buffer != opened.content
+    val managed get() = access?.let { selected?.managed(it) } == true
+    val extensions get() = access?.let { selected?.extensions(it) }.orEmpty()
+    val canPreviewMerge get() =
+        managed && access?.mergePreview == true && shell == null && verified && opened != null && editedAt == selected?.version
+    val canSaveFile get() =
+        verified &&
+            interactive &&
+            !busy &&
+            editedAt == selected?.version &&
+            dirty &&
+            shell == null &&
+            (merge == null || canPreviewMerge && merge.resolved(buffer))
     private val target get() = access?.targets?.singleOrNull { it.id == selected?.targetId }
     val interactive get() = selected?.state == "review" && access?.interactive == true && target?.interactive == true
     private val blocked get() =
@@ -96,7 +124,7 @@ data class WorkbenchState(
             "recover" in access?.actions.orEmpty() &&
             scope == ReviewScope.BRANCH &&
             selected?.review?.let { !it.truncated && it.revision.isNotBlank() } == true
-    val canStartRoutine get() = !busy && !dirty && shell == null && taskDraft.isBlank()
+    val canStartRoutine get() = !busy && !dirty && shell == null && taskDraft.isBlank() && rebase == null
     val supportsLinks get() = access?.let { it.supported && it.projects && it.canReview } == true
     val canLink get() =
         supportsLinks &&
@@ -107,7 +135,22 @@ data class WorkbenchState(
             restore == null &&
             catalog == null &&
             hosted == null
-    val canTerminal get() = interactive && target?.local == false
+    val canApproveDebug get() =
+        target?.agentDebug == true &&
+            target?.local == false &&
+            selected?.resumable == true &&
+            selected.queuedPrompt == null &&
+            selected.routine == null
+    val allowDebug get() = canApproveDebug && approvedDebugVersion == selected?.version
+    val debugOnly get() = target?.local == true || shell?.debugOnly == true
+    val canTerminal get() = interactive && (target?.local == false || target?.shell == true)
+    val canDebug get() =
+        canShell &&
+            shell?.dap == true &&
+            !shell.awaitingInspection &&
+            (managed || shell.debugOnly) &&
+            !dirty &&
+            line.isEmpty()
     val canShell get() = canTerminal && target?.shell == true
     val canRestore get() =
         interactive && target?.local == false && selected?.review != null && "restore" in access?.actions.orEmpty()
@@ -125,6 +168,11 @@ data class WorkbenchState(
         val updated =
             copy(
                 access = next,
+                approvedDebugVersion = approvedDebugVersion.takeIf { access == next },
+                newTask = if (access == next) newTask else newTask?.copy(allowDebug = false),
+                rebase = rebase.takeIf { access == next },
+                guest = guest.takeIf { access == next },
+                range = range?.takeIf { selected != null && it.available(selected, next) && retainScope },
                 hosted = hosted.takeIf { access == next },
                 catalog = catalog.takeIf { access == next },
                 linked = linked.takeIf { next.canReview && next.projects && next.supported && next.targets == access?.targets },
@@ -143,5 +191,5 @@ data class WorkbenchState(
         )
     }
 
-    val currentReview get() = if (scope == ReviewScope.BRANCH) selected?.review else diff
+    val currentReview get() = if (scope == ReviewScope.BRANCH && range == null) selected?.review else diff
 }

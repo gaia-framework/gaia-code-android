@@ -152,7 +152,17 @@ import kotlinx.coroutines.delay
                                             enabled = !ui.busy,
                                             modifier = Modifier.heightIn(min = 48.dp),
                                         ) {
-                                            Text(panel.title, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+                                            Text(
+                                                if (panel == Panel.TERMINAL &&
+                                                    ui.debugOnly
+                                                ) {
+                                                    "Debug"
+                                                } else {
+                                                    panel.title
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                textAlign = TextAlign.Center,
+                                            )
                                         }
                                     }
                                 }

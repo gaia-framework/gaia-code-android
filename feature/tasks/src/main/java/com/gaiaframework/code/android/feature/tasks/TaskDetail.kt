@@ -3,7 +3,6 @@ package com.gaiaframework.code.android.feature.tasks
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -14,28 +13,24 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.android.core.designsystem.Caption
+import com.gaiaframework.code.android.core.designsystem.CaptureImage
+import com.gaiaframework.code.android.feature.review.CheckStatusCard
 import com.gaiaframework.code.android.feature.review.PatchView
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.ReviewActions
@@ -93,6 +88,7 @@ import com.gaiaframework.code.patches
             Text(s.branch + " · " + s.state.replaceFirstChar { it.uppercase() })
             Caption(listOf(s.host, s.model).filter { it.isNotBlank() }.joinToString(" · "))
         }
+        if (s.review != null && s.state == "review") item { CheckStatusCard(ui, s, review) }
         if (s.canInspectCi(ui.access)) {
             item {
                 OutlinedButton({ model.inspectCi(true) }, enabled = !ui.busy) { Text("GitHub checks") }
@@ -106,6 +102,13 @@ import com.gaiaframework.code.patches
             if (turn.summary.isNotBlank()) SelectionContainer { Text(turn.summary, Modifier.padding(top = 8.dp)) }
         }
         s.message?.takeIf { it != s.history.lastOrNull()?.summary }?.let { message -> item { Text(message) } }
+        items(s.debugEvidence) { evidence ->
+            Column {
+                Text(evidence.label, style = MaterialTheme.typography.titleSmall)
+                Caption("Browser snapshot · " + evidence.revision.take(12))
+                CaptureImage(evidence.jpeg, evidence.label)
+            }
+        }
         if (s.stoppable) item { OutlinedButton({ model.task(stop = true) }, enabled = !ui.busy) { Text("Stop task") } }
         if (s.resumable) {
             item {
@@ -115,6 +118,7 @@ import com.gaiaframework.code.patches
                 OutlinedTextField(ui.taskDraft, model::draft, Modifier.fillMaxWidth(), enabled = !ui.busy, label = {
                     Text("Follow-up instructions")
                 }, maxLines = 6)
+                if (ui.canApproveDebug) DebugApproval(ui.allowDebug, !ui.busy, model::approveDebug)
                 Button(
                     { model.task() },
                     Modifier.padding(top = 8.dp),
@@ -122,34 +126,6 @@ import com.gaiaframework.code.patches
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.Send, null, Modifier.size(18.dp))
                     Text("Send follow-up", Modifier.padding(start = 8.dp))
-                }
-            }
-        }
-        items(s.review?.checks.orEmpty()) { check ->
-            var open by remember(check) { mutableStateOf(check.status == "failed") }
-            OutlinedCard({ open = !open }, Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(12.dp)) {
-                    Text(check.name, Modifier.weight(1f))
-                    Text(
-                        check.status,
-                        color =
-                            if (check.status == "failed") {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                    )
-                    Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, "Test output")
-                }
-                if (open) {
-                    SelectionContainer {
-                        Text(
-                            check.output.orEmpty(),
-                            Modifier.padding(12.dp),
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
                 }
             }
         }

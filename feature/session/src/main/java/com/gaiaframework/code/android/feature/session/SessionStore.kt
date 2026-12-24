@@ -5,6 +5,7 @@ import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.android.core.domain.GrantVault
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
+import com.gaiaframework.code.android.core.model.DebugLaunch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -32,9 +33,11 @@ internal class SessionStore(
     var vault: GrantVault? = null
     var pendingSelection: String? = null
     var generation = 0L
+    val launches = mutableMapOf<String, DebugLaunch>()
 
     fun clear(message: String? = null) {
         generation++
+        launches.clear()
         pendingSelection = null
         vault?.forget()
         expiresAt = null

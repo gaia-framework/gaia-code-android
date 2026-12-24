@@ -51,6 +51,7 @@ fun Routines(
                         RoutineList(catalog, access) { selected = it }
                     } else {
                         ApprovedDefinition(choice, access)
+                        choice.requirement(catalog)?.let { Text(it) }
                         RecentRuns(choice, busy, open)
                     }
                 }
@@ -60,7 +61,7 @@ fun Routines(
             if (choice == null) {
                 TextButton(close, enabled = !busy) { Text("Done") }
             } else {
-                Button({ run(choice) }, enabled = !busy) { Text("Run once") }
+                Button({ run(choice) }, enabled = !busy && choice.ready) { Text("Run once") }
             }
         },
         dismissButton = {

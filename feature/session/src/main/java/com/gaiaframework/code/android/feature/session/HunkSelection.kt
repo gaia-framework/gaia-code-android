@@ -15,7 +15,7 @@ data class ReviewHunk(
     val selection: HunkSelection,
 )
 
-private val range = Regex("""^@@ -[0-9]+(?:,[0-9]+)? \+[0-9]+(?:,[0-9]+)? @@""")
+private val hunkPattern = Regex("""^@@ -[0-9]+(?:,[0-9]+)? \+[0-9]+(?:,[0-9]+)? @@""")
 
 fun WorkbenchState.canStage(
     stage: Boolean,
@@ -61,7 +61,7 @@ fun WorkbenchState.hunks(patch: FilePatch): List<ReviewHunk> {
     if (offsets.firstOrNull() != 0) return emptyList()
     val seen = mutableSetOf<String>()
     return offsets.mapIndexed { index, start ->
-        val header = range.find(patch.lines[start].text)?.value ?: return emptyList()
+        val header = hunkPattern.find(patch.lines[start].text)?.value ?: return emptyList()
         val selector = "$base:${scoped.revision}:$header"
         if (selector.length > 200 || !seen.add(header)) return emptyList()
         val end = offsets.getOrNull(index + 1) ?: patch.lines.size

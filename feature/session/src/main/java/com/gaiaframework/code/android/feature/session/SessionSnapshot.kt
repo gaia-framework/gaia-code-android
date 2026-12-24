@@ -19,14 +19,19 @@ internal fun WorkbenchState.withSession(
         if (access?.canReview == true) {
             next
         } else {
-            next.copy(review = null, comments = emptyList(), history = emptyList(), checkpoints = emptyList())
+            next.copy(review = null, comments = emptyList(), history = emptyList(), checkpoints = emptyList(), debugEvidence = emptyList())
         }
     val summary = visible.asSummary()
     val status = hosted?.takeIf { visible.canInspectCi(access) && it.sha == visible.pushed }
     val updated = copy(hosted = status, selected = visible, checkout = verification, sessions = sessions.withSnapshot(summary))
     if (previous?.version == next.version) return updated
     return updated.copy(
+        approvedDebugVersion = null,
         diff = null,
+        range = null,
+        rebase = null,
+        merge = merge.takeIf { dirty },
+        guest = null,
         scope = ReviewScope.BRANCH,
         missingLast = false,
         fileBrowser = FileBrowser(query = fileBrowser.query),
@@ -39,4 +44,12 @@ internal fun WorkbenchState.withSession(
 }
 
 internal fun CodeSession.asSummary() =
-    copy(review = null, history = emptyList(), comments = emptyList(), checkpoints = emptyList(), message = null, queuedPrompt = null)
+    copy(
+        review = null,
+        history = emptyList(),
+        comments = emptyList(),
+        checkpoints = emptyList(),
+        message = null,
+        queuedPrompt = null,
+        debugEvidence = emptyList(),
+    )

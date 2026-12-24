@@ -1,6 +1,8 @@
 package com.gaiaframework.code.android.core.model
 
 import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.DebugRuntime
+import com.gaiaframework.code.DebugSnapshot
 import kotlinx.serialization.Serializable
 
 @Serializable class Grant(
@@ -29,6 +31,28 @@ import kotlinx.serialization.Serializable
     val sequence: Long,
     val output: String,
     val revision: String,
+    val dap: Boolean = false,
+    val debug: DebugSnapshot? = null,
+    val adapters: List<DebugRuntime>? = null,
+    val debugOnly: Boolean = false,
+) {
+    val runtimes get() = if (dap) adapters ?: DebugRuntime.legacy else emptyList()
+
+    // Older hosts can briefly expose the previous pause while a new stack is arriving.
+    val awaitingInspection get() =
+        debug?.paused == true &&
+            debug.threadId == null &&
+            debug.line == null &&
+            debug.reason == null &&
+            debug.frames.isEmpty()
+}
+
+@Serializable
+data class DebugLaunch(
+    val runtime: String,
+    val path: String,
+    val mode: String?,
+    val lines: List<Int>,
 )
 
 @Serializable data class Exchange(

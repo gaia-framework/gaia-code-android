@@ -114,7 +114,7 @@ class CheckoutTest : WorkbenchFixture() {
                                 200,
                                 """{"enabled":true,"version":1,"interactive":true,
                         "canReview":true,"actions":["restore","rerun"],"targets":[{"id":"one","name":"Lab",
-                        "branch":"main","host":"Lab","interactive":true,"shell":true,"local":$local}]}""",
+                        "branch":"main","host":"Lab","interactive":true,"shell":${!local},"local":$local}]}""",
                             )
                         "code/sessions" -> CodeReply(200, """{"sessions":[$reviewed]}""")
                         "code/sessions/demo" -> CodeReply(200, reviewed)

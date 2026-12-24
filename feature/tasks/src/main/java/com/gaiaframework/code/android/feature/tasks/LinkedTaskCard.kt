@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.Checkout
 import com.gaiaframework.code.CodeReview
 import com.gaiaframework.code.android.core.designsystem.Caption
+import com.gaiaframework.code.android.feature.session.CheckReport
 import com.gaiaframework.code.android.feature.session.HANDOFF_LIMIT
 import com.gaiaframework.code.android.feature.session.HandoffDraft
 import com.gaiaframework.code.android.feature.session.LinkResult
@@ -34,6 +35,7 @@ import com.gaiaframework.code.android.feature.session.LinkedActions
 import com.gaiaframework.code.android.feature.session.LinkedTask
 import com.gaiaframework.code.android.feature.session.LinkedTasks
 import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.resultLabel
 
 @Composable
 internal fun LinkedTaskCard(
@@ -119,9 +121,11 @@ private fun Evidence(review: CodeReview) {
     if (review.files.isNotEmpty()) {
         Disclosure("Changed files (" + review.files.size + ")") { review.files.joinToString("\n") { it.status + " · " + it.path } }
     }
-    if (review.checks.isEmpty()) Caption("No saved checks")
+    val report = remember(review) { CheckReport(review) }
+    Text(report.outcome.title, style = MaterialTheme.typography.titleSmall)
+    Caption(report.guidance)
     review.checks.forEach { check ->
-        Disclosure(check.status.replaceFirstChar { it.uppercase() } + " · " + check.name) {
+        Disclosure(check.resultLabel + " · " + check.name) {
             val output = check.output.orEmpty()
             if (output.length > 8000) "…" + output.takeLast(8000) else output.ifBlank { "No output recorded." }
         }

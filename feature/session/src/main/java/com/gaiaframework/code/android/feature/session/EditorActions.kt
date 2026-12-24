@@ -11,8 +11,11 @@ import kotlinx.coroutines.launch
 class EditorActions internal constructor(
     private val store: SessionStore,
 ) {
+    val tools = ManagedActions(store)
+    val debugger = DebugActions(store)
+
     fun input(text: String) {
-        store.ui = store.ui.copy(line = text)
+        if (!store.ui.debugOnly) store.ui = store.ui.copy(line = text)
     }
 
     fun edit(text: String) {
@@ -91,30 +94,39 @@ class EditorActions internal constructor(
         val s = store.ui.selected ?: return
         if (!store.ui.interactive || store.ui.dirty || store.ui.busy) return
         if (path == null) {
-            store.ui = store.ui.copy(opened = null, buffer = "", editedAt = null)
+            store.ui = store.ui.copy(opened = null, buffer = "", editedAt = null, merge = null)
             panel(Panel.FILES)
             return
         }
         if (path !in store.ui.files) return
         store.once {
             val file = service.source(s, path)
-            store.ui = store.ui.copy(opened = file, buffer = file.content, editedAt = s.version)
+            store.ui = store.ui.copy(opened = file, buffer = file.content, editedAt = s.version, merge = null)
         }
     }
 
     fun discard() {
-        if (!store.ui.busy) store.ui = store.ui.copy(opened = null, buffer = "", editedAt = null, panel = Panel.TASK)
+        if (!store.ui.busy) store.ui = store.ui.copy(opened = null, buffer = "", editedAt = null, panel = Panel.TASK, merge = null)
     }
 
     fun save() {
         val service = store.api ?: return
         val s = store.ui.selected ?: return
         val file = store.ui.opened ?: return
-        if (!store.ui.verified || !store.ui.interactive || !store.ui.dirty || s.version != store.ui.editedAt) return
+        if (!store.ui.canSaveFile) return
+        val merge = store.ui.merge
+        val access = store.ui.access ?: return
+        val text = store.ui.buffer
         store.once {
-            val next = service.save(s, file, store.ui.buffer)
+            val next =
+                if (merge == null) {
+                    service.save(s, file, text)
+                } else {
+                    require(merge.path == file.path && merge.revision == file.revision)
+                    service.sessions.resolve(s, access, merge, text)
+                }
             store.update(next)
-            store.ui = store.ui.copy(opened = null, buffer = "", editedAt = null, panel = Panel.CHANGES)
+            store.ui = store.ui.copy(opened = null, buffer = "", editedAt = null, panel = Panel.CHANGES, merge = null)
         }
     }
 
@@ -122,6 +134,9 @@ class EditorActions internal constructor(
         val service = store.api ?: return
         val s = store.ui.selected ?: return
         val lease = store.ui.shell
+        if (store.ui.debugOnly && op != "open" && op != "close") return
+        if (lease?.debug?.active == true && op != "close") return
+        if (store.ui.dirty && op != "close" || store.ui.busy) return
         if (op != "close" && !store.ui.canTerminal) return
         if (op != "run" && op != "close" && !store.ui.canShell) return
         val text = store.ui.line
