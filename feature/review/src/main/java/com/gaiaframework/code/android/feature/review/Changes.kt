@@ -47,7 +47,15 @@ import com.gaiaframework.code.patches
     val patches = remember(review) { review.patches().map { it.copy(lines = it.displayLines()) } }
     val branch = ui.scope == ReviewScope.BRANCH && ui.range == null
     val enabled = !ui.busy && !ui.dirty && ui.shell == null && ui.error == null
-    val actions = CodeAction.entries.filter { it != CodeAction.RERUN && it.available(s, access) && branch && ui.checkout.allows(it) }
+    val actions =
+        CodeAction.entries.filter {
+            it != CodeAction.RERUN &&
+                it != CodeAction.DRAFT &&
+                !(it == CodeAction.PUSH && s.github) &&
+                it.available(s, access) &&
+                branch &&
+                ui.checkout.allows(it)
+        }
     var decision by remember(s.id) { mutableStateOf<Pending?>(null) }
     ui.rebase?.let { RebaseDialog(ui, it, model.rebase) }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -115,6 +123,9 @@ import com.gaiaframework.code.patches
                 }
             }
         }
+        if (branch && s.github && s.commitSha != null) {
+            item { Caption(s.pullRequest ?: "Review the commit in GAIA Assistant to push or open a draft pull request.") }
+        }
         if (actions.isNotEmpty()) {
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -129,7 +140,7 @@ import com.gaiaframework.code.patches
         items(s.comments) { comment ->
             Caption(
                 (comment.path ?: "General") + (comment.line?.let { " · Line $it" } ?: "") +
-                    if (comment.revision == s.review?.revision)"" else " · Earlier revision",
+                    if (comment.revision == s.review?.revision) "" else " · Earlier revision",
             )
             Text(comment.body)
         }
@@ -194,6 +205,7 @@ private val CodeAction.title get() =
     when (this) {
         CodeAction.COMMIT -> "Commit changes"
         CodeAction.PUSH -> "Push commit"
+        CodeAction.DRAFT -> "Open draft pull request"
         CodeAction.COMMENT -> "Add comment"
         CodeAction.RERUN -> "Rerun checks"
     }

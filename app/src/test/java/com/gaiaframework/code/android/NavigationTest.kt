@@ -99,6 +99,40 @@ class NavigationTest : WorkbenchFixture() {
             assertTrue(requests.isEmpty())
         }
 
+    @Test fun revocationOverridesAnEarlierRefreshFailure() =
+        runTest {
+            for (denied in listOf(401, 403)) {
+                val model = WorkbenchViewModel(HttpConnections)
+                var status = 200
+                val service =
+                    HttpWorkspace { path, _ ->
+                        when (path) {
+                            "code/capabilities" -> CodeReply(status, permissions)
+                            "code/sessions" -> CodeReply(200, """{"sessions":[$task]}""")
+                            "code/sessions/demo" -> CodeReply(200, task)
+                            else -> error(path)
+                        }
+                    }
+                model.pairing.signIn(service, "local", "demo")
+                status = 503
+                model.navigation.refresh()
+                assertTrue(model.state.value.error != null)
+                assertEquals(
+                    "demo",
+                    model.state.value.selected
+                        ?.id,
+                )
+                status = denied
+                model.navigation.poll()
+                assertNull(model.state.value.access)
+                assertNull(model.state.value.selected)
+                assertTrue(
+                    model.state.value.sessions
+                        .isEmpty(),
+                )
+            }
+        }
+
     @Test fun revokedPairingClearsSessionBeforeOpening() =
         runTest {
             val server = "https://gaia.invalid/api/v1/"

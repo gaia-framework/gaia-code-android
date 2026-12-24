@@ -86,6 +86,7 @@ import com.gaiaframework.code.android.core.model.Shell
     runtime: DebugRuntime,
     ready: Boolean,
     send: (DebugRequest) -> Unit,
+    breakpointControls: @Composable () -> Unit,
 ) {
     val debug = lease.debug ?: return
     val actions =
@@ -103,10 +104,13 @@ import com.gaiaframework.code.android.core.model.Shell
             OutlinedButton({ send(DebugRequest(action)) }, enabled = ready) { Text(action.title) }
         }
     }
-    if ("exceptions" in runtime.features) {
-        FilterChip(debug.breakOnExceptions, {
-            send(DebugRequest(DebugAction.EXCEPTIONS, enabled = !debug.breakOnExceptions))
-        }, enabled = ready && DebugAction.EXCEPTIONS.available(debug), label = { Text("Pause on exceptions") })
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        breakpointControls()
+        if ("exceptions" in runtime.features) {
+            FilterChip(debug.breakOnExceptions, {
+                send(DebugRequest(DebugAction.EXCEPTIONS, enabled = !debug.breakOnExceptions))
+            }, enabled = ready && DebugAction.EXCEPTIONS.available(debug), label = { Text("Pause on exceptions") })
+        }
     }
 }
 

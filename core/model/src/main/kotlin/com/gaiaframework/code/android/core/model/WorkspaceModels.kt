@@ -53,6 +53,7 @@ data class DebugLaunch(
     val path: String,
     val mode: String?,
     val lines: List<Int>,
+    val breakpointPath: String? = null,
 )
 
 @Serializable data class Exchange(

@@ -144,7 +144,8 @@ class NavigationActions internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (store.api === service && store.ui.error == null && !store.ui.busy) store.handle(e)
+                val revoked = (e as? CodeFailure)?.status in setOf(401, 403)
+                if (store.api === service && (revoked || store.ui.error == null && !store.ui.busy)) store.handle(e)
             }
             return
         }

@@ -1,5 +1,6 @@
 package com.gaiaframework.code.android.feature.session
 
+import com.gaiaframework.code.CodeAction
 import com.gaiaframework.code.CodeCommand
 import com.gaiaframework.code.CodeDecision
 import com.gaiaframework.code.CodeFailure
@@ -14,7 +15,10 @@ class ReviewActions internal constructor(
 
     fun decide(decision: CodeDecision) {
         val service = store.api ?: return
-        if (store.ui.selected != decision.session ||
+        if (decision.action == CodeAction.DRAFT ||
+            decision.action == CodeAction.PUSH &&
+            decision.session.github ||
+            store.ui.selected != decision.session ||
             store.ui.scope != ReviewScope.BRANCH ||
             store.ui.dirty ||
             store.ui.range != null

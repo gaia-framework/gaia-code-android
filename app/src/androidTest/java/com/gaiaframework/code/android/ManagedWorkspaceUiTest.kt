@@ -2,10 +2,15 @@ package com.gaiaframework.code.android
 
 import android.graphics.Bitmap
 import android.os.Build
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -31,12 +36,13 @@ import org.junit.Rule
 import org.junit.Test
 import java.io.File
 
-/** Opt-in isolated fixtures. Synthetic Git writes require an explicit mode and a specific disposable emulator target. */
+/** Opt-in isolated fixtures. Synthetic Git writes require an explicit mode and an isolated build with a disposable target. */
 class ManagedWorkspaceUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val model = WorkbenchViewModel(HttpConnections)
     private val ui get() = model.state.value
     private val runner get() = InstrumentationRegistry.getInstrumentation()
+    private val isolatedHandset get() = BuildConfig.DEBUG && runner.targetContext.packageName.endsWith(".qa.pilot89")
     private val args get() = InstrumentationRegistry.getArguments()
 
     private val adapters =
@@ -53,6 +59,15 @@ class ManagedWorkspaceUiTest {
             "java" to ("Demo.java" to 4),
         )
 
+    private val workbenchFixture get() = args.getString("managedMode") == "project-workbench"
+    private val projectEntry get() =
+        when (args.getString("managedMode")) {
+            "project-workbench" -> "apps/code-frontend/index.html" to "apps/code-frontend/src/pages/Access.tsx"
+            "project-browser" -> "index.html" to "src/App.tsx"
+            "project-dotnet" -> "Demo/Demo.csproj" to "Demo/Program.cs"
+            else -> null
+        }
+
     private fun ready() {
         compose.waitUntil(timeoutMillis = 60000) { !ui.busy && !ui.fileBrowser.loading }
         compose.waitForIdle()
@@ -65,22 +80,31 @@ class ManagedWorkspaceUiTest {
     }
 
     private fun capture(name: String) {
-        if (args.getString("codeScreenshots") != "true" || Build.HARDWARE != "ranchu") return
+        if (args.getString("codeScreenshots") != "true" || (Build.HARDWARE != "ranchu" && !isolatedHandset)) return
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         runner.waitForIdleSync()
         // The platform window animation runs outside the Compose test clock.
         android.os.SystemClock.sleep(400)
-        val bitmap = runner.uiAutomation.takeScreenshot()
+        // On a handset capture only the active Compose root, never other apps or notifications.
+        val bitmap =
+            if (isolatedHandset) {
+                val dialogs = compose.onAllNodes(isDialog())
+                val surface = if (dialogs.fetchSemanticsNodes().isEmpty()) compose.onNode(isRoot()) else compose.onNode(isDialog())
+                surface.captureToImage().asAndroidBitmap()
+            } else {
+                runner.uiAutomation.takeScreenshot()
+            }
         val file = File(runner.targetContext.cacheDir, "managed-$name.png")
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        bitmap.recycle()
+        if (!isolatedHandset) bitmap.recycle()
     }
 
     @Test fun managedGuest() {
         val port = args.getString("managedPort")?.toIntOrNull()
         assumeTrue(port != null)
-        require(BuildConfig.DEBUG && (Build.HARDWARE == "ranchu" || runner.targetContext.packageName.endsWith(".qa.pilot89")))
+        require(BuildConfig.DEBUG && (Build.HARDWARE == "ranchu" || isolatedHandset))
+        if (isolatedHandset) compose.runOnUiThread { compose.activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         val file = File(runner.targetContext.cacheDir, "managed-pair")
         val fixture =
             try {
@@ -90,9 +114,14 @@ class ManagedWorkspaceUiTest {
             }
         val id = fixture.getString("id")
         val mode = args.getString("managedMode") ?: "workspace"
-        val adapter = mode.removePrefix("adapter-").takeIf { mode.startsWith("adapter-") && it in adapters }
+        val adapter =
+            when {
+                workbenchFixture -> "browser"
+                projectEntry != null -> mode.removePrefix("project-")
+                else -> mode.removePrefix("adapter-").takeIf { mode.startsWith("adapter-") && it in adapters }
+            }
         val gitWrite = mode in setOf("merge-save", "rebase-apply")
-        if (gitWrite) require(Build.HARDWARE == "ranchu" && args.getString("allowFixtureWrite") == "android85")
+        if (gitWrite) require(args.getString("allowFixtureWrite") == "android85")
         val root = endpoint("http://127.0.0.1:$port")
         val grant = runBlocking { HttpWorkspace(CodeHttp(root)).pair(fixture.getString("code")) }
         val http = CodeHttp(root, grant.token)
@@ -141,7 +170,7 @@ class ManagedWorkspaceUiTest {
                 return
             }
             if (adapter != null) {
-                check(ui.selected?.targetId == "metrics")
+                check(ui.selected?.targetId == if (projectEntry == null || workbenchFixture) "metrics" else "android85")
                 tap("Terminal")
                 verifyAdapter(adapter)
                 return
@@ -246,6 +275,13 @@ class ManagedWorkspaceUiTest {
                 if (apply) {
                     val old = requireNotNull(ui.selected)
                     check(plan.preview.commits == 1 && !plan.preview.upToDate && old.pushed == null)
+                    check(
+                        old.review
+                            ?.files
+                            ?.singleOrNull()
+                            ?.path == "note.md" &&
+                            old.review?.diff?.contains("+Android merged.") == true,
+                    )
                     tap("Apply rebase")
                     check(ui.rebase == null && requireNotNull(ui.selected).version > old.version)
                     tap("Files")
@@ -274,8 +310,9 @@ class ManagedWorkspaceUiTest {
         when (op.getString("action")) {
             "start" -> {
                 check(op.getString("runtime") == runtime && op.getString("mode") == "run")
-                check(op.getString("path") == adapters.getValue(runtime).first)
-                check(op.getJSONArray("lines").getInt(0) == adapters.getValue(runtime).second)
+                check(op.getString("path") == (projectEntry?.first ?: adapters.getValue(runtime).first))
+                check(op.optString("breakpointPath") == projectEntry?.second.orEmpty())
+                check(op.getJSONArray("lines").getInt(0) == breakpointLine(runtime))
             }
             "watch" -> check(op.getString("expression") == "n")
             "capture" -> check(runtime == "browser")
@@ -285,31 +322,61 @@ class ManagedWorkspaceUiTest {
         }
     }
 
+    private fun breakpointLine(runtime: String) = if (workbenchFixture) 36 else adapters.getValue(runtime).second
+
     private fun verifyAdapter(runtime: String) {
-        val (path, line) = adapters.getValue(runtime)
+        val path = adapters.getValue(runtime).first
+        val line = breakpointLine(runtime)
         tap("Open terminal")
         val runtimes = requireNotNull(ui.shell).runtimes
         val item = runtimes.single { it.id == runtime }
         tap("Debugger")
         if (runtimes.size > 3) tap("Runtime · " + runtimes.first().label)
         tap(item.label)
-        compose.onNodeWithText("Script path").performScrollTo().performTextReplacement(path)
+        compose.onNodeWithText("Script path").performScrollTo().performTextReplacement(projectEntry?.first ?: path)
+        projectEntry?.let { (_, source) ->
+            compose.onNodeWithText("Breakpoint file (optional)").performScrollTo().performTextReplacement(source)
+        }
         compose.onNodeWithText("Breakpoint line").performScrollTo().performTextReplacement(line.toString())
         debugAction("Set breakpoint")
         debugAction("Start debugger")
         awaitPause()
         var skips = 0
-        while (ui.shell?.debug?.line != line && skips++ < 4) {
+        while (ui.shell?.debug?.sourceLine != line && skips++ < 4) {
             val previous = requireNotNull(ui.shell?.debug)
-            check(previous.reason == "entry" || previous.reason == "step") {
-                "Unexpected pause before line $line: ${previous.line}, verified ${previous.breakpoints}"
+            // Some versions of lldb-dap pause in the dynamic loader with no workspace source.
+            val frame = previous.selectedFrame
+            val nativeLoader =
+                runtime in setOf("cpp", "rust") &&
+                    skips == 1 &&
+                    frame != null &&
+                    frame.path.isEmpty() &&
+                    frame.line == 0 &&
+                    frame.name.startsWith("___lldb_unnamed_symbol")
+            check(previous.reason == "entry" || previous.reason == "step" || nativeLoader) {
+                "Unexpected pause before line $line: ${previous.reason}, ${previous.selectedFrame}, verified ${previous.breakpoints}"
             }
             debugAction("Continue")
             awaitPause()
         }
         val debug = requireNotNull(ui.shell?.debug)
-        check(debug.line == line && debug.runtime == runtime && debug.frames.isNotEmpty())
-        capture(runtime + "-paused")
+        check(
+            debug.sourceLine == line &&
+                debug.sourcePath == (projectEntry?.second ?: path) &&
+                debug.runtime == runtime &&
+                debug.frames.isNotEmpty(),
+        )
+        capture(args.getString("managedMode").orEmpty().removePrefix("adapter-") + "-paused")
+        if (workbenchFixture) {
+            check(debug.variables.any { it.name == "Studio" })
+            tap("Variables")
+            capture("workbench-variables")
+            debugAction("Stop debugger")
+            tap("Back to terminal")
+            tap("Close terminal")
+            check(ui.shell == null)
+            return
+        }
         if (runtime == "dotnet-release") {
             // Optimization can fold n away and merge both statements into one sequence point.
             check(debug.breakpoints.contains(line))

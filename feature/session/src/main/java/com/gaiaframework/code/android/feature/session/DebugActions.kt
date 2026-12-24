@@ -35,6 +35,7 @@ class DebugActions internal constructor(
                             requireNotNull(request.path),
                             request.mode,
                             request.lines.filterNot(request.conditions::containsKey),
+                            request.breakpointPath,
                         )
                     store.launches[task.id] = launch
                     try {

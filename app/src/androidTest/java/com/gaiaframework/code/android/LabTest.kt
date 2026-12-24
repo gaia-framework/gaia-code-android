@@ -218,7 +218,7 @@ class LabTest {
         val item =
             model.state.value.sessions
                 .single()
-        if (model.state.value.selected == null)compose.onNodeWithText(item.title).performClick()
+        if (model.state.value.selected == null) compose.onNodeWithText(item.title).performClick()
         ready { it.selected?.id == item.id }
         tab("Changes")
         ReviewScope.entries.forEach { scope ->
@@ -242,7 +242,7 @@ class LabTest {
         Assert.assertTrue(original.isNotEmpty())
         capture("editor")
         if (args.getString("resize") == "true") verifyResizing(item.id, original)
-        if (args.getString("exercise") != "true")return
+        if (args.getString("exercise") != "true") return
         val updated = original + "\n<!-- Android disposable review -->\n"
         step { editor.edit(updated) }
         cycle()
@@ -301,7 +301,7 @@ class LabTest {
 
     @Test fun startJob() {
         connect()
-        if (model.state.value.selected != null)step { navigation.selectId(null) }
+        if (model.state.value.selected != null) step { navigation.selectId(null) }
         compose.onNodeWithText("New task").performClick()
         compose.onNodeWithText("Example App · Terminal lab").performClick()
         compose.onNodeWithText("Model · openai/gpt-6-luna").assertExists()

@@ -2,6 +2,15 @@
 
 The [module catalog](README.md#architecture) lists the eleven Gradle modules and their owners. Keep the two application entry points narrow. `MainActivity` supplies implementation dependencies and `CodeApp` collects state with the activity lifecycle. The handoff activity checks the source before routing a request.
 
+## SDK integration
+
+A Gradle composite resolves `com.gaiaframework:gaia-code-sdk` from the
+sibling Android Kotlin module. The standalone SDK build reads the same
+version catalog and source files as the Assistant’s `:sdk:code` project.
+Its output directory is separate so both applications can build at once.
+Explicit `pilotRepo` builds consume the local Maven publication instead.
+See the README for checkout layout and path overrides.
+
 ## Dependency direction
 
 - [app](app) wires the SDK adapter, storage and feature view models. The Assistant is a separate installation.

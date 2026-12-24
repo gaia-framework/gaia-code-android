@@ -66,14 +66,22 @@ branch. The Android app never pushes that branch as part of a rebase.
 
 ## Run locally
 
-Use JDK 17 or later with the Android SDK for API 37. Build the sibling Android
-Assistant’s local Maven artifact before building this app. For a different local
-repository location, supply `-PpilotRepo=<path>`.
+Use JDK 17 or later and the Android SDK for API 37. Check out the matching
+branch of `gaia-android` next to `gaia-code-android`. During the pilot this is
+`feature/gaia-code-pilot` in both repositories. The build includes the Kotlin
+SDK from `../gaia-android/sdk/code` or `../android/sdk/code` and compiles
+its current sources without building the Assistant or requiring publication.
+If both locations exist or the SDK is elsewhere, pass
+`"-PpilotSdk=<path-to-gaia-android>/sdk/code"` or set `pilotSdk` in your
+user Gradle properties. Keep the SDK’s parent Android version catalog in place.
+
+To reproduce a packaged SDK build, run
+`:sdk:code:publishPilotPublicationToPilotRepository` with the Android
+Assistant’s Gradle wrapper and pass
+`"-PpilotRepo=<path-to-gaia-android>/sdk/code/build/repository"` to this app.
+Use only one override. Republish whenever that SDK changes.
 
 ```powershell
-Push-Location ../android
-.\gradlew.bat :sdk:code:publishPilotPublicationToPilotRepository
-Pop-Location
 .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
 .\gradlew.bat testDebugUnitTest :core:model:test :core:domain:test
 .\gradlew.bat checkKotlinSources ktlintCheck lintDebug
@@ -238,6 +246,9 @@ cannot verify it.
   After a conflict, refresh and recheck the range before trying again.
   To commit, stage all changes or leave everything unstaged. Review the
   full change on **Branch**. Commit and push require separate decisions.
+  For GitHub-hosted publication, review the commit in GAIA Assistant.
+  Push the reviewed commit there, then separately confirm **Open draft
+  pull request** with a title after verifying the destination and base.
 - **Files** searches paths across the whole repository, ignoring case. Each
   page shows at most 250 files. Use the previous and next arrows or type
   part of a path. Searching cancels superseded reads and preserves any
@@ -276,6 +287,13 @@ server grants. They are hidden on local checkouts.
   Enter a relative script or project path that matches the displayed
   extensions, then select a source line or type its number. Choose **Set
   breakpoint** before **Start debugger** to launch with that breakpoint.
+  For an existing Chromium project, use `index.html` as the entry and
+  `src/App.tsx` as the optional breakpoint file. For .NET, use a
+  `.csproj` or `.dll` entry with a relative `.cs` source path. These
+  options appear for compatible host adapters. Choosing another source
+  clears the previous source’s pending breakpoints. On narrow screens,
+  open **Breakpoints** to edit them while running or tap a line in
+  the source view. The debugger follows the selected stack frame.
   You can change up to 64 breakpoints. The source view highlights the
   reported paused line when the snapshot matches the review. **Variables**,
   **Stack** and **Output** show the adapter’s structured results. Select
@@ -389,9 +407,11 @@ use `managedMode=node` with a dedicated QA task whose `hello.js` sets
 steps from entry to the second-line breakpoint, verifies `count` and the
 stack, then stops the debugger and closes the terminal. For a dedicated
 unpublished task with a divergent upstream, `managedMode=rebase`
-previews the rebase and cancels at confirmation. Two emulator-only modes
-require `allowFixtureWrite=android85`, a disposable `android85` target,
-and an unpublished QA branch. Never use these with personal checkouts.
+previews the rebase and cancels at confirmation. Two additional write
+modes are restricted to emulators and isolated `.qa.pilot89` debug
+builds. They require `allowFixtureWrite=android85`, a disposable
+`android85` target and an unpublished QA branch. Never use these
+with personal checkouts.
 
 - `managedMode=merge-save` expects a single conflict in `note.md`.
   Its task version reads `Android revision.` and its upstream version reads
@@ -407,10 +427,21 @@ and an unpublished QA branch. Never use these with personal checkouts.
   the first executable point without assuming optimized locals survive.
   The Chromium fixture also changes the label of a button
   at (19, 17) when clicked and verifies that the screenshot changed.
+- On the disposable `android85` target, `managedMode=project-browser`
+  launches `index.html` and stops in `src/App.tsx` at line 4.
+  `managedMode=project-dotnet` launches `Demo/Demo.csproj` and stops
+  in `Demo/Program.cs` at line 2. Both inspect the same local and
+  watch as the corresponding standalone fixtures. These modes require
+  the project-capable browser or .NET adapter.
+- `managedMode=project-workbench` is a read-only integration check for a
+  disposable Metrics checkout of the GAIA Code frontend. It launches
+  `apps/code-frontend/index.html`, pauses on line 36 of
+  `apps/code-frontend/src/pages/Access.tsx` and checks for the `Studio`
+  local. Update the fixture location if the component changes.
 
 All other modes reject rebase application and file writes. The test consumes its one-time
-input, closes the shell and revokes the grant. Optional captures run only
-on the emulator. `ManagedActionsTest` covers explicit saves and conflicts
+input, closes the shell and revokes the grant. Optional captures use the emulator display or the active Compose root in
+the isolated QA app. These tests do not capture the physical device display. `ManagedActionsTest` covers explicit saves and conflicts
 with synthetic responses.
 
 ### Local pairing check

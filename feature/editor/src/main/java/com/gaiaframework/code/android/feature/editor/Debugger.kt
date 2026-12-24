@@ -18,6 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +71,7 @@ import kotlinx.coroutines.delay
                 .orEmpty(),
         )
     }
+    var initialSource by remember(lease.id) { mutableStateOf("") }
     var pending by remember(lease.id) { mutableStateOf(emptySet<Int>()) }
     var pendingConditions by remember(lease.id) { mutableStateOf(emptyMap<Int, String>()) }
     var edited by remember(lease.id) { mutableStateOf(false) }
@@ -77,6 +80,9 @@ import kotlinx.coroutines.delay
         val saved = actions.savedLaunch() ?: return@LaunchedEffect
         if (edited || debug != null) return@LaunchedEffect
         val match = runtimes.find { it.id == saved.runtime && it.valid(saved.path) } ?: return@LaunchedEffect
+        val savedSource = saved.breakpointPath.orEmpty()
+        if (savedSource.isNotEmpty() && !match.validSource(saved.path, savedSource)) return@LaunchedEffect
+        initialSource = savedSource
         runtime = match
         script = saved.path
         mode = saved.mode?.takeIf { it in match.modes } ?: match.modes.firstOrNull()
@@ -91,12 +97,14 @@ import kotlinx.coroutines.delay
     OutlinedButton({ open = true }, enabled = ui.canDebug) { Text("Debugger") }
     if (!open) return
 
-    val frame = debug?.frames?.find { it.id == debug.frameId } ?: debug?.frames?.firstOrNull()
-    val framePath = frame?.path?.takeIf(DebugRuntime::safePath)
-    val location = framePath ?: script
-    val pausedLine = if (frame == null) debug?.line else frame.line.takeIf { framePath != null && it > 0 }
+    val framePath = debug?.selectedFrame?.path?.takeIf(DebugRuntime::safePath)
+    val pausedLine = debug?.sourceLine
+    val projectEntry = runtime.initialSources(script).isNotEmpty()
+    val sourceFile = initialSource.trim().takeIf { projectEntry && it.isNotEmpty() }
+    val validSource = sourceFile == null || runtime.validSource(script, sourceFile)
+    val location = framePath ?: sourceFile ?: script
     var file by remember(lease.id, location, active) { mutableStateOf(location) }
-    val path = if (active) file else script
+    val path = if (active) file else sourceFile ?: script
     var source by remember(lease.id, path) { mutableStateOf<List<String>?>(null) }
     var line by remember(lease.id, path) { mutableStateOf("") }
     val verified = debug?.points?.filter { it.path == path }.orEmpty()
@@ -108,7 +116,7 @@ import kotlinx.coroutines.delay
             path == debug.path -> debug.breakpoints.toSet()
             else -> emptySet()
         }
-    val sourceReady = if (active) DebugRuntime.safePath(path) else runtime.valid(path)
+    val sourceReady = if (active) DebugRuntime.safePath(path) else runtime.valid(script) && validSource && !path.endsWith(".dll")
     LaunchedEffect(lease.id, path, runtime, sourceReady) {
         if (!sourceReady) return@LaunchedEffect
         delay(300)
@@ -148,6 +156,8 @@ import kotlinx.coroutines.delay
         Surface(Modifier.widthIn(max = 1180.dp).fillMaxSize()) {
             BoxWithConstraints(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 14.dp)) {
                 val wide = maxWidth >= 720.dp
+                var editingPoints by remember(lease.id, active) { mutableStateOf(false) }
+                val showPoints = !active || wide || editingPoints
                 Column {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Debugger", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -194,12 +204,14 @@ import kotlinx.coroutines.delay
                                         runtime = it
                                         if (!it.valid(script)) script = ""
                                         mode = it.modes.firstOrNull()
+                                        initialSource = ""
                                         pending = emptySet()
                                         pendingConditions = emptyMap()
                                     },
                                     {
                                         edited = true
                                         script = it
+                                        initialSource = ""
                                         pending = emptySet()
                                         pendingConditions = emptyMap()
                                     },
@@ -209,8 +221,16 @@ import kotlinx.coroutines.delay
                                     },
                                 )
                             } else {
-                                DebugControls(lease, runtime, ready, send)
-                                if (lease.adapters != null) {
+                                DebugControls(lease, runtime, ready, send) {
+                                    if (!wide) {
+                                        FilterChip(
+                                            editingPoints,
+                                            { editingPoints = !editingPoints },
+                                            label = { Text(if (points.isEmpty()) "Breakpoints" else "Breakpoints · ${points.size}") },
+                                        )
+                                    }
+                                }
+                                if (showPoints && lease.adapters != null) {
                                     OutlinedTextField(
                                         file,
                                         { if (it.length <= 511) file = it },
@@ -228,16 +248,46 @@ import kotlinx.coroutines.delay
                                     )
                                 }
                             }
-                            Breakpoints(
-                                line,
-                                { line = it },
-                                points,
-                                ready && (!active || (DebugAction.BREAKPOINTS.available(debug) && DebugRuntime.safePath(path))),
-                                "conditional" in runtime.features,
-                                { next, condition -> update(next, condition) },
-                            )
-                            if (conditions.isNotEmpty()) {
-                                conditions.forEach { (number, condition) -> Caption("Line $number · $condition") }
+                            if (!active && projectEntry) {
+                                OutlinedTextField(
+                                    initialSource,
+                                    {
+                                        if (it.length <= 511 && it != initialSource) {
+                                            edited = true
+                                            initialSource = it
+                                            pending = emptySet()
+                                            pendingConditions = emptyMap()
+                                        }
+                                    },
+                                    Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    label = { Text("Breakpoint file (optional)") },
+                                    placeholder = { Text(if (runtime.id == "browser") "src/App.tsx" else "Program.cs") },
+                                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
+                                    isError = !validSource,
+                                    supportingText = {
+                                        if (!validSource) {
+                                            Text(
+                                                "Choose a repository file ending in " + runtime.initialSources(script).joinToString(),
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                            if (showPoints) {
+                                Breakpoints(
+                                    line,
+                                    { line = it },
+                                    points,
+                                    ready &&
+                                        (active || validSource) &&
+                                        (!active || (DebugAction.BREAKPOINTS.available(debug) && DebugRuntime.safePath(path))),
+                                    "conditional" in runtime.features,
+                                    { next, condition -> update(next, condition) },
+                                )
+                                if (conditions.isNotEmpty()) {
+                                    conditions.forEach { (number, condition) -> Caption("Line $number · $condition") }
+                                }
                             }
                             if (!active) {
                                 Button(
@@ -251,17 +301,22 @@ import kotlinx.coroutines.delay
                                                 points,
                                                 mode.takeIf { lease.adapters != null },
                                                 conditions = conditions,
+                                                breakpointPath = sourceFile.takeIf { points.isNotEmpty() },
                                             ),
                                         )
                                     },
-                                    enabled = ready && runtime.valid(script) && mode in setOf("run", "test"),
+                                    enabled = ready && validSource && runtime.valid(script) && mode in setOf("run", "test"),
                                 ) { Text("Start debugger") }
                             }
                         }
                     }
                     val inspector: @Composable () -> Unit = {
                         val cursor = if (debug?.paused == true && location == path) pausedLine else null
-                        DebugInspector(debug, source, sourceReady, points, cursor, runtime.features, ready, send) { line = it.toString() }
+                        DebugInspector(debug, source, sourceReady, points, cursor, runtime.features, ready, send) {
+                            line = it.toString()
+                            editingPoints = true
+                            focused = false
+                        }
                     }
                     if (wide) {
                         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -270,7 +325,10 @@ import kotlinx.coroutines.delay
                         }
                     } else {
                         val controlLimit = this@BoxWithConstraints.maxHeight * (if (active) 0.46f else 0.55f)
-                        if (!focused) Column(Modifier.heightIn(max = controlLimit)) { controls() }
+                        if (!focused) {
+                            Column(Modifier.heightIn(max = controlLimit)) { controls() }
+                            HorizontalDivider()
+                        }
                         Column(Modifier.weight(1f)) { inspector() }
                     }
                 }
