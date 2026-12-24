@@ -1,0 +1,160 @@
+package com.gaiaframework.code.android
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert
+import org.junit.Assume
+import org.junit.Rule
+import org.junit.Test
+
+/** Host supplies a disposable local nonce, never a production pairing code. */
+class PairingTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val args get() = InstrumentationRegistry.getArguments()
+    private lateinit var model: Studio
+    private lateinit var store: GrantStore
+
+    private fun initialize() {
+        Assume.assumeTrue(args.containsKey("authPort"))
+        compose.activityRule.scenario.onActivity {
+            model = ViewModelProvider(it)[Studio::class.java]
+            store = GrantStore(it.getSharedPreferences("navigation", Context.MODE_PRIVATE))
+        }
+    }
+
+    private fun waitFor(check: (StudioState) -> Boolean) {
+        compose.waitUntil(timeoutMillis = 30000) {
+            val ui = model.state.value
+            !ui.busy && check(ui)
+        }
+        compose.waitForIdle()
+    }
+
+    private val server get() = "http://127.0.0.1:" + args.getString("authPort") + "/api/v1/"
+
+    private fun connect(keep: Boolean) {
+        compose.onNodeWithText("Server URL").performScrollTo().performTextReplacement(server)
+        compose.onNodeWithText("Pairing code").performScrollTo().performTextInput(requireNotNull(args.getString("nonce")))
+        val checkbox = compose.onNodeWithText("Stay connected until this pairing expires")
+        checkbox.performScrollTo().assertIsOff()
+        if (keep) checkbox.performClick()
+        compose.onNodeWithText("Connect").performScrollTo().performClick()
+        waitFor { it.access?.interactive == true }
+        Assert.assertEquals(keep, store.present)
+        Assert.assertNull(model.state.value.error)
+    }
+
+    /** Run via scripts/routine-recovery.cjs with a managed, checks-only QA routine. */
+    @Test fun startChecks() {
+        initialize()
+        Assume.assumeTrue(args.getString("recovery") == "true")
+        connect(true)
+        compose.onNodeWithText("Routines").performScrollTo().performClick()
+        waitFor { it.catalog != null }
+        val routine = requireNotNull(model.state.value.catalog).single()
+        check(routine.checksOnly)
+        compose.onNodeWithText(routine.name).performScrollTo().performClick()
+        compose.onNodeWithText("Configured checks · No model").assertExists()
+        compose.onNodeWithText("Run once").performClick()
+        waitFor { it.selected != null }
+        val task = requireNotNull(model.state.value.selected)
+        val prefs = compose.activity.getSharedPreferences("navigation", Context.MODE_PRIVATE)
+        compose.waitUntil(timeoutMillis = 10_000) { prefs.getString("selected", null) == task.id }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+    }
+
+    @Test fun recoverChecks() {
+        initialize()
+        Assume.assumeTrue(args.getString("recovery") == "true")
+        waitFor { it.canRetryPairing }
+        check(
+            model.state.value.sessions
+                .isEmpty() &&
+                store.present,
+        )
+        compose.onNodeWithText("Retry saved connection").performScrollTo().performClick()
+        waitFor { it.selected?.state == "review" }
+        val task = requireNotNull(model.state.value.selected)
+        check(
+            model.state.value.sessions
+                .single()
+                .id == task.id,
+        )
+        check(requireNotNull(task.review).checks.any { it.status == "passed" })
+        compose.activityRule.scenario.recreate()
+        waitFor { it.selected?.id == task.id }
+        compose.onNodeWithText("Changes").performClick()
+        compose.onNodeWithText("No changes in this scope.").performScrollTo().assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Task").assertExists()
+    }
+
+    @Test fun optIn() {
+        initialize()
+        connect(true)
+        runBlocking {
+            Assert.assertTrue(runCatching { store.restore("https://other.invalid/api/v1/") }.isFailure)
+            Assert.assertTrue(store.restore(server).token.startsWith("gc_"))
+        }
+    }
+
+    @Test fun afterOutage() {
+        initialize()
+        waitFor { it.canRetryPairing }
+        Assert.assertNull(model.state.value.access)
+        Assert.assertTrue(
+            model.state.value.sessions
+                .isEmpty(),
+        )
+        Assert.assertTrue(store.present)
+        compose.onNodeWithText("Retry saved connection").performScrollTo().performClick()
+        waitFor { it.access?.interactive == true }
+        Assert.assertTrue(store.present)
+    }
+
+    @Test fun reopen() {
+        initialize()
+        waitFor { it.access?.interactive == true }
+        Assert.assertEquals(server, model.state.value.server)
+        Assert.assertTrue(store.present)
+        Assert.assertNull(model.state.value.shell)
+        Assert.assertNull(model.state.value.opened)
+        Assert.assertTrue(
+            model.state.value.taskDraft
+                .isEmpty(),
+        )
+    }
+
+    @Test fun afterRevocation() {
+        initialize()
+        waitFor { it.error?.contains("revoked") == true }
+        Assert.assertTrue(
+            model.state.value.access == null &&
+                model.state.value.sessions
+                    .isEmpty(),
+        )
+        Assert.assertFalse(store.present)
+        connect(true)
+        waitFor { it.access == null && it.error?.contains("expired") == true }
+        Assert.assertFalse(store.present)
+        Assert.assertTrue(
+            model.state.value.sessions
+                .isEmpty(),
+        )
+        connect(false)
+        compose.runOnIdle { model.disconnect() }
+        waitFor { it.access == null }
+        Assert.assertFalse(store.present)
+    }
+}

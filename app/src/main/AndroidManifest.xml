@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <permission android:name="${applicationId}.permission.OPEN_SESSION"
+        android:protectionLevel="signature" />
+    <application android:label="GAIA Code" android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:networkSecurityConfig="@xml/network_policy" android:icon="@drawable/ic_code"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".HandoffActivity" android:exported="true"
+            android:permission="${applicationId}.permission.OPEN_SESSION"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
