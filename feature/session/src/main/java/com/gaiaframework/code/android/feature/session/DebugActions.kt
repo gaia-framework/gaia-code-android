@@ -71,6 +71,13 @@ class DebugActions internal constructor(
                     if (store.api === service) store.ui = ui.copy(shell = null, reconnect = true)
                     throw readError
                 }
+                if (request.action == DebugAction.START && (error as? CodeFailure)?.status == 503) {
+                    store.ui =
+                        ui.copy(
+                            error = "The debugger is unavailable on this host. Check the runtime image and host capacity before retrying.",
+                        )
+                    return@once
+                }
                 throw error
             }
         }
