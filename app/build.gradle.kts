@@ -42,6 +42,7 @@ dependencies {
     testImplementation(libs.coroutines.test)
     testImplementation(libs.serialization.json)
     androidTestImplementation(project(":feature:tasks"))
+    androidTestImplementation(project(":feature:editor"))
     androidTestImplementation(project(":feature:review"))
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.test)

@@ -19,7 +19,9 @@ class EditorActions internal constructor(
     }
 
     fun edit(text: String) {
+        if (store.ui.busy || store.ui.pendingDraft != null || store.ui.opened == null) return
         store.ui = store.ui.copy(buffer = text)
+        store.drafts.changed()
     }
 
     fun panel(panel: Panel) {
@@ -89,6 +91,45 @@ class EditorActions internal constructor(
             }
     }
 
+    fun restoreDraft() {
+        val service = store.api ?: return
+        val task = store.ui.selected ?: return
+        val access = store.ui.access ?: return
+        val draft = store.ui.pendingDraft ?: return
+        if (!store.ui.interactive || !store.ui.verified || store.ui.dirty || store.ui.shell != null) return
+        if (draft.version != task.version) return
+        store.once {
+            val file = service.source(task, draft.path)
+            val merge =
+                if (draft.mergeRevision == null) {
+                    null
+                } else {
+                    if (!store.ui.managed || !access.mergePreview) throw CodeFailure(409)
+                    service.sessions.merge(task, access, draft.path)
+                }
+            if (store.api !== service || store.ui.pendingDraft !== draft) return@once
+            if (file.path != draft.path ||
+                file.revision != draft.revision ||
+                merge?.mergeRevision != draft.mergeRevision ||
+                merge != null &&
+                (merge.ours != file.content || merge.revision != file.revision)
+            ) {
+                store.ui = store.ui.copy(error = "File or merge base changed. Copy the draft before discarding it.")
+                return@once
+            }
+            store.ui =
+                store.ui.copy(
+                    opened = file,
+                    buffer = draft.text,
+                    editedAt = draft.version,
+                    merge = merge,
+                    pendingDraft = null,
+                    draftStorage = DraftStorage.SAVED,
+                    panel = Panel.FILES,
+                )
+        }
+    }
+
     fun open(path: String?) {
         val service = store.api ?: return
         val s = store.ui.selected ?: return
@@ -98,15 +139,34 @@ class EditorActions internal constructor(
             panel(Panel.FILES)
             return
         }
-        if (path !in store.ui.files) return
+        if (path !in store.ui.files || store.ui.pendingDraft != null) return
         store.once {
             val file = service.source(s, path)
-            store.ui = store.ui.copy(opened = file, buffer = file.content, editedAt = s.version, merge = null)
+            store.ui =
+                store.ui.copy(
+                    opened = file,
+                    buffer = file.content,
+                    editedAt = s.version,
+                    merge = null,
+                    draftStorage = DraftStorage.TEMPORARY,
+                )
         }
     }
 
     fun discard() {
-        if (!store.ui.busy) store.ui = store.ui.copy(opened = null, buffer = "", editedAt = null, panel = Panel.TASK, merge = null)
+        store.once {
+            store.drafts.remove()
+            store.ui =
+                store.ui.copy(
+                    opened = null,
+                    buffer = "",
+                    editedAt = null,
+                    panel = Panel.TASK,
+                    merge = null,
+                    pendingDraft = null,
+                    draftStorage = DraftStorage.TEMPORARY,
+                )
+        }
     }
 
     fun save() {
@@ -126,6 +186,7 @@ class EditorActions internal constructor(
                     service.sessions.resolve(s, access, merge, text)
                 }
             store.update(next)
+            store.drafts.remove()
             store.ui = store.ui.copy(opened = null, buffer = "", editedAt = null, panel = Panel.CHANGES, merge = null)
         }
     }

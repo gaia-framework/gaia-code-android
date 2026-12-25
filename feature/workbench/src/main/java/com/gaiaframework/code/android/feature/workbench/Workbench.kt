@@ -122,6 +122,13 @@ import kotlinx.coroutines.delay
             if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         CheckoutNotice(ui.checkout)
+        if (ui.pendingDraft != null && ui.interactive && ui.panel != Panel.FILES) {
+            androidx.compose.material3.TextButton(
+                onClick = { model.editor.panel(Panel.FILES) },
+                enabled = !ui.busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Review unsaved file edits") }
+        }
         ui.error?.let { message ->
             Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
@@ -195,7 +202,7 @@ import kotlinx.coroutines.delay
     ui.hosted?.let { HostedChecks(it, selected?.commitSha, model.tasks::inspectCi) }
     ui.newTask?.let { Start(requireNotNull(ui.access), model.tasks, it, ui.busy, ui.error) }
     if (exit) {
-        val detail = if (ui.dirty) "Unsaved file edits will be lost." else "This revokes this pairing."
+        val detail = "This revokes the pairing and removes local file drafts."
         Confirm("Disconnect from GAIA Code?", "$detail Server tasks will continue.", "Disconnect", {
             exit =
                 false

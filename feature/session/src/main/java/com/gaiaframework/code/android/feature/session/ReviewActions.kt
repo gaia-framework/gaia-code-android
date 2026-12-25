@@ -20,6 +20,7 @@ class ReviewActions internal constructor(
             decision.session.github ||
             store.ui.selected != decision.session ||
             store.ui.scope != ReviewScope.BRANCH ||
+            store.ui.pendingDraft != null ||
             store.ui.dirty ||
             store.ui.range != null
         ) {

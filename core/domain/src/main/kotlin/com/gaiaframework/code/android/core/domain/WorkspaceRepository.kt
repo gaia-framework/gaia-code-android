@@ -5,6 +5,8 @@ import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.CodeSessions
 import com.gaiaframework.code.DebugRequest
 import com.gaiaframework.code.android.core.model.DebugLaunch
+import com.gaiaframework.code.android.core.model.DraftTarget
+import com.gaiaframework.code.android.core.model.EditorDraft
 import com.gaiaframework.code.android.core.model.Exchange
 import com.gaiaframework.code.android.core.model.FileBrowser
 import com.gaiaframework.code.android.core.model.FilePage
@@ -119,6 +121,13 @@ interface GrantVault {
     ) = Unit
 
     suspend fun savedLaunch(task: String): DebugLaunch? = null
+
+    suspend fun saveDraft(
+        target: DraftTarget,
+        draft: EditorDraft?,
+    ) = Unit
+
+    suspend fun readDraft(target: DraftTarget): EditorDraft? = null
 
     fun forget()
 }

@@ -135,7 +135,8 @@ class ManagedWorkspaceUiTest {
                     when (path) {
                         "code/sessions/$id/terminal" ->
                             check(
-                                op.getString("extensionId") in setOf("browser-metrics-phone", "browser-metrics-tablet"),
+                                op.getString("extensionId") in
+                                    setOf("browser-metrics-phone", "browser-metrics-tablet", "browser-metrics-desktop"),
                             )
                         "code/sessions/$id/shell" -> {
                             check(op.getString("op") in setOf("open", "read", "debug", "close"))
@@ -188,6 +189,10 @@ class ManagedWorkspaceUiTest {
                 return
             }
             check(ui.selected?.targetId == "metrics")
+            if (mode == "viewports") {
+                compareViewports()
+                return
+            }
             if (mode == "debug") {
                 tap("Terminal")
                 debugger()
@@ -245,6 +250,33 @@ class ManagedWorkspaceUiTest {
         }
     }
 
+    private fun compareViewports() {
+        tap("Terminal")
+        tap("Workspace extensions")
+        var selection = "Choose an extension"
+        val sizes = listOf("phone", "tablet", "desktop")
+        for (size in sizes) {
+            tap(selection)
+            selection = "Check index.html · $size"
+            tap(selection)
+            tap("Run extension")
+            val result = checkNotNull(ui.guest?.result)
+            check(result.exitCode == 0 && result.evidence?.viewport == size)
+            check(!result.evidence?.jpeg.isNullOrBlank())
+        }
+        val reports = checkNotNull(ui.guest).checks
+        check(reports.map { it.evidence.viewport } == sizes)
+        val phone = reports.first().evidence
+        compose.onNodeWithText("Phone · ${phone.width}px").performScrollTo().performClick()
+        compose.onNodeWithText(phone.title + " · phone").assertExists()
+        compose.onNodeWithText("Check index.html · phone").assertExists()
+        compose.waitUntil(10000) {
+            runCatching { compose.onNodeWithContentDescription("Isolated guest capture").assertExists() }.isSuccess
+        }
+        capture("comparison")
+        tap("Done")
+    }
+
     // The editor composes only visible rows. A larger fixture can put note.md
     // below the fold, especially on a phone with the keyboard visible.
     private fun openNote() {
@@ -281,6 +313,12 @@ class ManagedWorkspaceUiTest {
         capture("rebase")
         repeat(8) {
             val plan = requireNotNull(ui.rebase).plan
+            if (plan.preview.upToDate) {
+                check(!apply)
+                compose.onNodeWithText("Branch is up to date").assertExists()
+                tap("Close")
+                return
+            }
             if (plan.preview.ready) {
                 tap("Review and apply")
                 compose.onNodeWithText("Apply rebase").assertExists()

@@ -2,6 +2,7 @@ package com.gaiaframework.code.android.feature.editor
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -11,6 +12,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -73,23 +75,53 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
                         )
                     }
                 }
-                ui.guest?.takeIf { it.extension == extension }?.let { Evidence(it) }
+                ui.guest
+                    ?.takeIf { report ->
+                        report.extension == extension || report.checks.any { it.extension == extension }
+                    }?.let { report ->
+                        Evidence(report, extension) { selected = it }
+                    }
+                if (ui.pendingDraft != null) Caption("Review unsaved edits in Files before running an extension.")
             }
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }, confirmButton = {
         if (extension != null) {
-            Button({ tools.run(extension) }, enabled = !ui.busy && !ui.dirty && ui.verified && ui.error == null) {
+            Button(
+                { tools.run(extension) },
+                enabled = !ui.busy && !ui.dirty && ui.pendingDraft == null && ui.verified && ui.error == null,
+            ) {
                 Text(if (ui.busy) "Running…" else "Run extension")
             }
         }
     }, dismissButton = { TextButton(::close, enabled = !ui.busy) { Text("Done") } })
 }
 
-@Composable private fun Evidence(report: GuestReport) {
+@Composable private fun Evidence(
+    report: GuestReport,
+    selected: CodeExtension,
+    select: (CodeExtension) -> Unit,
+) {
     val result = report.result
-    Text("Snapshot " + report.revision.take(10) + " · Exit " + result.exitCode, style = MaterialTheme.typography.titleSmall)
-    val evidence = result.evidence
+    val check = report.checks.firstOrNull { it.extension == selected }
+    val evidence = check?.evidence
+    if (report.checks.size > 1) {
+        Text("Compare viewports", style = MaterialTheme.typography.titleSmall)
+        Caption("Same page and revision · simulated viewports")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            report.checks.forEach { item ->
+                FilterChip(
+                    item.extension == selected,
+                    onClick = { select(item.extension) },
+                    label = { Text(item.evidence.viewport.replaceFirstChar { it.uppercase() } + " · " + item.evidence.width + "px") },
+                )
+            }
+        }
+    }
+    Text(
+        "Snapshot " + report.revision.take(10) + " · Exit " + (check?.exitCode ?: result.exitCode),
+        style = MaterialTheme.typography.titleSmall,
+    )
     if (evidence == null) {
         SelectionContainer {
             Text(

@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.DebugAction
+import com.gaiaframework.code.DebugPoint
 import com.gaiaframework.code.DebugRequest
 import com.gaiaframework.code.DebugRuntime
 import com.gaiaframework.code.android.core.designsystem.Caption
@@ -157,5 +158,35 @@ import com.gaiaframework.code.android.core.model.Shell
     if (points.isNotEmpty()) {
         Caption("Breakpoints · " + points.sorted().joinToString())
         TextButton({ update(emptySet(), "") }, enabled = enabled) { Text("Clear breakpoints") }
+    }
+}
+
+/** Switching the visible file never submits a breakpoint change. */
+@Composable
+internal fun BreakpointFiles(
+    points: List<DebugPoint>,
+    current: String,
+    select: (String) -> Unit,
+) {
+    val grouped =
+        remember(points) {
+            points.filter { DebugRuntime.safePath(it.path) }.groupingBy { it.path }.eachCount()
+        }
+    if (grouped.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ expanded = true }) { Text("Files with breakpoints · " + grouped.size) }
+        DropdownMenu(expanded, { expanded = false }) {
+            for ((path, count) in grouped) {
+                DropdownMenuItem(
+                    text = { Text("$path · $count") },
+                    enabled = path != current,
+                    onClick = {
+                        select(path)
+                        expanded = false
+                    },
+                )
+            }
+        }
     }
 }

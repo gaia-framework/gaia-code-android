@@ -46,6 +46,7 @@ import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.core.designsystem.Confirm
 import com.gaiaframework.code.android.core.designsystem.Tool
 import com.gaiaframework.code.android.core.model.Source
+import com.gaiaframework.code.android.feature.session.DraftStorage
 import com.gaiaframework.code.android.feature.session.EditorActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 
@@ -53,6 +54,10 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     ui: WorkbenchState,
     model: EditorActions,
 ) {
+    ui.pendingDraft?.let {
+        DraftPanel(ui, it, model)
+        return
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val split = maxWidth >= 700.dp
         val listState = rememberLazyListState()
@@ -96,6 +101,14 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
         Caption("Close the snapshot terminal before saving.")
     } else {
         Caption("Retained checkout · ${file.revision.take(12)}")
+    }
+    if (ui.dirty || ui.draftStorage == DraftStorage.FAILED) {
+        when (ui.draftStorage) {
+            DraftStorage.TEMPORARY -> Caption("Edits are temporary with this pairing.")
+            DraftStorage.WRITING -> Caption("Saving draft on this device…")
+            DraftStorage.SAVED -> Caption("Encrypted draft saved on this device")
+            DraftStorage.FAILED -> Text("Couldn’t update the draft on this device.", color = MaterialTheme.colorScheme.error)
+        }
     }
     val type = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface)
     val numbers = remember(ui.buffer) { (1..(ui.buffer.count { it == '\n' } + 1)).joinToString("\n") }

@@ -23,6 +23,14 @@ class SessionSnapshotTest {
         }
     }
 
+    @Test fun editsCannotFollowATaskToAnotherHostOrTarget() {
+        val edited = original.copy(opened = Source("a", "old", "digest"), buffer = "new", editedAt = 2)
+        for (other in listOf(task.copy(host = "other"), task.copy(targetId = "different"))) {
+            val error = assertThrows(CodeFailure::class.java) { edited.withSession(other, Checkout.CURRENT) }
+            assertEquals(409, error.status)
+        }
+    }
+
     @Test fun incomingRevisionPreservesUnsavedTextAndOldSavePrecondition() {
         val edited = original.copy(opened = Source("a", "old", "digest"), buffer = "new", editedAt = 2, panel = Panel.FILES)
         val refreshed = edited.withSession(task.copy(version = 3), Checkout.CHANGED)

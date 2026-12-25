@@ -155,7 +155,10 @@ class PairingActions internal constructor(
         store.pendingSelection = null
         store.api = service
         store.ui = WorkbenchState(access = access, server = server, busy = store.ui.busy, sessions = sessions, projects = projects)
-        if (task != null) store.applySnapshot(task, requireNotNull(verified))
+        if (task != null) {
+            store.applySnapshot(task, requireNotNull(verified))
+            store.drafts.load()
+        }
     }
 
     fun disconnect() {

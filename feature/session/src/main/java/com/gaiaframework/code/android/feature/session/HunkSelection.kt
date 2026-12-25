@@ -30,6 +30,7 @@ fun WorkbenchState.canStage(
         verified &&
         interactive &&
         !dirty &&
+        pendingDraft == null &&
         shell == null &&
         error == null &&
         scope == required &&

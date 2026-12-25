@@ -80,6 +80,7 @@ class AdvancedWorkspaceUiTest {
                         CodeReply(200, JSONObject(task).put("version", 5).toString())
                     }
                     "code/sessions/a/file?path=store.ts" -> CodeReply(200, """{"path":"store.ts","revision":"blob","content":"c"}""")
+                    "code/sessions/a/file?path=helpers.ts" -> CodeReply(200, """{"path":"helpers.ts","revision":"blob","content":"d"}""")
                     "code/sessions/a/file?path=app.tsx" -> CodeReply(200, """{"path":"app.tsx","revision":"blob","content":"a\nb\nc"}""")
                     "code/sessions/a/file?path=debug.py" ->
                         CodeReply(
@@ -149,7 +150,7 @@ class AdvancedWorkspaceUiTest {
             "threads":[{"id":4,"name":"UI thread"}],"threadId":4,"frameId":3,
             "frames":[{"id":3,"name":"render","path":"app.tsx","line":2}],
             "variables":[{"name":"cart","value":"Object","reference":8}],
-            "expanded":$expanded,"points":[],"screenshot":"$jpeg"}"""
+            "expanded":$expanded,"points":[{"path":"helpers.ts","line":8}],"screenshot":"$jpeg"}"""
             } else {
                 """{"state":"$state","runtime":"python","path":"debug.py","line":2,"reason":"breakpoint",
             "output":"fixture output","breakpoints":[2],"variables":[{"name":"x","value":"5"}],
@@ -263,6 +264,11 @@ class AdvancedWorkspaceUiTest {
         if (compose.onAllNodes(hasText("Breakpoint file")).fetchSemanticsNodes().isEmpty()) {
             compose.onNodeWithText("Breakpoints", substring = true).performScrollTo().performClick()
         }
+        val beforeNavigation = writes.size
+        press("Files with breakpoints · 1")
+        tap("helpers.ts · 1")
+        compose.onNodeWithText("helpers.ts").assertExists()
+        assertEquals(beforeNavigation, writes.size)
         compose.onNodeWithText("Breakpoint file").performScrollTo().performTextReplacement("store.ts")
         compose.onNodeWithText("Breakpoint line").performScrollTo().performTextReplacement("8")
         compose.onNodeWithText("Condition (optional)").performScrollTo().performTextReplacement("count == 3")

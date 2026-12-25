@@ -15,6 +15,12 @@ internal fun WorkbenchState.withSession(
 ): WorkbenchState {
     val previous = selected
     if (previous != null && (next.id != previous.id || next.version < previous.version)) throw CodeFailure(409)
+    if (previous != null &&
+        (dirty || pendingDraft != null) &&
+        (next.host != previous.host || next.targetId != previous.targetId)
+    ) {
+        throw CodeFailure(409)
+    }
     val visible =
         if (access?.canReview == true) {
             next

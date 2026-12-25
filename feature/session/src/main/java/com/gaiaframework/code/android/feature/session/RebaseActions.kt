@@ -18,6 +18,7 @@ val WorkbenchState.canRebase: Boolean
             range == null &&
             verified &&
             !dirty &&
+            pendingDraft == null &&
             shell == null &&
             restore == null &&
             access?.let { selected?.canRebase(it) } == true

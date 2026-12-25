@@ -93,9 +93,15 @@ class DebugActions internal constructor(
         val service = store.api ?: return null
         val task = ui.selected ?: return null
         val lease = ui.shell ?: return null
-        if (!ui.canShell || !DebugRuntime.safePath(path) || lease.revision != task.review?.revision) return null
+        if (!ui.canShell || !ui.verified || !DebugRuntime.safePath(path) || lease.revision != task.review?.revision) return null
         return try {
-            service.source(task, path).takeIf { store.api === service && ui.shell?.id == lease.id && ui.selected?.version == task.version }
+            service.source(task, path).takeIf {
+                store.api === service &&
+                    ui.shell?.id == lease.id &&
+                    ui.selected?.version == task.version &&
+                    ui.verified &&
+                    ui.selected?.review?.revision == lease.revision
+            }
         } catch (e: CodeFailure) {
             if (e.status == 401 || e.status == 403) store.handle(e)
             null

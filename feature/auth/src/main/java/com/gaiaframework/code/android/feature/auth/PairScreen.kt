@@ -119,6 +119,12 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
                 Checkbox(rememberDevice, null, enabled = !ui.busy)
                 Text("Stay connected until this pairing expires", Modifier.padding(start = 10.dp))
             }
+            if (rememberDevice) {
+                Text(
+                    "Unsaved file edits are encrypted here until you disconnect or the pairing expires.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             if (!ui.canRetryPairing) ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(::submit, Modifier.fillMaxWidth(), enabled = canConnect) {
                 Text(if (ui.busy)"Connecting…" else "Connect")

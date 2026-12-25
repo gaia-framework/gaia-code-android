@@ -109,9 +109,23 @@ displaying previous work. Expiry, revocation and disconnect forget the grant.
 Explicit disconnect also requests server revocation and forgets the selection.
 Pair with a new code to resume after expiry.
 
-The app does not persist editor drafts, pending decisions, pairing codes,
-or terminal transcripts. It never replays commands when reconnecting.
-Server work continues independently while the app is closed.
+With **Stay connected** enabled, editing keeps one encrypted file draft
+per task on this device. Wait for **Encrypted draft saved on this device**
+before leaving. The Android Keystore protects the text, path, file digest,
+task version and optional merge revision together. Only the same saved
+pairing, server, host, target and task can open it. Disconnecting, changing
+pairings or losing authorization removes drafts. Temporary pairings keep
+file edits only in memory.
+
+After reconnecting, choose **Review unsaved file edits** or **Files**.
+**Restore draft** fetches the current file and any merge preview and
+rechecks the revisions before reopening the editor. A changed version
+blocks recovery into the new checkout. Copy text you need from the preview
+before choosing **Discard draft**. Saving successfully, discarding or
+undoing to the original text clears the draft. Restoring never submits a
+save, shell command or approval. Pairing codes, pending decisions and
+terminal transcripts stay out of storage. Server work continues while
+the app is closed.
 
 While the app stays open, an unconfirmed new task keeps its instructions,
 target and model through refresh and activity recreation. **Retry** sends
@@ -119,7 +133,7 @@ the original request ID so the server can return a previously accepted task.
 Changing the instructions, target or model creates a separate request.
 An unchanged follow-up also reuses its request ID on the same task version.
 After process death, inspect the session list before starting another task.
-Drafts and retry IDs only live in memory. The foreground app checks for
+Task prompts and retry IDs only live in memory. The foreground app checks for
 revocation even on the task list or after an error. A denied pairing clears
 the workspace and the saved grant.
 
@@ -238,7 +252,16 @@ cannot verify it.
   Choose **Run checks** to verify that revision. **View check output** shows
   failures first. All checks must pass for **Checks passed** to appear.
 - **Changes** loads Git scopes, folds files and shows old and new line numbers.
-  Files with only additions or only deletions use one line-number column.
+  When multiple files change, **Filter changed files** matches paths without
+  regard to letter case, including previous names. **Collapse all** and
+  **Expand all** affect the matching files. **Clear filter** restores the
+  full list and preserves the fold state of files outside the filter.
+  **Diff options** offers wrapping, changed-word highlights, side-by-side
+  review, and filters for whitespace-only edits and common import lines.
+  Wrapped lines leave blank continuation gutters. Files with only additions
+  or only deletions use one line-number column. Filters change the preview
+  only. Use **Show all lines** to enable staging and **Clear filter** to
+  restore the complete file list before approving the full change.
   Open **Unstaged** to stage a file or **Staged** to unstage it. When the
   server grants hunk actions, complete modified text files also offer
   **Stage hunk** and **Unstage hunk** beside each change. Each request binds
@@ -282,6 +305,10 @@ server grants. They are hidden on local checkouts.
   Browser reports include viewport and content widths, missing alternative
   text and a tappable JPEG when available. The app displays untrusted text
   and images without opening URLs or running HTML.
+  Run each approved viewport recipe individually for the same page and
+  revision. **Compare viewports** lets you revisit the latest phone,
+  tablet and desktop reports in memory. Choosing a capture selects its
+  recipe. Each capture comes from an isolated Chromium viewport.
 - **Terminal → Open terminal → Debugger** appears when the lease supports
   the Debug Adapter Protocol. Choose a host-provided runtime and mode.
   Enter a relative script or project path that matches the displayed
@@ -294,6 +321,9 @@ server grants. They are hidden on local checkouts.
   clears the previous source’s pending breakpoints. On narrow screens,
   open **Breakpoints** to edit them while running or tap a line in
   the source view. The debugger follows the selected stack frame.
+  Switch between breakpoint files to inspect them without stepping or
+  resuming. When the review revision changes, the app hides the source
+  until the debugger snapshot and review match again.
   You can change up to 64 breakpoints. The source view highlights the
   reported paused line when the snapshot matches the review. **Variables**,
   **Stack** and **Output** show the adapter’s structured results. Select
@@ -388,6 +418,29 @@ changes the emulator to tablet dimensions, then checks that reconnecting
 loads the same session. It resets size and density afterwards. Inspect
 the server task before attempting a rerun if a check times out.
 
+### Project handoff on a QA handset
+
+`ProjectHandoffUiTest` runs only when given a private loopback port on the
+debug package with suffix `.qa.pilot89`. Install its matching test APK.
+Use a local, disposable QA server on port 24982 and an unassigned session
+in review with a single changed file. The host adapter must export
+`call(path, body, token)` for the same QA server, with ordinary signed-in
+requests when no token is supplied, and `paired()` for a fresh Code grant.
+Set `QA_TARGET` to the authorized test handset and `QA_PROJECT_PORT` to
+`24982`. Pass the adapter and a file containing only the session ID.
+
+```sh
+node scripts/project-handoff.cjs /path/to/qa-adapter.mjs /path/to/session-id.txt
+```
+
+The host creates and pins a temporary project and assigns the existing
+session. Android opens the project and review, checks the revision and
+unpins the project. The host confirms the update, revokes the temporary
+grant, removes the project, verifies the original membership and task
+snapshot and closes its own ADB reverse. The project catalog version
+advances. If interrupted, inspect the isolated server and revoke the
+test grant before rerunning.
+
 ### Managed workspace device checks
 
 `AdvancedWorkspaceUiTest` uses synthetic shell and Git responses to cover
@@ -399,7 +452,11 @@ managed Metrics task containing `hello.js`, `debug.py` and `index.html`.
 Reverse a loopback port to the QA API and supply the task ID and a fresh
 one-time code in the debug app’s private `cache/managed-pair` JSON file
 with keys `id` and `code`. Keep both values out of command arguments and
-logs. Pass the port as `managedPort` to the instrumentation runner. Set
+logs. Pass the port as `managedPort` to the instrumentation runner.
+Use `managedMode=viewports` on a Metrics task with the approved
+`browser-metrics-phone`, `browser-metrics-tablet` and
+`browser-metrics-desktop` recipes to test all three viewport reports
+and switch back to the phone report. For a single recipe, set
 `tablet=true` for the tablet recipe and `managedDebug=true` for a temporary
 Python debug adapter. Use `managedMode=debug` for Python alone. For Node.js,
 use `managedMode=node` with a dedicated QA task whose `hello.js` sets

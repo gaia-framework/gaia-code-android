@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -45,8 +46,21 @@ import com.gaiaframework.code.patches
     val access = ui.access ?: return
     val review = ui.currentReview ?: return
     val patches = remember(review) { review.patches().map { it.copy(lines = it.displayLines()) } }
+    var display by rememberSaveable(s.id, stateSaver = diffSaver) { mutableStateOf(DiffOptions(wrap = true)) }
+    val expansion = remember(s.id, ui.scope, ui.range, patches) { List(patches.size) { mutableStateOf(true) } }
+    var filter by remember(s.id, ui.scope, ui.range, review.revision) { mutableStateOf("") }
+    val matches =
+        remember(patches, filter) {
+            val query = filter.trim()
+            patches.indices.filter { index ->
+                val patch = patches[index]
+                patch.header.contains(query, ignoreCase = true) ||
+                    patch.file?.previous?.contains(query, ignoreCase = true) == true
+            }
+        }
     val branch = ui.scope == ReviewScope.BRANCH && ui.range == null
-    val enabled = !ui.busy && !ui.dirty && ui.shell == null && ui.error == null
+    val enabled = !ui.busy && !ui.dirty && ui.pendingDraft == null && ui.shell == null && ui.error == null
+    val wholeChange = enabled && !display.filtered && filter.isBlank()
     val actions =
         CodeAction.entries.filter {
             it != CodeAction.RERUN &&
@@ -98,7 +112,32 @@ import com.gaiaframework.code.patches
             if (review.truncated) Text("Some changes are omitted.", color = MaterialTheme.colorScheme.error)
             if (patches.isEmpty()) Text("No changes in this scope.")
         }
-        items(patches) { patch ->
+        if (patches.isNotEmpty()) item { DiffSettings(display) { display = it } }
+        if (patches.size > 1) {
+            item {
+                val anyOpen = matches.any { expansion[it].value }
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = { matches.forEach { expansion[it].value = !anyOpen } },
+                        enabled = matches.isNotEmpty(),
+                    ) {
+                        Text(if (anyOpen) "Collapse all" else "Expand all")
+                    }
+                    if (filter.isNotEmpty()) TextButton({ filter = "" }) { Text("Clear filter") }
+                }
+                OutlinedTextField(
+                    value = filter,
+                    onValueChange = { filter = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Filter changed files") },
+                    singleLine = true,
+                )
+                if (matches.isEmpty()) Caption("No files match your filter.")
+                if (filter.isNotBlank()) Caption("Clear the file filter before approving the full change.")
+            }
+        }
+        items(matches, key = { "patch-$it" }) { index ->
+            val patch = patches[index]
             val path = patch.file?.path
             PatchView(
                 patch,
@@ -112,14 +151,19 @@ import com.gaiaframework.code.patches
                 } else {
                     null
                 },
+                options = display,
+                expansion = expansion[index],
                 hunks = ui.hunks(patch),
-                busy = ui.busy,
+                busy = !enabled || display.filtered,
                 onHunk = { model.stageHunk(s, it) },
             ) {
                 val stage = ui.scope == ReviewScope.UNSTAGED
                 val action = if (stage) "stage" else "unstage"
                 if (path != null && action in access.actions && ui.canStage(stage, path)) {
-                    TextButton({ model.stage(s, path, stage) }, enabled = enabled) { Text(if (stage) "Stage file" else "Unstage file") }
+                    TextButton(
+                        { model.stage(s, path, stage) },
+                        enabled = enabled && !display.filtered,
+                    ) { Text(if (stage) "Stage file" else "Unstage file") }
                 }
             }
         }
@@ -130,7 +174,17 @@ import com.gaiaframework.code.patches
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     actions.forEach { a ->
-                        OutlinedButton({ decision = Pending(s, a) }, enabled = enabled) { Text(a.title) }
+                        OutlinedButton(
+                            { decision = Pending(s, a) },
+                            enabled =
+                                if (a ==
+                                    CodeAction.COMMENT
+                                ) {
+                                    enabled
+                                } else {
+                                    wholeChange
+                                },
+                        ) { Text(a.title) }
                     }
                 }
             }
@@ -146,7 +200,7 @@ import com.gaiaframework.code.patches
         }
     }
     decision?.let { d ->
-        val current = d.session == s && enabled && d.action in actions
+        val current = d.session == s && enabled && d.action in actions && (d.action == CodeAction.COMMENT || wholeChange)
         var body by remember(d) { mutableStateOf("") }
         var line by remember(d) { mutableStateOf(d.line?.toString().orEmpty()) }
         val push = d.action == CodeAction.PUSH

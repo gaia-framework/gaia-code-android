@@ -33,10 +33,12 @@ internal class SessionStore(
     var vault: GrantVault? = null
     var pendingSelection: String? = null
     var generation = 0L
+    val drafts = DraftRecovery(this)
     val launches = mutableMapOf<String, DebugLaunch>()
 
     fun clear(message: String? = null) {
         generation++
+        drafts.cancel()
         launches.clear()
         pendingSelection = null
         vault?.forget()
@@ -111,7 +113,10 @@ internal class SessionStore(
 
     suspend fun select(session: CodeSession?) {
         clearSelection()
-        if (session != null) update(session)
+        if (session != null) {
+            update(session)
+            drafts.load()
+        }
     }
 
     suspend fun update(next: CodeSession) {

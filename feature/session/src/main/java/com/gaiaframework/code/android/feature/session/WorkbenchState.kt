@@ -12,6 +12,7 @@ import com.gaiaframework.code.MergePreview
 import com.gaiaframework.code.ReviewScope
 import com.gaiaframework.code.RevisionRange
 import com.gaiaframework.code.SessionBrowser
+import com.gaiaframework.code.android.core.model.EditorDraft
 import com.gaiaframework.code.android.core.model.Exchange
 import com.gaiaframework.code.android.core.model.FileBrowser
 import com.gaiaframework.code.android.core.model.Shell
@@ -72,6 +73,8 @@ data class WorkbenchState(
     val missingLast: Boolean = false,
     val restore: RestoreDecision? = null,
     val fileBrowser: FileBrowser = FileBrowser(),
+    val pendingDraft: EditorDraft? = null,
+    val draftStorage: DraftStorage = DraftStorage.TEMPORARY,
     val opened: Source? = null,
     val buffer: String = "",
     val editedAt: Long? = null,
@@ -153,7 +156,7 @@ data class WorkbenchState(
             line.isEmpty()
     val canShell get() = canTerminal && target?.shell == true
     val canRestore get() =
-        interactive && target?.local == false && selected?.review != null && "restore" in access?.actions.orEmpty()
+        interactive && pendingDraft == null && target?.local == false && selected?.review != null && "restore" in access?.actions.orEmpty()
     val panels get() =
         buildList {
             add(Panel.TASK)

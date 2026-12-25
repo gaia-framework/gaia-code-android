@@ -105,7 +105,8 @@ import kotlinx.coroutines.delay
     val location = framePath ?: sourceFile ?: script
     var file by remember(lease.id, location, active) { mutableStateOf(location) }
     val path = if (active) file else sourceFile ?: script
-    var source by remember(lease.id, path) { mutableStateOf<List<String>?>(null) }
+    val sourceMatches = lease.revision == ui.selected?.review?.revision && ui.verified
+    var source by remember(lease.id, path, sourceMatches) { mutableStateOf<List<String>?>(null) }
     var line by remember(lease.id, path) { mutableStateOf("") }
     val verified = debug?.points?.filter { it.path == path }.orEmpty()
     val conditions = if (active) verified.mapNotNull { point -> point.condition?.let { point.line to it } }.toMap() else pendingConditions
@@ -117,8 +118,8 @@ import kotlinx.coroutines.delay
             else -> emptySet()
         }
     val sourceReady = if (active) DebugRuntime.safePath(path) else runtime.valid(script) && validSource && !path.endsWith(".dll")
-    LaunchedEffect(lease.id, path, runtime, sourceReady) {
-        if (!sourceReady) return@LaunchedEffect
+    LaunchedEffect(lease.id, path, runtime, sourceReady, sourceMatches) {
+        if (!sourceReady || !sourceMatches) return@LaunchedEffect
         delay(300)
         source =
             actions
@@ -183,6 +184,11 @@ import kotlinx.coroutines.delay
                         Text(status, style = MaterialTheme.typography.titleMedium)
                         Caption(listOfNotNull(runtime.label, framePath ?: debug.path, debug.reason).joinToString(" · ").take(140))
                     }
+                    if (!sourceMatches) {
+                        Caption(
+                            "The checkout no longer matches the debug snapshot. Close and reopen the snapshot for current source.",
+                        )
+                    }
                     ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     val controls: @Composable () -> Unit = {
                         val focus = LocalFocusManager.current
@@ -231,6 +237,7 @@ import kotlinx.coroutines.delay
                                     }
                                 }
                                 if (showPoints && lease.adapters != null) {
+                                    BreakpointFiles(debug.points.orEmpty(), file) { file = it }
                                     OutlinedTextField(
                                         file,
                                         { if (it.length <= 511) file = it },
@@ -312,7 +319,16 @@ import kotlinx.coroutines.delay
                     }
                     val inspector: @Composable () -> Unit = {
                         val cursor = if (debug?.paused == true && location == path) pausedLine else null
-                        DebugInspector(debug, source, sourceReady, points, cursor, runtime.features, ready, send) {
+                        DebugInspector(
+                            debug,
+                            if (sourceMatches) source else emptyList(),
+                            sourceReady,
+                            points,
+                            cursor,
+                            runtime.features,
+                            ready,
+                            send,
+                        ) {
                             line = it.toString()
                             editingPoints = true
                             focused = false
