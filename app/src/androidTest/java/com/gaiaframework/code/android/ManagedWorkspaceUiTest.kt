@@ -8,7 +8,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -242,10 +245,21 @@ class ManagedWorkspaceUiTest {
         }
     }
 
+    // The editor composes only visible rows. A larger fixture can put note.md
+    // below the fold, especially on a phone with the keyboard visible.
+    private fun openNote() {
+        tap("Files")
+        val search = compose.onNodeWithText("Find a file")
+        search.performTextReplacement("note.md")
+        search.performImeAction()
+        compose.waitUntil(timeoutMillis = 15_000) { ui.files == listOf("note.md") && !ui.fileBrowser.loading }
+        compose.onNode(hasText("note.md") and hasClickAction() and !hasSetTextAction()).performClick()
+        ready()
+    }
+
     private fun mergeSave() {
         val old = requireNotNull(ui.selected)
-        tap("Files")
-        tap("note.md")
+        openNote()
         tap("Compare with target")
         val merge = requireNotNull(ui.merge)
         check(merge.conflicts == 1 && merge.ours.trim() == "Android revision." && merge.theirs.trim() == "Android upstream.")
@@ -255,8 +269,7 @@ class ManagedWorkspaceUiTest {
         compose.onNode(hasSetTextAction()).performTextReplacement("Android merged.\n")
         tap("Save")
         check(!ui.dirty && requireNotNull(ui.selected).version > old.version)
-        tap("Files")
-        tap("note.md")
+        openNote()
         check(ui.buffer == "Android merged.\n")
         capture("merge-saved")
     }
@@ -284,8 +297,7 @@ class ManagedWorkspaceUiTest {
                     )
                     tap("Apply rebase")
                     check(ui.rebase == null && requireNotNull(ui.selected).version > old.version)
-                    tap("Files")
-                    tap("note.md")
+                    openNote()
                     check(ui.buffer == "Android merged.\n")
                     capture("rebase-applied")
                 } else {
