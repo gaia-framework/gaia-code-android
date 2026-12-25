@@ -112,7 +112,11 @@ class AdvancedWorkspaceUiTest {
         }
         val request = JSONObject(body)
         writes += request
-        if (request.getBoolean("apply")) return CodeReply(200, JSONObject(task).put("version", 5).toString())
+        if (request.getBoolean("apply")) {
+            val replayed = JSONObject(task).put("version", 5).put("commitSha", "replayed")
+            replayed.getJSONObject("review").put("base", target)
+            return CodeReply(200, replayed.toString())
+        }
         return CodeReply(200, """{$anchor,"ready":true,"conflicts":[]}""")
     }
 

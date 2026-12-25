@@ -62,6 +62,42 @@ class ManagedWorkspaceUiTest {
             "java" to ("Demo.java" to 4),
         )
 
+    private data class ExtraProbe(
+        val runtime: String,
+        val path: String,
+        val line: Int,
+        val mode: String = "run",
+        val source: String? = null,
+    )
+
+    private val extra =
+        mapOf(
+            "cc" to ExtraProbe("cpp", "Extra.cc", 4),
+            "cxx" to ExtraProbe("cpp", "Extra.cxx", 4),
+            "cjs" to ExtraProbe("node", "Extra.cjs", 2),
+            "mjs" to ExtraProbe("node", "Extra.mjs", 2),
+            "jsx" to ExtraProbe("browser", "Extra.jsx", 4),
+            "js" to ExtraProbe("browser", "Extra.js", 3),
+            "ts" to ExtraProbe("browser", "Extra.ts", 3),
+            "dll" to ExtraProbe("dotnet", "compiled/Probe.dll", 2, source = "compiled/Program.cs"),
+            "library" to ExtraProbe("dotnet", "server/Server.csproj", 4, source = "lib/Data.cs"),
+            "server-debug" to ExtraProbe("dotnet", "server/Server.csproj", 5, source = "lib/Data.cs"),
+            "server-release" to ExtraProbe("dotnet-release", "server/Server.csproj", 5, source = "lib/Data.cs"),
+            "release" to ExtraProbe("dotnet-release", "Release.cs", 2),
+            "release-project" to ExtraProbe("dotnet-release", "project/Probe.csproj", 2, source = "project/Program.cs"),
+            "test-release" to ExtraProbe("dotnet-release", "Example.cs", 5, "test"),
+            "c" to ExtraProbe("cpp", "demo.c", 4),
+            "cts" to ExtraProbe("typescript", "demo.cts", 2),
+            "mts" to ExtraProbe("typescript", "demo.mts", 2),
+            "tsx" to ExtraProbe("typescript", "demo.tsx", 2),
+            "test-node" to ExtraProbe("node", "example.test.js", 4, "test"),
+            "test-python" to ExtraProbe("python", "example_test.py", 5, "test"),
+            "test-typescript" to ExtraProbe("typescript", "example.test.ts", 4, "test"),
+            "test-dotnet" to ExtraProbe("dotnet", "Example.cs", 5, "test"),
+            "test-rust" to ExtraProbe("rust", "example.rs", 4, "test"),
+            "test-go" to ExtraProbe("go", "sample_test.go", 5, "test"),
+        )[args.getString("managedMode")?.removePrefix("probe-")]
+
     private val workbenchFixture get() = args.getString("managedMode") == "project-workbench"
     private val projectEntry get() =
         when (args.getString("managedMode")) {
@@ -119,11 +155,12 @@ class ManagedWorkspaceUiTest {
         val mode = args.getString("managedMode") ?: "workspace"
         val adapter =
             when {
+                extra != null -> extra.runtime
                 workbenchFixture -> "browser"
                 projectEntry != null -> mode.removePrefix("project-")
                 else -> mode.removePrefix("adapter-").takeIf { mode.startsWith("adapter-") && it in adapters }
             }
-        val gitWrite = mode in setOf("merge-save", "rebase-apply")
+        val gitWrite = mode in setOf("merge-save", "rebase-apply", "rebase-matrix")
         if (gitWrite) require(args.getString("allowFixtureWrite") == "android85")
         val root = endpoint("http://127.0.0.1:$port")
         val grant = runBlocking { HttpWorkspace(CodeHttp(root)).pair(fixture.getString("code")) }
@@ -151,7 +188,7 @@ class ManagedWorkspaceUiTest {
                         }
                         "code/sessions/$id/rebase" -> {
                             check(
-                                (mode == "rebase-apply" && ui.selected?.targetId == "android85") ||
+                                (mode in setOf("rebase-apply", "rebase-matrix") && ui.selected?.targetId == "android85") ||
                                     (mode == "rebase" && !op.getBoolean("apply")),
                             )
                         }
@@ -170,11 +207,11 @@ class ManagedWorkspaceUiTest {
             }
             if (gitWrite) {
                 check(ui.selected?.targetId == "android85")
-                if (mode == "merge-save") mergeSave() else inspectRebase(apply = true)
+                if (mode == "merge-save") mergeSave() else inspectRebase(apply = true, matrix = mode == "rebase-matrix")
                 return
             }
             if (adapter != null) {
-                check(ui.selected?.targetId == if (projectEntry == null || workbenchFixture) "metrics" else "android85")
+                check(ui.selected?.targetId == if ((projectEntry == null && extra == null) || workbenchFixture) "metrics" else "android85")
                 tap("Terminal")
                 verifyAdapter(adapter)
                 return
@@ -306,7 +343,11 @@ class ManagedWorkspaceUiTest {
         capture("merge-saved")
     }
 
-    private fun inspectRebase(apply: Boolean = false) {
+    private fun inspectRebase(
+        apply: Boolean = false,
+        matrix: Boolean = false,
+    ) {
+        val resolved = mutableListOf<String>()
         tap("Changes")
         compose.onNodeWithText("Preview rebase").performScrollTo().performClick()
         ready()
@@ -325,7 +366,20 @@ class ManagedWorkspaceUiTest {
                 capture("rebase-ready")
                 if (apply) {
                     val old = requireNotNull(ui.selected)
-                    check(plan.preview.commits == 1 && !plan.preview.upToDate && old.pushed == null)
+                    check(!plan.preview.upToDate && old.pushed == null)
+                    if (matrix) {
+                        check(plan.preview.commits == 2 && plan.choices.size == 2 && resolved == listOf("binary", "rename"))
+                        val review = requireNotNull(old.review)
+                        check(review.files.map { it.path }.toSet() == setOf("binary116.txt", "task116.txt"))
+                        check(review.diff.contains("+Android revision."))
+                        tap("Apply rebase")
+                        val changed = requireNotNull(ui.selected)
+                        check(ui.rebase == null && changed.version > old.version)
+                        check(changed.review?.base == plan.preview.target && changed.pushed == null)
+                        capture("rebase-matrix-applied")
+                        return
+                    }
+                    check(plan.preview.commits == 1)
                     check(
                         old.review
                             ?.files
@@ -344,12 +398,32 @@ class ManagedWorkspaceUiTest {
                 }
                 return
             }
+            if (matrix) {
+                val conflict = plan.preview.conflicts.single()
+                val expected =
+                    when (conflict.kind) {
+                        "binary" -> setOf("binary116.txt")
+                        "rename" -> setOf("old116.txt", "target116.txt", "task116.txt")
+                        else -> error("Unexpected conflict in fixture")
+                    }
+                check(conflict.paths.toSet() == expected)
+                resolved += conflict.kind
+                capture("rebase-" + conflict.kind)
+            }
             plan.preview.conflicts.indices.forEach { index ->
                 compose.onAllNodesWithText("Keep task")[index].performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
             }
             tap("Preview choices")
         }
         error("Rebase did not converge within the fixture limit")
+    }
+
+    private fun chooseFile(path: String) {
+        compose.waitUntil(timeoutMillis = 15_000) {
+            compose.onAllNodes(hasText(path) and hasClickAction() and !hasSetTextAction()).fetchSemanticsNodes().size == 1
+        }
+        compose.onNode(hasText(path) and hasClickAction() and !hasSetTextAction()).performClick()
+        ready()
     }
 
     private fun validateAdapter(
@@ -359,12 +433,20 @@ class ManagedWorkspaceUiTest {
         check(!op.has("line"))
         when (op.getString("action")) {
             "start" -> {
-                check(op.getString("runtime") == runtime && op.getString("mode") == "run")
-                check(op.getString("path") == (projectEntry?.first ?: adapters.getValue(runtime).first))
-                check(op.optString("breakpointPath") == projectEntry?.second.orEmpty())
+                check(op.getString("runtime") == runtime && op.getString("mode") == (extra?.mode ?: "run"))
+                check(op.getString("path") == (projectEntry?.first ?: extra?.path ?: adapters.getValue(runtime).first))
+                check(op.optString("breakpointPath") == (projectEntry?.second ?: extra?.source).orEmpty())
                 check(op.getJSONArray("lines").getInt(0) == breakpointLine(runtime))
             }
             "watch" -> check(op.getString("expression") == "n")
+            "frame" ->
+                check(
+                    serverProbe &&
+                        ui.shell
+                            ?.debug
+                            ?.frames
+                            ?.any { it.id == op.getInt("frameId") } == true,
+                )
             "capture" -> check(runtime == "browser")
             "click" -> check(runtime == "browser" && op.getInt("x") == 19 && op.getInt("y") == 17)
             "continue", "stop" -> Unit
@@ -372,10 +454,12 @@ class ManagedWorkspaceUiTest {
         }
     }
 
-    private fun breakpointLine(runtime: String) = if (workbenchFixture) 36 else adapters.getValue(runtime).second
+    private fun breakpointLine(runtime: String) = if (workbenchFixture) 36 else extra?.line ?: adapters.getValue(runtime).second
+
+    private val serverProbe get() = extra?.path == "server/Server.csproj" && extra.line == 5
 
     private fun verifyAdapter(runtime: String) {
-        val path = adapters.getValue(runtime).first
+        val path = extra?.path ?: adapters.getValue(runtime).first
         val line = breakpointLine(runtime)
         tap("Open terminal")
         val runtimes = requireNotNull(ui.shell).runtimes
@@ -383,9 +467,18 @@ class ManagedWorkspaceUiTest {
         tap("Debugger")
         if (runtimes.size > 3) tap("Runtime · " + runtimes.first().label)
         tap(item.label)
-        compose.onNodeWithText("Script path").performScrollTo().performTextReplacement(projectEntry?.first ?: path)
-        projectEntry?.let { (_, source) ->
-            compose.onNodeWithText("Breakpoint file (optional)").performScrollTo().performTextReplacement(source)
+        if (extra?.mode == "test") debugAction("Test")
+        if (projectEntry != null && !workbenchFixture) {
+            val (entry, source) = requireNotNull(projectEntry)
+            debugAction(if (runtime == "browser") "Find web apps" else "Find projects")
+            chooseFile(entry)
+            debugAction("Find breakpoint file")
+            chooseFile(source)
+        } else {
+            compose.onNodeWithText("Script path").performScrollTo().performTextReplacement(projectEntry?.first ?: path)
+            (projectEntry?.second ?: extra?.source)?.let { source ->
+                compose.onNodeWithText("Breakpoint file (optional)").performScrollTo().performTextReplacement(source)
+            }
         }
         compose.onNodeWithText("Breakpoint line").performScrollTo().performTextReplacement(line.toString())
         debugAction("Set breakpoint")
@@ -412,11 +505,15 @@ class ManagedWorkspaceUiTest {
         val debug = requireNotNull(ui.shell?.debug)
         check(
             debug.sourceLine == line &&
-                debug.sourcePath == (projectEntry?.second ?: path) &&
+                debug.sourcePath == (projectEntry?.second ?: extra?.source ?: path) &&
                 debug.runtime == runtime &&
                 debug.frames.isNotEmpty(),
         )
         capture(args.getString("managedMode").orEmpty().removePrefix("adapter-") + "-paused")
+        if (serverProbe) {
+            verifyServer(runtime == "dotnet-release")
+            return
+        }
         if (workbenchFixture) {
             check(debug.variables.any { it.name == "Studio" })
             tap("Variables")
@@ -429,7 +526,7 @@ class ManagedWorkspaceUiTest {
         }
         if (runtime == "dotnet-release") {
             // Optimization can fold n away and merge both statements into one sequence point.
-            check(debug.breakpoints.contains(line))
+            check(debug.breakpoints.contains(line) || debug.points.orEmpty().any { it.path == debug.sourcePath && it.line == line })
             debugAction("Stop debugger")
             tap("Back to terminal")
             tap("Close terminal")
@@ -466,6 +563,79 @@ class ManagedWorkspaceUiTest {
         tap("Back to terminal")
         tap("Close terminal")
         check(ui.shell == null)
+    }
+
+    private fun verifyServer(release: Boolean) {
+        val stop = requireNotNull(ui.shell?.debug)
+        val label = if (release) "server-release" else "server-debug"
+        tap("Variables")
+        if (release) {
+            check(stop.variables.isEmpty() && "Locals unavailable for this Release frame" in stop.output)
+            compose.onNodeWithText("No locals are available for this frame.", substring = true).assertExists()
+        } else {
+            check(stop.variables.any { it.name == "n" && it.value == "3" })
+            check("Locals unavailable" !in stop.output)
+        }
+        compose.onNodeWithText("Variable path").performScrollTo().performTextReplacement("n")
+        debugAction("Watch")
+        val expected = if (release) "Locals unavailable" else "3"
+        check(
+            ui.shell
+                ?.debug
+                ?.watches
+                ?.singleOrNull { it.name == "n" }
+                ?.value == expected,
+        )
+        if (release) compose.onNodeWithText(expected).assertExists()
+        capture("$label-variables")
+        tap("Stack")
+        val top = requireNotNull(stop.selectedFrame)
+        check(top.path == "lib/Data.cs" && top.line == 5)
+        compose.onNodeWithText("lib/Data.cs · Line 5").assertExists()
+        capture("$label-stack")
+        val caller = stop.frames.firstOrNull { it.path == "server/Program.cs" }
+        if (caller != null) {
+            debugAction(caller.name)
+            check(
+                ui.shell
+                    ?.debug
+                    ?.selectedFrame
+                    ?.id == caller.id,
+            )
+            debugAction(top.name)
+            check(
+                ui.shell
+                    ?.debug
+                    ?.selectedFrame
+                    ?.id == top.id,
+            )
+        }
+        val inspected = requireNotNull(ui.shell?.debug)
+        check(inspected.watches.singleOrNull { it.name == "n" }?.value == expected)
+        val warnings = inspected.output.lines().count { "GAIA Code: Locals unavailable" in it }
+        check(warnings == if (release) 1 else 0)
+        debugAction("Continue")
+        tap("Output")
+        for (attempt in 1..45) {
+            val snapshot = requireNotNull(ui.shell?.debug)
+            check(snapshot.active && !snapshot.paused)
+            if ("Now listening on:" in snapshot.output) {
+                val lines = snapshot.output.substringBefore("Now listening on:").lines()
+                check(lines.any { it.trim() == "3" })
+                capture("$label-running")
+                debugAction("Stop debugger")
+                tap("Back to terminal")
+                tap("Close terminal")
+                check(ui.shell == null)
+                return
+            }
+            runBlocking {
+                delay(350)
+                model.navigation.poll()
+            }
+            ready()
+        }
+        error("The test server did not start listening after Continue")
     }
 
     private fun validateDebug(

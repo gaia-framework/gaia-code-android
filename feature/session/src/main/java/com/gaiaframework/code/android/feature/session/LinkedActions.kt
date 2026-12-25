@@ -12,6 +12,7 @@ class LinkedActions internal constructor(
     private val store: SessionStore,
     private val navigation: NavigationActions,
 ) {
+    val groups = CheckGroupActions(store, navigation, ::publish)
     private val ui get() = store.ui
     private val current get() = ui.linked?.takeIf { ui.canLink }
 

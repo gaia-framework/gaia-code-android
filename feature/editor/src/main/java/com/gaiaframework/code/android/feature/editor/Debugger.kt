@@ -129,6 +129,23 @@ import kotlinx.coroutines.delay
                 .orEmpty()
     }
 
+    fun selectEntry(value: String) {
+        if (value == script) return
+        edited = true
+        script = value
+        initialSource = ""
+        pending = emptySet()
+        pendingConditions = emptyMap()
+    }
+
+    fun selectSource(value: String) {
+        if (value.length > 511 || value == initialSource) return
+        edited = true
+        initialSource = value
+        pending = emptySet()
+        pendingConditions = emptyMap()
+    }
+
     val send: (DebugRequest) -> Unit = { request -> actions.send(lease, request) }
 
     fun update(
@@ -214,18 +231,15 @@ import kotlinx.coroutines.delay
                                         pending = emptySet()
                                         pendingConditions = emptyMap()
                                     },
-                                    {
-                                        edited = true
-                                        script = it
-                                        initialSource = ""
-                                        pending = emptySet()
-                                        pendingConditions = emptyMap()
-                                    },
+                                    ::selectEntry,
                                     {
                                         edited = true
                                         mode = it
                                     },
                                 )
+                                if (sourceMatches) {
+                                    DebugFilePicker(runtime, lease, actions, ready, select = ::selectEntry)
+                                }
                             } else {
                                 DebugControls(lease, runtime, ready, send) {
                                     if (!wide) {
@@ -258,14 +272,7 @@ import kotlinx.coroutines.delay
                             if (!active && projectEntry) {
                                 OutlinedTextField(
                                     initialSource,
-                                    {
-                                        if (it.length <= 511 && it != initialSource) {
-                                            edited = true
-                                            initialSource = it
-                                            pending = emptySet()
-                                            pendingConditions = emptyMap()
-                                        }
-                                    },
+                                    ::selectSource,
                                     Modifier.fillMaxWidth(),
                                     singleLine = true,
                                     label = { Text("Breakpoint file (optional)") },
@@ -280,6 +287,9 @@ import kotlinx.coroutines.delay
                                         }
                                     },
                                 )
+                                if (sourceMatches) {
+                                    DebugFilePicker(runtime, lease, actions, ready, script, ::selectSource)
+                                }
                             }
                             if (showPoints) {
                                 Breakpoints(

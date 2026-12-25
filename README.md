@@ -181,6 +181,16 @@ the pair in your account. **Open last check pair** reloads both reviews.
 reviews. **Forget pair** removes that recovery record and leaves both tasks
 intact. On older hosts, keep the comparison open until retries are resolved.
 
+On hosts advertising `checkBatches`, expand **Check a group of tasks**
+and select 2–8 reviews in the current project filter. **Run selected checks**
+saves the reviewed versions and revisions before dispatching requests in
+pairs. Each request uses its own server-issued ID. Access and the saved
+group are checked before each pair. If a connection drops, reopen Linked
+tasks and choose **Refresh results**. **Resume unchanged checks** skips
+reviews with a new revision, version or state. An accepted request can
+still fail its checks. **Forget group** removes the recovery record and
+leaves running checks alone. The saved pair and group are independent.
+
 Choose **Prepare handoff here** in the destination card. The instructions
 start empty. Optionally insert the other task’s latest review summary,
 edit it, check the destination and model, then select **Send handoff**.
@@ -193,6 +203,18 @@ Run `LinkedTasksTest` with the app unit tests. `LinkedTasksUiTest` uses
 synthetic worktrees and a simulated transport for phone and tablet testing.
 
 ## Approved routines and GitHub checks
+
+On paired hosts advertising `workflows`, open **Routines → Workflow**.
+Add 2–8 distinct approved routines in order. Review each definition, and
+select earlier steps that must pass before it runs. Required dependencies
+are locked. Remove steps from the end to change their order. **Start
+workflow** sends only approved IDs, revisions, dependencies and a request
+ID. Independent steps can run two at a time. A failed prerequisite blocks
+its dependents. Closing the window leaves the server running the workflow.
+Reopen it or refresh to see each step, then choose **Open task** for the
+full review. **Cancel pending steps** leaves already running tasks alone.
+After a lost response, refresh or retry the same request from the open
+window. Reconnecting never resubmits a workflow.
 
 When the server advertises `routines`, choose **Routines** in the task list.
 Review the exact instructions, target, branch, host and model before **Run
@@ -311,8 +333,13 @@ server grants. They are hidden on local checkouts.
   recipe. Each capture comes from an isolated Chromium viewport.
 - **Terminal → Open terminal → Debugger** appears when the lease supports
   the Debug Adapter Protocol. Choose a host-provided runtime and mode.
-  Enter a relative script or project path that matches the displayed
-  extensions, then select a source line or type its number. Choose **Set
+  Search the checkout with **Find entry file**, **Find web apps** or
+  **Find projects**, or enter a relative path. To find a prebuilt .NET
+  assembly in Debug mode, search for `.dll`. Solution files mark .NET
+  project directories. Select an executable C# project to launch.
+  Use **Find breakpoint file** when the entry and source differ.
+  The picker validates each page against the same checkout and debugger
+  snapshot. Select a source line or type its number. Choose **Set
   breakpoint** before **Start debugger** to launch with that breakpoint.
   For an existing Chromium project, use `index.html` as the entry and
   `src/App.tsx` as the optional breakpoint file. For .NET, use a
@@ -339,7 +366,10 @@ server grants. They are hidden on local checkouts.
   selected adapter. .NET Debug is best for stepping and inspecting locals.
   Release builds can optimize away variables or combine source lines, so
   breakpoints may move to a nearby executable statement or never pause.
-  While paused, choose a thread or frame in **Stack**.
+  If a Release adapter cannot report locals, **Variables** explains how
+  to inspect the stack or try Debug. The paused frame stays available.
+  While paused, choose a thread or frame in **Stack**. For more than four
+  threads, select **Show threads** to expand the list above the frames.
   Open **Variables** to inspect child values or watch a variable path
   such as `cart.total`. Select **Remove** to stop watching it. The host
   limits the watch list to eight paths. Conditional breakpoints accept
@@ -443,6 +473,17 @@ test grant before rerunning.
 
 ### Managed workspace device checks
 
+`CheckGroupUiTest` requires a dedicated lab, an isolated `.qa.pilot89`
+debug package and an ADB reverse mapping to the loopback API. For
+`runAndResume`, prepare exactly three synthetic reviews with two passing
+checks and one failure. Set the `groupPort` test argument and send
+`{token,ids}` through stdin to the app's private `cache/check-group`.
+For `runWorkflow`, set `workflowPort`, supply `{token}` to
+`cache/workflow`, and use the Storefront, Catalog and Metrics checks
+with a downstream step gated on the intentional Metrics failure. These
+opt-in tests create real checks and tasks. Use a fresh, temporary lab
+grant and revoke it in host cleanup, even when the test is interrupted.
+
 `AdvancedWorkspaceUiTest` uses synthetic shell and Git responses to cover
 debugger controls, conflict choices, explicit approval and up-to-date branches.
 The SDK’s `RebaseTest` checks cumulative choices across multiple previews.
@@ -464,7 +505,7 @@ use `managedMode=node` with a dedicated QA task whose `hello.js` sets
 steps from entry to the second-line breakpoint, verifies `count` and the
 stack, then stops the debugger and closes the terminal. For a dedicated
 unpublished task with a divergent upstream, `managedMode=rebase`
-previews the rebase and cancels at confirmation. Two additional write
+previews the rebase and cancels at confirmation. Three additional write
 modes are restricted to emulators and isolated `.qa.pilot89` debug
 builds. They require `allowFixtureWrite=android85`, a disposable
 `android85` target and an unpublished QA branch. Never use these
@@ -477,6 +518,12 @@ with personal checkouts.
 - `managedMode=rebase-apply` previews a replay of this single commit,
   chooses the task side for conflicts, confirms the rewrite, then opens
   the file to verify the resolution. No mode pushes or publishes.
+- `managedMode=rebase-matrix` replays two task commits. First, edit
+  `binary116.txt` to read `Android revision.` while upstream replaces it
+  with binary data. Then rename `old116.txt` to `task116.txt` while
+  upstream renames it to `target116.txt`. The test resolves each conflict
+  in favor of the task, checks that both choices survived preview, and
+  verifies the applied base matches the approved target.
 - `managedMode=adapter-<id>` uses the disposable Metrics target with
   files listed in `ManagedWorkspaceUiTest.adapters`. Each program sets
   `n` to 3 before the chosen breakpoint. These tests inspect and watch
@@ -484,6 +531,26 @@ with personal checkouts.
   the first executable point without assuming optimized locals survive.
   The Chromium fixture also changes the label of a button
   at (19, 17) when clicked and verifies that the screenshot changed.
+- For the isolated `android85` QA target, `managedMode=probe-c`,
+  `probe-cts`, `probe-mts`, and `probe-tsx` exercise C and the other
+  TypeScript entry extensions. Use `probe-test-` followed by `node`,
+  `python`, `typescript`, `dotnet`, `go` or `rust` to exercise the
+  **Test** selector with that runtime’s test runner. Additional probes
+  cover C++ (`cc`, `cxx`), Node (`cjs`, `mjs`), Chromium (`jsx`, `js`,
+  `ts`), a prebuilt .NET assembly with portable symbols (`dll`), a server
+  project that references a second library (`library`) and optimized .NET
+  launches (`release`, `release-project`, `test-release`). Prefix each
+  name with `probe-`. The extra fixture table in `ManagedWorkspaceUiTest`
+  specifies paths and executable lines. Unoptimized cases expect a paused
+  frame with local `n = 3` and independently verify its watch. For Release,
+  verify the frame and breakpoint because optimization can remove `n`.
+- `probe-server-debug` and `probe-server-release` launch `server/Server.csproj`
+  and stop at `lib/Data.cs` line 5 in a referenced library. This fixture
+  uses a non-inlined method that parses the string `"3"` into `n` and
+  prints it before the server starts. Debug must expose `n`. Release must
+  preserve the stop and stack when the adapter declines the locals
+  request. Both tests continue until the output reports the server is
+  listening, then stop it and close the terminal.
 - On the disposable `android85` target, `managedMode=project-browser`
   launches `index.html` and stops in `src/App.tsx` at line 4.
   `managedMode=project-dotnet` launches `Demo/Demo.csproj` and stops

@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.DebugAction
@@ -99,10 +100,21 @@ private enum class Inspector(
         Caption("Pause the program to inspect the stack.")
         return
     }
+    // Server runtimes can report dozens of threads. Keep the paused frame visible.
+    var showThreads by remember(debug.threadId) { mutableStateOf(false) }
+    val compact = debug.threads.size > 4
     LazyColumn {
         if (threads && debug.threads.isNotEmpty()) {
-            item { Caption("Threads") }
-            items(debug.threads) { thread ->
+            item {
+                if (compact) {
+                    TextButton(onClick = { showThreads = !showThreads }) {
+                        Text(if (showThreads) "Hide threads" else "Show ${debug.threads.size} threads")
+                    }
+                } else {
+                    Caption("Threads")
+                }
+            }
+            items(if (compact && !showThreads) emptyList() else debug.threads) { thread ->
                 FilterChip(
                     thread.id == debug.threadId,
                     { send(DebugRequest(DebugAction.THREAD, threadId = thread.id)) },
@@ -142,6 +154,7 @@ private enum class Inspector(
         Caption("Pause the program to inspect variables.")
         return
     }
+    val focus = LocalFocusManager.current
     var expression by remember(debug.path) { mutableStateOf("") }
     val groups = listOf("Inspector" to debug.expanded, "Watches" to debug.watches, "Locals" to debug.variables)
     LazyColumn {
@@ -157,6 +170,7 @@ private enum class Inspector(
                     trailingIcon = {
                         TextButton(
                             {
+                                focus.clearFocus()
                                 send(DebugRequest(DebugAction.WATCH, expression = expression.trim()))
                                 expression = ""
                             },
@@ -166,7 +180,16 @@ private enum class Inspector(
                 )
             }
         }
-        if (groups.all { it.second.isEmpty() }) item { Caption("No variables reported.") }
+        if (debug.runtime == "dotnet-release" && debug.variables.isEmpty()) {
+            item {
+                Caption(
+                    "No locals are available for this frame. Release builds can optimize variables away. " +
+                        "Inspect the stack or restart with .NET Debug to see more detail.",
+                )
+            }
+        } else if (groups.all { it.second.isEmpty() }) {
+            item { Caption("No variables reported.") }
+        }
         for ((label, values) in groups) {
             if (values.isNotEmpty()) {
                 item { Caption(label) }

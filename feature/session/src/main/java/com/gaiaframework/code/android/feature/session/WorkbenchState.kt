@@ -55,6 +55,7 @@ data class NewTask(
 data class WorkbenchState(
     val linked: LinkedTasks? = null,
     val catalog: List<CodeRoutine>? = null,
+    val workflow: WorkflowEditor? = null,
     val hosted: HostedCi? = null,
     val access: CodeCapabilities? = null,
     val server: String = "",
@@ -178,6 +179,7 @@ data class WorkbenchState(
                 range = range?.takeIf { selected != null && it.available(selected, next) && retainScope },
                 hosted = hosted.takeIf { access == next },
                 catalog = catalog.takeIf { access == next },
+                workflow = workflow.takeIf { access == next && next.workflows },
                 linked = linked.takeIf { next.canReview && next.projects && next.supported && next.targets == access?.targets },
                 turnModel = next.turnModel(turnModel),
                 diff = diff.takeIf { retainScope },

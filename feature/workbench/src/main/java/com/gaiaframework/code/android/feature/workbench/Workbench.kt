@@ -58,6 +58,7 @@ import com.gaiaframework.code.android.feature.tasks.Questions
 import com.gaiaframework.code.android.feature.tasks.Routines
 import com.gaiaframework.code.android.feature.tasks.Start
 import com.gaiaframework.code.android.feature.tasks.Task
+import com.gaiaframework.code.android.feature.tasks.WorkflowDialog
 import kotlinx.coroutines.delay
 
 @Composable fun Workbench(
@@ -196,7 +197,20 @@ import kotlinx.coroutines.delay
     val catalog = ui.catalog
     val access = ui.access
     if (catalog != null && access != null) {
-        Routines(catalog, access, ui.busy, { model.tasks.catalog(false) }, model.tasks::runRoutine, model.tasks::openRun)
+        val workflow = ui.workflow
+        if (workflow != null && access.workflows) {
+            WorkflowDialog(workflow, catalog, access, ui.busy, ui.error, model.tasks.workflows)
+        } else {
+            Routines(
+                catalog,
+                access,
+                ui.busy,
+                { model.tasks.catalog(false) },
+                model.tasks::runRoutine,
+                model.tasks::openRun,
+                model.tasks.workflows::show,
+            )
+        }
     }
     ui.linked?.let { LinkedTasksDialog(ui, it, model.linked) }
     ui.hosted?.let { HostedChecks(it, selected?.commitSha, model.tasks::inspectCi) }

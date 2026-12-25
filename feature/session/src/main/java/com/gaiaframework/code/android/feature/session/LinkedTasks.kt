@@ -85,6 +85,7 @@ data class LinkedTasks(
     val second: String? = null,
     val details: Map<String, LinkedTask> = emptyMap(),
     val draft: HandoffDraft? = null,
+    val group: CheckGroup = CheckGroup(),
 ) {
     val ids get() = listOfNotNull(first, second)
     val complete get() = first != null && second != null && first != second

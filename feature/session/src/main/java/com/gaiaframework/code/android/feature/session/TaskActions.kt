@@ -8,6 +8,8 @@ class TaskActions internal constructor(
     private val store: SessionStore,
     private val navigation: NavigationActions,
 ) {
+    val workflows = WorkflowActions(store, navigation)
+
     fun chooseModel(name: String) {
         if (!store.ui.busy && store.ui.selected?.resumable == true) {
             store.ui =
@@ -49,7 +51,7 @@ class TaskActions internal constructor(
 
     fun catalog(open: Boolean) {
         if (!open) {
-            store.ui = store.ui.copy(catalog = null)
+            store.ui = store.ui.copy(catalog = null, workflow = null)
             return
         }
         val service = store.api ?: return
@@ -57,7 +59,7 @@ class TaskActions internal constructor(
         if (!access.routines || !store.ui.canStartRoutine) return
         store.once {
             val result = service.sessions.routines(access)
-            if (store.api == service) store.ui = store.ui.copy(catalog = result)
+            if (store.api == service) store.ui = store.ui.copy(catalog = result, workflow = null)
         }
     }
 
@@ -69,7 +71,7 @@ class TaskActions internal constructor(
         ) {
             return
         }
-        store.ui = store.ui.copy(catalog = null)
+        store.ui = store.ui.copy(catalog = null, workflow = null)
         navigation.reconcile(id)
     }
 
@@ -77,7 +79,7 @@ class TaskActions internal constructor(
         val service = store.api ?: return
         val access = store.ui.access ?: return
         if (!routine.ready || !store.ui.canStartRoutine || routine !in store.ui.catalog.orEmpty() || routine.target(access) == null) return
-        store.ui = store.ui.copy(catalog = null)
+        store.ui = store.ui.copy(catalog = null, workflow = null)
         store.once {
             val result = service.sessions.submit(CodeCommand.RunRoutine(routine, access))
             if (store.api == service) store.select(result)

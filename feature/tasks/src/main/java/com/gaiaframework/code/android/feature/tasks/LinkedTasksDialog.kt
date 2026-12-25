@@ -49,6 +49,7 @@ import com.gaiaframework.code.android.core.designsystem.Tool
 import com.gaiaframework.code.android.feature.session.LinkedActions
 import com.gaiaframework.code.android.feature.session.LinkedTasks
 import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.canCheckGroups
 import com.gaiaframework.code.android.feature.session.savedCheckPair
 
 @Composable
@@ -96,6 +97,9 @@ fun LinkedTasksDialog(
                             available,
                         ) {
                             actions.project(it.ifBlank { null })
+                        }
+                        if (ui.canCheckGroups) {
+                            CheckGroupPanel(ui, pair, choices, actions.groups, available)
                         }
                         if (choices.size < 2) Caption("Choose a project with two active tasks or use all active tasks.")
                         if (pair.complete) {

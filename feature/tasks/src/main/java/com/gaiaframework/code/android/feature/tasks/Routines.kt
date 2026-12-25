@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +38,7 @@ fun Routines(
     dismiss: () -> Unit,
     run: (CodeRoutine) -> Unit,
     open: (String) -> Unit,
+    workflow: () -> Unit,
 ) {
     var selected by remember(catalog, access) { mutableStateOf<CodeRoutine?>(null) }
     val choice = selected
@@ -48,6 +50,9 @@ fun Routines(
             key(choice) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (choice == null) {
+                        if (access.workflows) {
+                            OutlinedButton(workflow, Modifier.fillMaxWidth(), enabled = !busy) { Text("Workflow") }
+                        }
                         RoutineList(catalog, access) { selected = it }
                     } else {
                         ApprovedDefinition(choice, access)
@@ -90,7 +95,7 @@ private fun RoutineList(
 }
 
 @Composable
-private fun ApprovedDefinition(
+internal fun ApprovedDefinition(
     item: CodeRoutine,
     access: CodeCapabilities,
 ) {

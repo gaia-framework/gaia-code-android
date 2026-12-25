@@ -5,6 +5,7 @@ import com.gaiaframework.code.DebugAction
 import com.gaiaframework.code.DebugRequest
 import com.gaiaframework.code.DebugRuntime
 import com.gaiaframework.code.android.core.model.DebugLaunch
+import com.gaiaframework.code.android.core.model.FileBrowser
 import com.gaiaframework.code.android.core.model.Shell
 import com.gaiaframework.code.android.core.model.Source
 import kotlinx.coroutines.CancellationException
@@ -92,6 +93,37 @@ class DebugActions internal constructor(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Keep debugger browsing separate from the editor's search, history and pending draft. */
+    suspend fun files(
+        lease: Shell,
+        browser: FileBrowser,
+    ): FileBrowser? {
+        val service = store.api ?: return null
+        val task = ui.selected ?: return null
+
+        fun current() =
+            store.api === service &&
+                ui.canDebug &&
+                ui.verified &&
+                ui.selected?.version == task.version &&
+                ui.selected?.id == task.id &&
+                ui.shell?.id == lease.id &&
+                lease.revision == ui.selected?.review?.revision
+
+        if (!current()) return null
+        return try {
+            val page = browser.legacy?.window(browser) ?: service.tree(task, browser)
+            browser.received(page).takeIf { current() }
+        } catch (error: CodeFailure) {
+            if (current() && error.status in setOf(401, 403)) store.handle(error)
+            null
+        } catch (_: java.io.IOException) {
+            null
+        } catch (_: IllegalArgumentException) {
             null
         }
     }

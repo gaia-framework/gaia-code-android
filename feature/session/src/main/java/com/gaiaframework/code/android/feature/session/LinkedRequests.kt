@@ -35,17 +35,30 @@ internal class LinkedRequests(
                 .toMap()
         }
 
+    suspend fun submitChecks(
+        commands: Map<String, CodeCommand.Review>,
+        details: Map<String, LinkedTask>,
+    ): Map<String, LinkedTask> = dispatch(commands, details)
+
     suspend fun submit(
         commands: Map<String, CodeCommand>,
         pair: LinkedTasks,
+    ): Map<String, LinkedTask> {
+        require(commands.keys.all { it in pair.ids })
+        return dispatch(commands, pair.details)
+    }
+
+    private suspend fun dispatch(
+        commands: Map<String, CodeCommand>,
+        details: Map<String, LinkedTask>,
     ): Map<String, LinkedTask> =
         coroutineScope {
-            require(commands.size in 1..2 && commands.keys.all { it in pair.ids })
+            require(commands.size in 1..2)
             require(commands.size == 1 || commands.values.all { it is CodeCommand.Review })
             commands
                 .map { (id, command) ->
                     async {
-                        val previous = pair.details.getValue(id)
+                        val previous = details.getValue(id)
                         val task = requireNotNull(previous.session)
                         when (command) {
                             is CodeCommand.Turn -> require(command.session == task)
