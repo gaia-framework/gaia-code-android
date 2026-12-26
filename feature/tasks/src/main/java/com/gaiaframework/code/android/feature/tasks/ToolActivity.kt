@@ -89,13 +89,13 @@ private fun Modifier.disclose(
             val failures = group.entries.count { it.state == "failed" }
             if (failures > 0) Text("$failures failed", style = MaterialTheme.typography.labelMedium, color = colors.error)
             if (state == "stopped") Caption("Stopped")
-            Arrow(open)
+            DisclosureArrow(open)
         }
         if (open) {
             Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                    group.entries.forEachIndexed { index, entry ->
-                        key(entry.id ?: index) { ToolRow(run, entry, model, canOpenFile) }
+                    ActivityItems(group.entries, { index, entry -> entry.id ?: "action-$index" }) { entry ->
+                        ToolRow(run, entry, model, canOpenFile)
                     }
                 }
             }
@@ -115,9 +115,9 @@ private fun Modifier.disclose(
     }
 }
 
-@Composable private fun Arrow(expanded: Boolean) {
+@Composable internal fun DisclosureArrow(expanded: Boolean) {
     val arrow = if (expanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight
-    Icon(arrow, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Icon(arrow, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable private fun ToolRow(
@@ -166,7 +166,7 @@ private fun Modifier.disclose(
             val added = if (colors.surface.luminance() < 0.4f) Color(0xFF91E8B4) else Color(0xFF006835)
             entry.additions?.takeIf { it >= 0 }?.let { Text("+$it", color = added, style = MaterialTheme.typography.labelMedium) }
             entry.deletions?.takeIf { it >= 0 }?.let { Text("−$it", color = colors.error, style = MaterialTheme.typography.labelMedium) }
-            if (hasDetail) Arrow(open)
+            if (hasDetail) DisclosureArrow(open)
         }
         if (command != null) CopyText("Copy command", command)
         if (canOpenFile && path != null && entry.operation in setOf("edit", "create", "read")) {

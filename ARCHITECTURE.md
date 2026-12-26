@@ -25,8 +25,34 @@ applies only to that model and only while advertised. An explicit Auto
 choice overrides that inheritance. Inspect run reads the recorded value
 from the selected turn.
 
-Isolated debugging is an explicit, per-turn permission. Linked handoffs
-check the receiving target, and the queue accepts no debug consent.
+An older host or linked handoff accepts explicit one-turn debugging only.
+Paired hosts can advertise session-scoped debugging and a per-target list
+of tools eligible for automatic approval. Defaults are off. The composer
+keeps unsent settings separate from the saved grant and binds retries to
+all permission flags. A manual turn includes its explicit choice. The queue
+sends no permission fields and uses the server’s current task grant. Side
+chat, linked handoffs and routines never copy session permissions.
+Revocation sends only two false flags and the displayed task version.
+A conflict refreshes the task without replaying the decision.
+
+The opt-in Android test `LiveSessionAccessUiTest` requires an isolated debug
+package, a disposable loopback lab on the `sessionAccessPort` runner argument,
+and a temporary lab grant in the app’s private cache. The runner reads and
+deletes the cache file before connecting. The fixture must expose a single
+interactive synthetic target with `code_workspace` as its only eligible tool.
+The test creates a read-only request, verifies an automatic approval and
+checks the saved permissions are gone after revoking. The harness signs
+out the disposable pairing in its cleanup path.
+
+The activity disclosure inserts public reasoning summaries in their server
+order. A count belongs to one run. The inspector and timeline save their
+open state independently. The elapsed timer updates only the turn header.
+Collapsed timelines compose the latest tool group and active progress line.
+Large expanded timelines and tool groups use a bounded virtualized viewport
+with every entry still accessible. Output and patch captures leave memory
+when their detail rows leave composition. Last-request usage is hidden if a
+newer compaction invalidates it. The app never derives a percentage from run totals.
+
 Pending tool approvals are independent of permissions and questions.
 The dialog belongs to a specific task and proposal. A changed proposal
 closes it. A decision sends only its ID and the explicit choice.

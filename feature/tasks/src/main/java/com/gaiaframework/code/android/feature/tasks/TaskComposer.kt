@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -37,6 +38,10 @@ import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.CodeTurn
 import com.gaiaframework.code.android.feature.session.TaskActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.manualPermissions
+import com.gaiaframework.code.android.feature.session.nextPermissions
+import com.gaiaframework.code.android.feature.session.permissionOptions
+import com.gaiaframework.code.android.feature.session.savedPermissions
 
 @Composable internal fun TaskComposer(
     session: CodeSession,
@@ -47,7 +52,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     val question = session.question?.takeIf { ui.access?.questions == true && request == null }
     val queued = session.queuedPrompt
     val latest = session.history.lastOrNull()
-    val context = latest?.activity?.context?.percent
+    val context = if (session.compaction?.state == "compacting") null else latest?.activity?.currentContext?.percent
     var later by rememberSaveable(question?.id) { mutableStateOf(false) }
     val composing =
         when {
@@ -59,6 +64,11 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     val length = ui.taskDraft.trim().length
     val submit = ready && length in 1..4000
     if (request != null) ToolApprovalCard(request, ui, model)
+    ui.savedPermissions?.let { grant ->
+        key(session.id, session.version) {
+            SavedPermissions(grant, !ui.busy) { model.revokePermissions(session.id, session.version) }
+        }
+    }
     if (question != null) InlineQuestion(ui, model, question, !later) { later = !later }
     if (queued != null) {
         Surface(
@@ -104,10 +114,12 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
                     )
                 }
             }
-            if (composing && ui.canApproveDebug) {
-                DebugApproval(ui.allowDebug, !ui.busy, compact = true, onChange = model::approveDebug)
+            if (composing && ui.manualPermissions) {
+                key(session.id, session.version) {
+                    SessionAccess(ui.permissionOptions, ui.nextPermissions, ui.allowDebug, !ui.busy, true, model::permissions)
+                }
             }
-            if (context != null) ContextButton(latest, context)
+            if (latest != null && context != null) ContextButton(latest, context)
             if (session.stoppable) {
                 FilledIconButton(
                     onClick = { model.task(stop = true) },
@@ -142,7 +154,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     percent: Int,
 ) {
     val run = turn.activity ?: return
-    val budget = run.context ?: return
+    val budget = run.currentContext ?: return
     val label = budget.displayPercent(percent)
     var inspect by rememberSaveable(run.id) { mutableStateOf(false) }
     Row(

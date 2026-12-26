@@ -1,5 +1,6 @@
 package com.gaiaframework.code.android.feature.tasks
 
+import com.gaiaframework.code.RunActivity
 import com.gaiaframework.code.RunContext
 import com.gaiaframework.code.RunEntry
 import org.junit.Assert.assertEquals
@@ -10,6 +11,20 @@ class ToolGroupsTest {
     private val edit = RunEntry("tool", "Edited", "now", operation = "edit", path = "a.ts", state = "completed")
     private val check = edit.copy(operation = "check", path = null, command = "npm test")
     private val progress = RunEntry("progress", "Checking", "later")
+
+    @Test fun collapsedLongTurnKeepsOnlyCurrentWorkAndExpandsInOriginalOrder() {
+        val entries =
+            List(200) { index ->
+                val reasoning = progress.copy(kind = "reasoning", text = "Summary $index")
+                listOf(edit.copy(id = index.toString()), reasoning, progress.copy(text = "Step $index"))
+            }.flatten()
+        val groups = entries.activityBlocks()
+        assertEquals(listOf(entries[597], entries.last()), groups.visibleBlocks(false, false, true).map { it.first })
+        assertEquals(entries[597], groups.visibleBlocks(false, false, false).single().first)
+        assertEquals(entries, groups.visibleBlocks(true, true, true).map { it.first })
+        assertEquals(entries.filterNot { it.kind == "reasoning" }, groups.visibleBlocks(true, false, true).map { it.first })
+        assertEquals(1, (entries + edit).activityBlocks().visibleBlocks(false, false, true).size)
+    }
 
     @Test fun fileCountsAreDistinctAndCommandsCountEveryInvocation() {
         val read = edit.copy(operation = "read")
@@ -26,10 +41,18 @@ class ToolGroupsTest {
         val stopped = check.copy(state = "stopped")
         val entries = listOf(legacy, failed, progress, active, progress.copy(kind = "reasoning"), stopped)
         val groups = entries.activityBlocks()
-        assertEquals(listOf(legacy, failed, progress, active, stopped), groups.map { it.first })
-        assertEquals(listOf(null, "failed", null, "running", "stopped"), groups.map { it.state })
+        assertEquals(entries, groups.map { it.first })
+        assertEquals(listOf(null, "failed", null, "running", null, "stopped"), groups.map { it.state })
         assertEquals("Running a command", groups[3].summary())
         assertEquals("An edit", groups[1].summary())
+    }
+
+    @Test fun compactionInvalidatesOlderMeasurementsUntilANewRequest() {
+        val snapshot = RunContext(20, 100, 20, 80, "measured", "2026-01-01T00:00:01Z")
+        val marker = RunEntry("compaction", "Compacted", "2026-01-01T00:00:02Z")
+        val run = RunActivity("id", "now", "running", entries = listOf(marker), context = snapshot)
+        assertNull(run.currentContext)
+        assertEquals(25, run.copy(context = snapshot.copy(at = "2026-01-01T00:00:03Z")).currentContext?.percent)
     }
 
     @Test fun reportedUsageUsesOnlyValidBudgetsAndDistinguishesAlmostEmptyAndFull() {

@@ -13,6 +13,7 @@ import com.gaiaframework.code.ReasoningChoice
 import com.gaiaframework.code.ReviewScope
 import com.gaiaframework.code.RevisionRange
 import com.gaiaframework.code.SessionBrowser
+import com.gaiaframework.code.SessionPermissions
 import com.gaiaframework.code.android.core.model.EditorDraft
 import com.gaiaframework.code.android.core.model.Exchange
 import com.gaiaframework.code.android.core.model.FileBrowser
@@ -46,6 +47,7 @@ data class NewTask(
     val attempted: CodeCommand.Start? = null,
     val allowDebug: Boolean = false,
     val reasoningEffort: String? = null,
+    val permissions: SessionPermissions = SessionPermissions.Off,
 ) {
     val retry get() =
         attempted?.takeIf {
@@ -53,6 +55,7 @@ data class NewTask(
                 it.model == model &&
                 it.reasoningEffort == reasoningEffort &&
                 it.prompt == prompt.trim() &&
+                (it.permissions ?: SessionPermissions.Off) == permissions &&
                 it.allowDebug == allowDebug
         }
 }
@@ -96,6 +99,7 @@ data class WorkbenchState(
     val messages: List<Exchange> = emptyList(),
     val taskDraft: String = "",
     val approvedDebugVersion: Long? = null,
+    val permissionDraft: SessionPermissions? = null,
     val attemptedTurn: CodeCommand.Turn? = null,
     val attemptedQueue: CodeCommand.Queue? = null,
     val turnModel: String? = null,
@@ -225,9 +229,11 @@ data class WorkbenchState(
                 answerPending = next.questions && answerPending,
                 decisionPending = next.toolApprovals && decisionPending,
                 approvedDebugVersion = approvedDebugVersion.takeIf { access == next },
+                permissionDraft = permissionDraft.takeIf { access == next },
                 newTask =
                     newTask?.copy(
                         allowDebug = newTask.allowDebug && access == next,
+                        permissions = if (access == next) newTask.permissions else SessionPermissions.Off,
                         reasoningEffort =
                             newTask.reasoningEffort?.takeIf {
                                 it in next.effortsFor(newTask.model ?: next.model ?: next.models.singleOrNull())

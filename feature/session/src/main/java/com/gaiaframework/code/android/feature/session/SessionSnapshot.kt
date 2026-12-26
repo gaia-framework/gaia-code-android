@@ -52,9 +52,10 @@ internal fun WorkbenchState.withSession(
             turnModel = if (queueConfirmed) null else turnModel,
             reasoningChoice = reasoningChoice?.takeIf { !queueConfirmed && it.model == (turnModel ?: next.model) },
         )
-    if (previous?.version == next.version) return updated
+    if (previous?.version == next.version && previous.permissions == next.permissions && previous.targetId == next.targetId) return updated
     return updated.copy(
         approvedDebugVersion = null,
+        permissionDraft = null,
         diff = null,
         range = null,
         rebase = null,

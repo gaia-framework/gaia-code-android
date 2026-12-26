@@ -7,6 +7,7 @@ import com.gaiaframework.code.CodeRoutine
 import com.gaiaframework.code.QuestionResponse
 import com.gaiaframework.code.ReasoningChoice
 import com.gaiaframework.code.RunEntry
+import com.gaiaframework.code.SessionPermissions
 import com.gaiaframework.code.ToolApproval
 import com.gaiaframework.code.ToolDecision
 import com.gaiaframework.code.canInspectCi
@@ -129,7 +130,44 @@ class TaskActions internal constructor(
     fun approveDebug(approved: Boolean) {
         val ui = store.ui
         if (!ui.busy && ui.canApproveDebug) {
-            store.ui = ui.copy(approvedDebugVersion = ui.selected?.version.takeIf { approved })
+            permissions(approved, ui.nextPermissions.copy(debug = false))
+        }
+    }
+
+    fun permissions(
+        thisTurn: Boolean,
+        choice: SessionPermissions,
+    ) {
+        val ui = store.ui
+        if (ui.busy || !ui.manualPermissions || ui.permissionOptions.restrict(choice) != choice) return
+        if (thisTurn && (!ui.canApproveDebug || choice.debug)) return
+        store.ui = ui.copy(approvedDebugVersion = ui.selected?.version.takeIf { thisTurn }, permissionDraft = choice)
+    }
+
+    fun revokePermissions(
+        id: String,
+        version: Long,
+    ) {
+        val service = store.api ?: return
+        val ui = store.ui
+        val session = ui.selected ?: return
+        val access = ui.access ?: return
+        if (ui.busy || ui.savedPermissions == null || session.id != id || session.version != version) return
+        store.once {
+            store.ui = store.ui.copy(permissionDraft = null, approvedDebugVersion = null)
+            val next =
+                try {
+                    service.sessions.revokePermissions(session, access)
+                } catch (failure: CodeFailure) {
+                    if (!failure.conflict) throw failure
+                    // A stale version needs review. Never submit again against a different snapshot.
+                    service.sessions.detail(id)
+                }
+            if (store.api !== service) return@once
+            store.update(next)
+            if (next.permissions?.enabled == true) {
+                store.ui = store.ui.copy(error = "This task changed. Review its current permissions before revoking again.")
+            }
         }
     }
 
@@ -154,7 +192,9 @@ class TaskActions internal constructor(
         if (ui.busy) return
         val supported = ui.access?.effortsFor(task?.model ?: ui.access.model ?: ui.access.models.singleOrNull()).orEmpty()
         val effort = task?.reasoningEffort?.takeIf { task.model == ui.newTask?.model && it in supported }
-        store.ui = ui.copy(newTask = task?.copy(reasoningEffort = effort))
+        val grant = task?.permissions?.takeIf { task.targetId == ui.newTask?.targetId } ?: SessionPermissions.Off
+        val permissions = ui.access.permissionOptions(task?.targetId).restrict(grant)
+        store.ui = ui.copy(newTask = task?.copy(reasoningEffort = effort, permissions = permissions))
     }
 
     fun catalog(open: Boolean) {
@@ -214,9 +254,18 @@ class TaskActions internal constructor(
         if (!access.canCreate || access.targets.none { it.id == draft.targetId } || store.ui.dirty || store.ui.shell != null) return
         if (draft.prompt.isBlank() || draft.model != null && draft.model !in access.models) return
         if (draft.allowDebug && access.targets.none { it.id == draft.targetId && it.agentDebug && !it.local }) return
+        if (draft.allowDebug && draft.permissions.debug) return
+        if (access.permissionOptions(draft.targetId).restrict(draft.permissions) != draft.permissions) return
         store.once {
             val command =
-                draft.retry ?: CodeCommand.Start(draft.targetId, draft.prompt.trim(), draft.model, draft.allowDebug, draft.reasoningEffort)
+                draft.retry ?: CodeCommand.Start(
+                    draft.targetId,
+                    draft.prompt.trim(),
+                    draft.model,
+                    draft.allowDebug,
+                    draft.reasoningEffort,
+                    draft.permissions.takeIf { it.enabled },
+                )
             store.ui = store.ui.copy(newTask = draft.copy(attempted = command))
             val result = service.sessions.submit(command)
             if (store.api === service) store.select(result)
@@ -260,6 +309,10 @@ class TaskActions internal constructor(
         val model = store.ui.access?.turnModel(store.ui.turnModel)
         val effort = store.ui.turnEffort
         val allowDebug = store.ui.allowDebug
+        val permissions =
+            store.ui.nextPermissions.takeIf {
+                store.ui.manualPermissions && (it.enabled || store.ui.savedPermissions != null)
+            }
         val retry =
             store.ui.attemptedTurn?.takeIf {
                 it.session.id == s.id &&
@@ -267,9 +320,10 @@ class TaskActions internal constructor(
                     it.prompt == prompt &&
                     it.model == model &&
                     it.reasoningEffort == effort &&
+                    it.permissions == permissions &&
                     it.allowDebug == allowDebug
             }
-        val c = if (stop) CodeCommand.Stop(s) else retry ?: CodeCommand.Turn(s, prompt, model, allowDebug, effort)
+        val c = if (stop) CodeCommand.Stop(s) else retry ?: CodeCommand.Turn(s, prompt, model, allowDebug, effort, permissions)
         store.once {
             if (c is CodeCommand.Turn) store.ui = store.ui.copy(attemptedTurn = c)
             store.update(service.sessions.submit(c))
@@ -282,6 +336,7 @@ class TaskActions internal constructor(
                         turnModel = null,
                         reasoningChoice = null,
                         attemptedTurn = null,
+                        permissionDraft = null,
                         approvedDebugVersion = null,
                     )
             }

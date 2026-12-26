@@ -13,8 +13,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -47,6 +50,15 @@ internal fun RunContext.displayPercent(value: Int): String {
 }
 
 private fun instant(raw: String?) = raw?.let { runCatching { Instant.parse(it) }.getOrNull() }
+
+/** A replayed compaction can invalidate a previously valid request count. Never show a stale percentage. */
+internal val RunActivity.currentContext: RunContext?
+    get() {
+        val snapshot = context ?: return null
+        val measuredAt = instant(snapshot.at) ?: return null
+        if (entries.any { it.kind == "compaction" && instant(it.at)?.isAfter(measuredAt) != false }) return null
+        return snapshot.takeIf { it.percent != null }
+    }
 
 private fun dateTime(
     raw: String,
@@ -108,7 +120,7 @@ internal fun elapsed(
         title = { Text("Run details") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val context = run.context
+                val context = run.currentContext
                 val percent = context?.percent
                 if (percent != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -125,6 +137,9 @@ internal fun elapsed(
                         val window = count.format(context.windowTokens)
                         val reserve = count.format(context.reservedOutputTokens)
                         Text("$window context window · $reserve reserved for output", style = MaterialTheme.typography.bodySmall)
+                        if (context.accuracy == "estimated") {
+                            Text("Estimated usage. The provider’s count can differ.", style = MaterialTheme.typography.bodySmall)
+                        }
                         Text(dateTime(context.at, stamp), style = MaterialTheme.typography.bodySmall)
                     }
                     Text("Entire run", style = MaterialTheme.typography.titleSmall)
@@ -138,6 +153,12 @@ internal fun elapsed(
                 run.inputTokens?.takeIf { it >= 0 }?.let { RunField("Input tokens", count.format(it)) }
                 run.outputTokens?.takeIf { it >= 0 }?.let { RunField("Output tokens", count.format(it)) }
                 if (run.omitted > 0) RunField("Omitted updates", count.format(run.omitted))
+                val summaries = remember(run.entries) { run.entries.filter { it.kind == "reasoning" && it.text.isNotBlank() } }
+                var expanded by rememberSaveable(run.id) { mutableStateOf(false) }
+                ReasoningDisclosure(summaries.size, expanded) { expanded = !expanded }
+                if (expanded) {
+                    ActivityItems(summaries, { index, entry -> entry.id ?: "summary-$index" }) { ReasoningSummary(it) }
+                }
             }
         },
         confirmButton = { TextButton(close) { Text("Close") } },

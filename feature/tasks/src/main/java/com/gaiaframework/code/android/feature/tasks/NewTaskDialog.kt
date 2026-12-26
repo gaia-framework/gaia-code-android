@@ -18,9 +18,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeCapabilities
+import com.gaiaframework.code.SessionPermissions
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.feature.session.NewTask
 import com.gaiaframework.code.android.feature.session.TaskActions
+import com.gaiaframework.code.android.feature.session.permissionOptions
 
 @Composable fun Start(
     access: CodeCapabilities,
@@ -72,7 +74,9 @@ import com.gaiaframework.code.android.feature.session.TaskActions
                             .clip(MaterialTheme.shapes.medium)
                             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                             .selectable(selected, enabled = !busy, role = Role.RadioButton) {
-                                model.draft(draft.copy(targetId = t.id, allowDebug = false))
+                                if (!selected) {
+                                    model.draft(draft.copy(targetId = t.id, allowDebug = false, permissions = SessionPermissions.Off))
+                                }
                             }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -84,10 +88,8 @@ import com.gaiaframework.code.android.feature.session.TaskActions
                     }
                 }
             }
-            if (access.targets.any { it.id == draft.targetId && it.agentDebug && !it.local }) {
-                DebugApproval(draft.allowDebug, !busy) {
-                    model.draft(draft.copy(allowDebug = it))
-                }
+            SessionAccess(access.permissionOptions(draft.targetId), draft.permissions, draft.allowDebug, !busy, false) { turn, grant ->
+                model.draft(draft.copy(allowDebug = turn, permissions = grant))
             }
         },
     ) {

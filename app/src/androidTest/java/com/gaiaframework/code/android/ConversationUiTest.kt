@@ -6,16 +6,27 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gaiaframework.code.CodeReply
 import com.gaiaframework.code.android.core.data.HttpConnections
@@ -39,7 +50,11 @@ class ConversationUiTest {
     private var stopped = false
     private var rich = false
     private var oneSummary = false
+    private var longHistory = false
     private var approval = false
+    private var policy = false
+    private var granted = false
+    private var revoked = 0
     private val decisions = mutableListOf<String>()
     private val editId = "7ff11ba0-d9e6-41a9-8d3b-1b198488e062"
     private val checkId = "2cd53887-682f-4d28-a034-41e40dec0132"
@@ -98,18 +113,24 @@ class ConversationUiTest {
             }
         val progress =
             when {
+                longHistory ->
+                    (1..150).joinToString(",") { index ->
+                        """{"kind":"reasoning","text":"Summary $index","at":"$start"},
+                        {"kind":"progress","text":"Step $index","at":"$start"}"""
+                    }
                 rich -> tools(finished)
                 oneSummary -> """{"kind":"reasoning","text":"Only one summary.","at":"$start"}"""
                 else -> events
             }
         val accuracy = if (finished) "measured" else "estimated"
+        val grant = if (granted) ""","permissions":{"debug":true,"autoApprove":true}""" else ""
         return """{"id":"demo","title":"Validate API URLs","repository":"Example App","branch":"gaia/urls","targetId":"one",
             "host":"Managed","model":"Luna","state":"$state","attempt":"attempt-1","version":$version,"updatedAt":"now","reasoningEffort":"low",
             "history":[{"prompt":"Check how API URLs are handled, update validation and run the tests.",
             "model":"Luna","reasoningEffort":"low","activity":{"id":"run-1","status":"$status","startedAt":"$start"$usage,
             "context":{"inputTokens":4200,"windowTokens":16000,"reservedOutputTokens":4000,"usableTokens":12000,
-            "accuracy":"$accuracy","at":"${start.plusSeconds(50)}"},"entries":[$progress$compact]}$result}]
-            $request$followUp$proposal}"""
+            "accuracy":"$accuracy","at":"${start.plusSeconds(if (finished) 92 else 50)}"},"entries":[$progress$compact]}$result}]
+            $request$followUp$proposal$grant}"""
     }
 
     private fun open(
@@ -122,12 +143,32 @@ class ConversationUiTest {
                     when (path) {
                         "code/capabilities" ->
                             """{"version":1,"enabled":true,"canReview":true,"questions":true,"renameSessions":true,
-                            "toolApprovals":true,"interactive":$rich,
-                            "targets":[{"id":"one","name":"Lab","branch":"topic","host":"Lab","interactive":$rich,"agentDebug":true}],
+                            "toolApprovals":true,"interactive":$rich,"sessionPermissions":$policy,
+                            "targets":[{"id":"one","name":"Lab","branch":"topic","host":"Lab","interactive":$rich,"agentDebug":true,
+                            "autoApproveTools":["workspace_debug_start"]}],
                             "turnModels":true,"models":["Luna","Atlas","Basic"],
                             "reasoningEfforts":{"Luna":["low","medium","high","xhigh"],"Atlas":["low","medium"]}}"""
                         "code/sessions" -> """{"sessions":[${task(finished, question)}]}"""
                         "code/sessions/demo" -> task(finished, question)
+                        "code/sessions/demo/turns" -> {
+                            val input = JSONObject(requireNotNull(body))
+                            val grant = input.getJSONObject("permissions")
+                            check(input.getLong("version") == version.toLong() && !input.has("allowDebug"))
+                            check(grant.getBoolean("debug") && grant.getBoolean("autoApprove"))
+                            granted = true
+                            version++
+                            task(finished, question)
+                        }
+                        "code/sessions/demo/permissions" -> {
+                            val input = JSONObject(requireNotNull(body))
+                            val grant = input.getJSONObject("permissions")
+                            check(input.getLong("version") == version.toLong() && input.length() == 2)
+                            check(!grant.getBoolean("debug") && !grant.getBoolean("autoApprove"))
+                            granted = false
+                            revoked++
+                            version++
+                            task(finished, question)
+                        }
                         "code/sessions/demo/approval" -> {
                             val input = JSONObject(requireNotNull(body))
                             check(approval && input.getString("approvalId") == "a1" && input.length() == 2)
@@ -217,6 +258,10 @@ class ConversationUiTest {
         compose.onNodeWithText("Read src/api/urls.ts").assertIsDisplayed()
         compose.onNodeWithText("Show reasoning (2)").performClick()
         compose.onNodeWithText("The same helper", substring = true).assertIsDisplayed()
+        val first = compose.onNodeWithText("The same helper", substring = true).fetchSemanticsNode().boundsInRoot
+        val edit = compose.onNodeWithText("Updated src/api/urls.ts").fetchSemanticsNode().boundsInRoot
+        val second = compose.onNodeWithText("Tests cover missing", substring = true).fetchSemanticsNode().boundsInRoot
+        check(first.top < edit.top && edit.top < second.top)
         capture("expanded")
         compose.onNodeWithText("Luna", substring = true).performClick()
         compose.onNodeWithText("Atlas").performClick()
@@ -238,6 +283,58 @@ class ConversationUiTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Validate API URLs").assertIsDisplayed()
         capture("sessions")
+    }
+
+    private fun disclosure(
+        title: String,
+        state: String,
+    ) = compose
+        .onNodeWithText(title)
+        .assertHeightIsAtLeast(48.dp)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))
+
+    @Test fun inspectRunKeepsItsOwnAccessibleReasoningControl() {
+        open(finished = true)
+        disclosure("Show reasoning (2)", "Collapsed").assertIsDisplayed()
+        capture("reasoning-collapsed")
+        compose.onNodeWithContentDescription("Run options").performClick()
+        compose.onNodeWithText("Inspect run details").performClick()
+        val dialog = hasAnyAncestor(isDialog())
+        compose
+            .onNode(dialog and hasText("Show reasoning (2)"))
+            .performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+            .performClick()
+        disclosure("Hide reasoning (2)", "Expanded")
+        compose.onNodeWithText("Tests cover missing", substring = true).performScrollTo().assertIsDisplayed()
+        capture("reasoning-inspect", dialog = true)
+        compose.onNodeWithText("Close").performClick()
+        disclosure("Show reasoning (2)", "Collapsed").performClick()
+        disclosure("Hide reasoning (2)", "Expanded").performClick()
+        compose.onNodeWithText("The same helper", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun longTurnRendersOnDemandAndKeepsTheLastSummaryReachable() {
+        longHistory = true
+        open(finished = true)
+        val label = "Show reasoning (150)"
+        repeat(3) {
+            disclosure(label, "Collapsed").performClick()
+            val lists = compose.onAllNodes(hasScrollToIndexAction())
+            val timeline = lists[lists.fetchSemanticsNodes().lastIndex]
+            // The lazy timeline can restore its last scroll position after a collapse.
+            timeline.performScrollToNode(hasText("Summary 1"))
+            compose.onNodeWithText("Summary 1").assertIsDisplayed()
+            compose.onNodeWithText("Summary 150").assertDoesNotExist()
+            timeline.performScrollToNode(hasText("Step 150"))
+            compose.onNodeWithText("Summary 150").assertIsDisplayed()
+            if (it == 0) capture("long-activity")
+            disclosure("Hide reasoning (150)", "Expanded").performScrollTo().performClick()
+            compose.onNodeWithText("Summary 150").assertDoesNotExist()
+            disclosure("Worked for 1m 32s", "Expanded").performScrollTo().performClick()
+        }
     }
 
     @Test fun effortTracksTheSelectedModelAndSurvivesRefresh() {
@@ -262,6 +359,63 @@ class ConversationUiTest {
         compose.onNodeWithText("Luna").performClick()
         compose.onNodeWithText("Auto").performScrollTo().performClick()
         compose.runOnIdle { check(model.state.value.turnEffort == null) }
+    }
+
+    @Test fun modelSearchFiltersWithoutChangingTheSelection() {
+        open(finished = true)
+        compose.onNodeWithContentDescription("Model, Luna").performClick()
+        val search = compose.onNodeWithText("Search models")
+        search.performTextReplacement("No match")
+        compose.onNodeWithText("No matching models").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Clear model search").performClick()
+        search.performTextReplacement("ATl")
+        search.performImeAction()
+        compose.onNodeWithText("Basic").assertDoesNotExist()
+        compose.onNodeWithText("Reasoning effort").assertDoesNotExist()
+        compose.onNodeWithText("Atlas").assertIsDisplayed()
+        capture("model-search", dialog = true)
+        compose.onNodeWithText("Atlas").performClick()
+        compose.onNodeWithText("Extra high").assertDoesNotExist()
+        capture("matched-model", dialog = true)
+        compose.onNodeWithText("Medium").performScrollTo().performClick()
+        compose.runOnIdle { check(model.state.value.turnEffort == "medium") }
+    }
+
+    @Test fun optInToSessionPermissionsAndRevokeBetweenTurns() {
+        policy = true
+        open(finished = true)
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText("Session").performClick()
+        compose.onNodeWithText("Auto").performScrollTo().performClick()
+        compose.onNodeWithText("workspace_debug_start").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Mandatory approvals", substring = true).performScrollTo().assertIsDisplayed()
+        capture("session-access", dialog = true)
+        compose.onNodeWithText("Apply").performClick()
+        compose.runOnIdle {
+            check(!granted)
+            model.tasks.draft("Inspect the helper.")
+        }
+        compose.onNodeWithText("Auto").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Send follow-up").performClick()
+        compose.onNodeWithContentDescription("Refresh").performClick()
+        compose.onNodeWithText("Debugging and Auto · Session").assertIsDisplayed()
+        capture("session-active")
+        compose.onNodeWithText("Revoke").performClick()
+        compose.onNodeWithText("Revoke now").performClick()
+        compose.runOnIdle { check(revoked == 1 && !granted) }
+        compose.onNodeWithText("Ask").assertIsDisplayed()
+    }
+
+    @Test fun revokeDuringWorkNeverApprovesAnOutstandingRequest() {
+        policy = true
+        granted = true
+        approval = true
+        open()
+        compose.onNodeWithText("Revoke").performClick()
+        capture("revoke", dialog = true)
+        compose.onNodeWithText("Revoke now").performClick()
+        compose.runOnIdle { check(revoked == 1 && !granted && decisions.isEmpty()) }
+        compose.onNodeWithText("Review actions").assertIsDisplayed()
     }
 
     @Test fun approveOneProposalWithoutAnsweringAQuestion() {
@@ -384,6 +538,7 @@ class ConversationUiTest {
         capture("tools-running")
         compose.onNodeWithText("≈35%").performClick()
         compose.onNodeWithText("Last request · 35% estimated").assertIsDisplayed()
+        capture("estimated", dialog = true)
         check(activityReads.isEmpty())
     }
 }

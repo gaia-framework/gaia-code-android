@@ -6,13 +6,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Terminal
@@ -90,41 +91,85 @@ import com.gaiaframework.code.android.feature.session.TaskActions
     var expanded by rememberSaveable(run.id) { mutableStateOf(false) }
     var reasoning by rememberSaveable(run.id) { mutableStateOf(false) }
     val steps = remember(run.entries) { run.entries.activityBlocks() }
-    val summaries = remember(run.entries) { run.entries.filter { it.kind == "reasoning" && it.text.isNotBlank() } }
-    val label = elapsedLabel(run, active)
+    val count = remember(steps) { steps.count { it.reasoning } }
+    val showSteps =
+        remember(steps, run.omitted) {
+            steps.any { !it.reasoning } && (steps.size > 1 || steps.firstOrNull()?.tools == false) || run.omitted > 0
+        }
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (active) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                )
-            }
-            val showSteps = steps.size > 1 || steps.firstOrNull()?.tools == false || run.omitted > 0
-            Disclosure(label, expanded, showSteps, Modifier.weight(1f)) { expanded = !expanded }
-            RunMenu(run, turn)
+        ActivityHeader(run, turn, active, showSteps, expanded) {
+            expanded = !expanded
+            if (!expanded) reasoning = false
+        }
+        ReasoningDisclosure(count, reasoning) {
+            reasoning = !reasoning
+            if (reasoning) expanded = true
         }
         if (expanded && run.omitted > 0) Caption("${run.omitted} earlier updates omitted")
-        val recent = steps.indexOfLast { it.tools }
-        steps.forEachIndexed { index, block ->
-            key(block.first.id ?: index) {
-                when {
-                    block.tools && (expanded || index == recent) -> ToolGroup(run.id, block, actions, canOpenFile)
-                    expanded -> Step(block.first)
-                    active && index == steps.lastIndex && !block.tools -> Step(block.first, compact = true)
-                }
+        val visible = remember(steps, expanded, reasoning, active) { steps.visibleBlocks(expanded, reasoning, active) }
+        ActivityItems(visible, { index, step -> step.first.id ?: "step-$index" }) { block ->
+            when {
+                block.reasoning -> ReasoningSummary(block.first)
+                block.tools -> ToolGroup(run.id, block, actions, canOpenFile)
+                else -> Step(block.first, compact = !expanded)
             }
         }
-        if (summaries.isNotEmpty()) {
-            val action = if (reasoning) "Hide" else "Show"
-            val count = if (summaries.size > 1) " (${summaries.size})" else ""
-            Disclosure("$action reasoning$count", reasoning, true, Modifier.fillMaxWidth()) { reasoning = !reasoning }
-            if (reasoning) {
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(Modifier.padding(6.dp)) { summaries.forEach { Step(it) } }
-                }
-            }
+    }
+}
+
+/** Keep the one-second clock invalidation out of the transcript and captured tool output. */
+@Composable private fun ActivityHeader(
+    run: RunActivity,
+    turn: CodeTurn,
+    active: Boolean,
+    showSteps: Boolean,
+    expanded: Boolean,
+    toggle: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (active) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, trackColor = MaterialTheme.colorScheme.surfaceVariant)
+        }
+        Disclosure(elapsedLabel(run, active), expanded, showSteps, Modifier.weight(1f), toggle)
+        RunMenu(run, turn)
+    }
+}
+
+/** Avoid composing hundreds of off-screen rows on expansion. Short histories scroll naturally with the turn. */
+@Composable internal fun <T> ActivityItems(
+    entries: List<T>,
+    itemKey: (Int, T) -> String,
+    content: @Composable (T) -> Unit,
+) {
+    if (entries.size > 12) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
+            itemsIndexed(entries, key = itemKey) { _, item -> content(item) }
+        }
+    } else {
+        entries.forEachIndexed { index, item -> key(itemKey(index, item)) { content(item) } }
+    }
+}
+
+@Composable internal fun ReasoningDisclosure(
+    count: Int,
+    expanded: Boolean,
+    toggle: () -> Unit,
+) {
+    if (count == 0) return
+    val action = if (expanded) "Hide" else "Show"
+    val suffix = if (count > 1) " ($count)" else ""
+    Disclosure("$action reasoning$suffix", expanded, true, Modifier.fillMaxWidth(), toggle)
+}
+
+@Composable internal fun ReasoningSummary(entry: RunEntry) {
+    Surface(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Caption("Reasoning · ${shortTime(entry.at)}")
+            SelectionContainer { Text(entry.text, style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }
@@ -176,16 +221,13 @@ import com.gaiaframework.code.android.feature.session.TaskActions
             Modifier
         }
     Row(
-        modifier.then(action).padding(horizontal = 8.dp, vertical = 14.dp),
+        modifier.then(action).heightIn(min = 48.dp).padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val color = MaterialTheme.colorScheme.onSurfaceVariant
-        Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, color = color)
-        if (enabled) {
-            val arrow = if (expanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight
-            Icon(arrow, null, Modifier.size(18.dp), tint = color)
-        }
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = color)
+        if (enabled) DisclosureArrow(expanded)
     }
 }
 

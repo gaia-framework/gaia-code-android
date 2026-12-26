@@ -14,20 +14,27 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,9 +46,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeCapabilities
+import com.gaiaframework.code.matchingModels
 
 internal fun effortName(level: String?) =
     when (level) {
@@ -93,7 +102,7 @@ internal fun effortName(level: String?) =
             Column(Modifier.weight(1f, fill = false)) {
                 val title = if (label == null) "Model · $name" else name
                 Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (stacked && label != null) Text(label, style = MaterialTheme.typography.labelSmall)
+                if (stacked) Text(label, style = MaterialTheme.typography.labelSmall)
             }
             if (!stacked && label != null) {
                 Text(" · $label", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -108,31 +117,18 @@ internal fun effortName(level: String?) =
         onDismissRequest = { open = false },
         confirmButton = { TextButton({ open = false }) { Text("Done") } },
         text = {
+            var query by remember { mutableStateOf("") }
+            val matches = remember(options, query) { options.matchingModels(query) }
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (selectable) {
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 230.dp).selectableGroup()) {
-                        items(options, key = { it }) { name ->
-                            val active = name == selected
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .selectable(active, role = Role.RadioButton) {
-                                        chooseModel(name)
-                                        if (access.effortsFor(name).isEmpty()) open = false
-                                    }.padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                RadioButton(active, onClick = null)
-                                Text(name, style = MaterialTheme.typography.bodyLarge)
-                            }
-                        }
+                    SearchModels(matches, selected, query, { query = it }) { name ->
+                        if (name != selected) chooseModel(name)
+                        if (access.effortsFor(name).isEmpty()) open = false
                     }
                 } else {
                     Text(selected, style = MaterialTheme.typography.bodyLarge)
                 }
-                if (levels.isNotEmpty()) {
+                if (levels.isNotEmpty() && (!selectable || selected in matches)) {
                     HorizontalDivider()
                     Text("Reasoning effort", style = MaterialTheme.typography.titleSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -152,4 +148,51 @@ internal fun effortName(level: String?) =
             }
         },
     )
+}
+
+@Composable private fun SearchModels(
+    matches: List<String>,
+    selected: String,
+    query: String,
+    update: (String) -> Unit,
+    choose: (String) -> Unit,
+) {
+    val focus = LocalFocusManager.current
+    OutlinedTextField(
+        value = query,
+        onValueChange = update,
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text("Search models") },
+        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton({ update("") }) { Icon(Icons.Outlined.Close, "Clear model search") }
+            }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+    )
+    if (matches.isEmpty()) Text("No matching models", style = MaterialTheme.typography.bodyMedium)
+    key(query) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 210.dp).selectableGroup()) {
+            items(matches, key = { it }) { name ->
+                val active = name == selected
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .selectable(active, role = Role.RadioButton) {
+                            focus.clearFocus()
+                            choose(name)
+                        }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RadioButton(active, onClick = null)
+                    Text(name, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+    }
 }

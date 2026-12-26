@@ -113,7 +113,17 @@ class LinkedTasksUiTest {
         linked("Send handoff").assertIsNotEnabled()
         tap("Insert other task’s summary")
         linked("summary b").performScrollTo().performTextReplacement("approved text")
-        tap("Model · first")
+        // The keyboard can still be animating after editing the handoff. Target its
+        // model control directly so moving layout bounds cannot redirect a tap.
+        linked("Model · first")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5000) {
+            compose.onAllNodes(hasText("Search models")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Search models").performTextReplacement("sec")
+        compose.onNodeWithText("first").assertDoesNotExist()
         compose.onNodeWithText("second").performClick()
         compose.onNodeWithText("High").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Model, second").assertExists()

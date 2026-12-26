@@ -7,6 +7,7 @@ internal data class ActivityBlock(
 ) {
     val first get() = entries.first()
     val tools get() = first.kind == "tool" && first.operation != null
+    val reasoning get() = first.kind == "reasoning"
     val state get() =
         when {
             entries.any { it.state == "running" } -> "running"
@@ -31,10 +32,24 @@ internal fun List<RunEntry>.activityBlocks(): List<ActivityBlock> =
                     end++
                 }
             }
-            if (first.kind == "tool" || first.kind == "progress") add(ActivityBlock(this@activityBlocks.subList(start, end)))
+            if (first.kind == "tool" || first.kind == "progress" || first.kind == "reasoning" && first.text.isNotBlank()) {
+                add(ActivityBlock(this@activityBlocks.subList(start, end)))
+            }
             start = end
         }
     }
+
+/** A collapsed timer shows at most the most recent tool group and the current progress line. */
+internal fun List<ActivityBlock>.visibleBlocks(
+    expanded: Boolean,
+    reasoning: Boolean,
+    active: Boolean,
+): List<ActivityBlock> {
+    if (expanded) return if (reasoning) this else filterNot { it.reasoning }
+    val group = lastOrNull { it.tools }
+    val latest = if (active) lastOrNull { !it.reasoning } else null
+    return listOfNotNull(group, latest?.takeUnless { it.tools })
+}
 
 private fun counted(
     count: Int,
