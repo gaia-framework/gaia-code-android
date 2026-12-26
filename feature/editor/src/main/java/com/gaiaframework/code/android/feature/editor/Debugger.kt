@@ -336,6 +336,7 @@ import kotlinx.coroutines.delay
                             points,
                             cursor,
                             runtime.features,
+                            ui.browserNeedsCapture,
                             ready,
                             send,
                         ) {

@@ -72,7 +72,7 @@ class PairingTest {
         val routine = requireNotNull(model.state.value.catalog).single()
         check(routine.checksOnly)
         compose.onNodeWithText(routine.name).performScrollTo().performClick()
-        compose.onNodeWithText("Configured checks Â· No model").assertExists()
+        compose.onNodeWithText("Configured checks · No model").assertExists()
         compose.onNodeWithText("Run once").performClick()
         waitFor { it.selected != null }
         val task = requireNotNull(model.state.value.selected)

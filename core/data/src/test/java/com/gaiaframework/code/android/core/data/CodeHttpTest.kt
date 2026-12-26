@@ -1,0 +1,81 @@
+package com.gaiaframework.code.android.core.data
+
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class CodeHttpTest {
+    @Test fun retryAfterZeroCannotResubmitATap() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.start()
+                val issue = mutableListOf<UnavailableReason>()
+                val http = CodeHttp(server.url("/api/v1/"), "synthetic") { issue.add(it) }
+                server.enqueue(
+                    MockResponse
+                        .Builder()
+                        .code(503)
+                        .setHeader("Retry-After", "0")
+                        .body("""{"error":"The browser did not respond. Refresh the view before sending more input."}""")
+                        .build(),
+                )
+                server.enqueue(MockResponse.Builder().code(200).build())
+                val reply = http.exchange("code/sessions/qa/shell", """{"op":"debug","action":"click","x":120,"y":275}""")
+                assertEquals(503, reply.status)
+                assertEquals("", reply.json)
+                assertEquals(1, server.requestCount)
+                assertEquals(listOf(UnavailableReason.BROWSER_RESPONSE), issue)
+            }
+        }
+
+    @Test fun diagnosticsKeepOnlyKnownBrowserReasons() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.start()
+                val issue = mutableListOf<UnavailableReason>()
+                val http = CodeHttp(server.url("/api/v1/"), "synthetic") { issue.add(it) }
+                val reasons =
+                    listOf(
+                        UnavailableReason.BROWSER_INPUT_UNCONFIRMED,
+                        UnavailableReason.BROWSER_CAPTURE_UNAVAILABLE,
+                        UnavailableReason.BROWSER_DISCONNECTED,
+                    )
+                for (reason in reasons) {
+                    server.enqueue(
+                        MockResponse
+                            .Builder()
+                            .code(503)
+                            .body("""{"reason":"${reason.name.lowercase()}","error":"private payload"}""")
+                            .build(),
+                    )
+                    val reply = http.exchange("code/sessions/qa/shell", """{"op":"read"}""")
+                    assertEquals("", reply.json)
+                    assertEquals(reason, issue.last())
+                }
+            }
+        }
+
+    @Test fun unknownServerErrorsAreNeverEchoed() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.start()
+                val issue = mutableListOf<UnavailableReason>()
+                val http = CodeHttp(server.url("/api/v1/"), "synthetic") { issue.add(it) }
+                for (body in listOf("""{"error":"private payload"}""", "upstream", "A".repeat(8192))) {
+                    server.enqueue(
+                        MockResponse
+                            .Builder()
+                            .code(503)
+                            .body(body)
+                            .build(),
+                    )
+                    val reply = http.exchange("code/sessions/qa/shell", """{"op":"read"}""")
+                    assertEquals("", reply.json)
+                    assertEquals(503, reply.status)
+                    assertEquals(UnavailableReason.UNKNOWN, issue.last())
+                }
+            }
+        }
+}

@@ -9,6 +9,7 @@ import com.gaiaframework.code.android.core.data.HttpConnections
 import com.gaiaframework.code.android.core.data.HttpWorkspace
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -24,6 +25,94 @@ class DebugActionsTest : WorkbenchFixture() {
     private val ui get() = model.state.value
     private val operations = mutableListOf<String>()
     private val start = DebugRequest(DebugAction.START, DebugRuntime.PYTHON, "src/main.py", listOf(3))
+
+    @Test fun ambiguousTapReadsOnceAndCannotBeRepeatedOnAStaleImage() =
+        runTest {
+            val running = """
+                "id":"one","revision":"r","output":"","debugOnly":true,"dap":true,
+                "adapters":[{"id":"browser","label":"Web","extensions":[".html"],"features":["browser"]}],
+                "debug":{"runtime":"browser","path":"index.html","state":"running","screenshot":"frame"}
+            """
+            val browser =
+                service { _, body ->
+                    val request = Json.parseToJsonElement(requireNotNull(body)).jsonObject
+                    val action = (request["action"] ?: request.getValue("op")).jsonPrimitive.content
+                    operations += action
+                    when (action) {
+                        "open" -> CodeReply(200, """{$running,"sequence":1}""")
+                        "click" -> CodeReply(503, "")
+                        "read" -> CodeReply(200, """{$running,"sequence":2}""")
+                        "capture" -> CodeReply(200, """{$running,"sequence":3}""")
+                        else -> error("Unexpected action")
+                    }
+                }
+            model.pairing.signIn(browser, "local", "demo")
+            model.editor.panel(Panel.LIVE)
+            model.editor.terminal("open")
+            val tap = DebugRequest(DebugAction.CLICK, x = 9, y = 19)
+            model.editor.debugger.send(requireNotNull(ui.shell), tap)
+            assertTrue(ui.browserNeedsCapture)
+            model.navigation.dismiss()
+            model.editor.panel(Panel.TERMINAL)
+            val stale = requireNotNull(ui.shell)
+            model.editor.debugger.send(stale, tap)
+            model.editor.panel(Panel.LIVE)
+            model.editor.debugger.refreshBrowser(stale)
+            assertNull(ui.refreshableBrowser)
+            assertEquals(listOf("open", "click", "read"), operations)
+            model.editor.debugger.send(stale, DebugRequest(DebugAction.CAPTURE))
+            assertFalse(ui.browserNeedsCapture)
+            assertEquals(listOf("open", "click", "read", "capture"), operations)
+        }
+
+    @Test fun automaticFramesUseOneCurrentLeaseAndStopAfterAnError() =
+        runTest {
+            val release = CompletableDeferred<Unit>()
+            val running = """
+                "id":"one","revision":"r","output":"","debugOnly":true,"dap":true,
+                "adapters":[{"id":"browser","label":"Web","extensions":[".html"],"features":["browser"]}],
+                "debug":{"runtime":"browser","path":"index.html","state":"running","screenshot":"frame"}
+            """
+            val browser =
+                service { path, body ->
+                    check(path.endsWith("/shell"))
+                    val request = Json.parseToJsonElement(requireNotNull(body)).jsonObject
+                    when (request.getValue("op").jsonPrimitive.content) {
+                        "open" -> {
+                            check(request.getValue("debugOnly").jsonPrimitive.content == "true")
+                            CodeReply(200, """{$running,"sequence":1}""")
+                        }
+                        "debug" -> {
+                            check(request.getValue("action").jsonPrimitive.content == "capture")
+                            operations += request.getValue("sequence").jsonPrimitive.content
+                            release.await()
+                            if (operations.size == 1) CodeReply(200, """{$running,"sequence":2}""") else CodeReply(503, "")
+                        }
+                        "read" -> CodeReply(200, """{$running,"sequence":3}""")
+                        else -> error("Unexpected command")
+                    }
+                }
+            model.pairing.signIn(browser, "local", "demo")
+            model.editor.panel(Panel.LIVE)
+            model.editor.terminal("open")
+            val lease = requireNotNull(ui.refreshableBrowser)
+            model.editor.debugger.refreshBrowser(lease)
+            assertTrue(ui.busy)
+            assertNull(ui.refreshableBrowser)
+            model.editor.debugger.refreshBrowser(lease)
+            release.complete(Unit)
+            model.editor.debugger.refreshBrowser(lease)
+            val current = requireNotNull(ui.refreshableBrowser)
+            model.editor.panel(Panel.TERMINAL)
+            model.editor.debugger.refreshBrowser(current)
+            assertEquals(listOf("1"), operations)
+            model.editor.panel(Panel.LIVE)
+            model.editor.debugger.refreshBrowser(current)
+            assertTrue(ui.error != null)
+            assertNull(ui.refreshableBrowser)
+            model.editor.debugger.refreshBrowser(requireNotNull(ui.shell))
+            assertEquals(listOf("1", "2"), operations)
+        }
 
     private suspend fun connect(
         dap: Boolean = true,

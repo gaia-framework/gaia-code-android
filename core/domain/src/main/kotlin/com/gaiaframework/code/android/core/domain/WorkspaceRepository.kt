@@ -75,6 +75,7 @@ interface WorkspaceRepository {
         op: String,
         shell: Shell?,
         line: String? = null,
+        debugOnly: Boolean = false,
     ): Shell
 
     suspend fun close(
@@ -124,10 +125,11 @@ interface GrantVault {
 
     suspend fun saveDraft(
         target: DraftTarget,
+        path: String,
         draft: EditorDraft?,
     ) = Unit
 
-    suspend fun readDraft(target: DraftTarget): EditorDraft? = null
+    suspend fun readDrafts(target: DraftTarget): List<EditorDraft> = emptyList()
 
     fun forget()
 }

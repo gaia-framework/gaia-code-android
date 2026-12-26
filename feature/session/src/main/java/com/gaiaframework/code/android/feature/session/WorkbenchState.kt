@@ -28,6 +28,7 @@ enum class Panel(
     FILES("Files"),
     TERMINAL("Terminal"),
     SIDE("Side chat"),
+    LIVE("Live app"),
 }
 
 data class RestoreDecision(
@@ -74,12 +75,18 @@ data class WorkbenchState(
     val missingLast: Boolean = false,
     val restore: RestoreDecision? = null,
     val fileBrowser: FileBrowser = FileBrowser(),
-    val pendingDraft: EditorDraft? = null,
+    val recovered: List<EditorDraft> = emptyList(),
+    val reviewingDraft: Boolean = false,
     val draftStorage: DraftStorage = DraftStorage.TEMPORARY,
     val opened: Source? = null,
+    val parked: Map<String, FileEdit> = emptyMap(),
+    val recentFiles: List<String> = emptyList(),
+    val previewModes: Map<String, Boolean> = emptyMap(),
+    val readingPositions: Map<String, ReadingPosition> = emptyMap(),
     val buffer: String = "",
     val editedAt: Long? = null,
     val shell: Shell? = null,
+    val unconfirmedBrowserLease: String? = null,
     val output: String = "",
     val messages: List<Exchange> = emptyList(),
     val taskDraft: String = "",
@@ -90,23 +97,35 @@ data class WorkbenchState(
     val browser: SessionBrowser = SessionBrowser(),
     val newTask: NewTask? = null,
     val question: String = "",
+    val agentReply: String = "",
+    val answerPending: Boolean = false,
     val line: String = "",
     val reconnect: Boolean = false,
     val canRetryPairing: Boolean = false,
 ) {
+    val pendingDraft get() = if (reviewingDraft) recovered.firstOrNull() else null
     val files get() = fileBrowser.files
     val verified get() = checkout == Checkout.CURRENT
-    val dirty get() = opened != null && buffer != opened.content
+    val activeDirty get() = opened != null && buffer != opened.content
+    val dirty get() = activeDirty || parked.isNotEmpty()
+    val canAnswer get() =
+        access?.questions == true && selected?.question != null && !busy && !answerPending && !dirty && shell == null
+
+    fun canRename(session: CodeSession) = access?.renameSessions == true && !busy && (selected?.id != session.id || !dirty && shell == null)
+
+    fun modified(path: String) = path in parked || (opened?.path == path && activeDirty) || recovered.any { it.path == path }
+
     val managed get() = access?.let { selected?.managed(it) } == true
     val extensions get() = access?.let { selected?.extensions(it) }.orEmpty()
     val canPreviewMerge get() =
         managed && access?.mergePreview == true && shell == null && verified && opened != null && editedAt == selected?.version
     val canSaveFile get() =
-        verified &&
+        pendingDraft == null &&
+            verified &&
             interactive &&
             !busy &&
             editedAt == selected?.version &&
-            dirty &&
+            activeDirty &&
             shell == null &&
             (merge == null || canPreviewMerge && merge.resolved(buffer))
     private val target get() = access?.targets?.singleOrNull { it.id == selected?.targetId }
@@ -156,6 +175,22 @@ data class WorkbenchState(
             !dirty &&
             line.isEmpty()
     val canShell get() = canTerminal && target?.shell == true
+    val visibleShell get() = shell.takeIf { canShell && (panel == Panel.TERMINAL || panel == Panel.LIVE) }
+    val browserNeedsCapture get() =
+        shell != null && shell.id == unconfirmedBrowserLease && shell.debug?.runtime == "browser" && shell.debug?.active == true
+    val refreshableBrowser get() =
+        visibleShell?.takeIf { lease ->
+            panel == Panel.LIVE &&
+                !browserNeedsCapture &&
+                verified &&
+                lease.revision == selected?.review?.revision &&
+                canDebug &&
+                !busy &&
+                error == null &&
+                lease.debug?.runtime == "browser" &&
+                lease.debug?.state == "running" &&
+                lease.debug?.screenshot != null
+        }
     val canRestore get() =
         interactive && pendingDraft == null && target?.local == false && selected?.review != null && "restore" in access?.actions.orEmpty()
     val panels get() =
@@ -165,6 +200,7 @@ data class WorkbenchState(
             if (interactive || dirty) add(Panel.FILES)
             if (canTerminal) add(Panel.TERMINAL)
             if (access?.sideChat == true && selected?.state == "review") add(Panel.SIDE)
+            if (canShell) add(Panel.LIVE)
         }
 
     fun withAccess(next: CodeCapabilities): WorkbenchState {
@@ -172,6 +208,8 @@ data class WorkbenchState(
         val updated =
             copy(
                 access = next,
+                agentReply = if (next.questions) agentReply else "",
+                answerPending = next.questions && answerPending,
                 approvedDebugVersion = approvedDebugVersion.takeIf { access == next },
                 newTask = if (access == next) newTask else newTask?.copy(allowDebug = false),
                 rebase = rebase.takeIf { access == next },
@@ -187,6 +225,8 @@ data class WorkbenchState(
                 missingLast = retainScope && missingLast,
             )
         return updated.copy(
+            recentFiles = if (updated.interactive && next == access) recentFiles else recentFiles.filter(::modified),
+            readingPositions = if (updated.interactive && next == access) readingPositions else emptyMap(),
             panel = if (panel in updated.panels) panel else Panel.TASK,
             restore = restore.takeIf { updated.canRestore },
             shell = shell.takeIf { updated.canShell },

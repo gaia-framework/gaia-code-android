@@ -16,7 +16,7 @@ internal fun WorkbenchState.withSession(
     val previous = selected
     if (previous != null && (next.id != previous.id || next.version < previous.version)) throw CodeFailure(409)
     if (previous != null &&
-        (dirty || pendingDraft != null) &&
+        (dirty || recovered.isNotEmpty()) &&
         (next.host != previous.host || next.targetId != previous.targetId)
     ) {
         throw CodeFailure(409)
@@ -29,21 +29,30 @@ internal fun WorkbenchState.withSession(
         }
     val summary = visible.asSummary()
     val status = hosted?.takeIf { visible.canInspectCi(access) && it.sha == visible.pushed }
-    val updated = copy(hosted = status, selected = visible, checkout = verification, sessions = sessions.withSnapshot(summary))
+    val sameQuestion = access?.questions == true && next.question != null && previous?.question?.id == next.question?.id
+    val updated =
+        copy(
+            hosted = status,
+            selected = visible,
+            checkout = verification,
+            sessions = sessions.withSnapshot(summary),
+            agentReply = if (sameQuestion) agentReply else "",
+            answerPending = false,
+        )
     if (previous?.version == next.version) return updated
     return updated.copy(
         approvedDebugVersion = null,
         diff = null,
         range = null,
         rebase = null,
-        merge = merge.takeIf { dirty },
+        merge = merge.takeIf { activeDirty },
         guest = null,
         scope = ReviewScope.BRANCH,
         missingLast = false,
         fileBrowser = FileBrowser(query = fileBrowser.query),
-        opened = opened.takeIf { dirty },
-        buffer = buffer.takeIf { dirty }.orEmpty(),
-        editedAt = editedAt.takeIf { dirty },
+        opened = opened.takeIf { activeDirty },
+        buffer = buffer.takeIf { activeDirty }.orEmpty(),
+        editedAt = editedAt.takeIf { activeDirty },
         restore = null,
         panel = if (panel in updated.panels) panel else Panel.TASK,
     )

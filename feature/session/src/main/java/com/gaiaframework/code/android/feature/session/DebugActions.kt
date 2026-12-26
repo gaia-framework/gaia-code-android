@@ -15,6 +15,11 @@ class DebugActions internal constructor(
 ) {
     private val ui get() = store.ui
 
+    /** Recheck visibility and sequence on the main thread just before consuming a command slot. */
+    fun refreshBrowser(lease: Shell) {
+        if (lease == ui.refreshableBrowser) send(lease, DebugRequest(DebugAction.CAPTURE))
+    }
+
     /** Bind every action to the exact lease and sequence shown by the controls. Never replay a lost step. */
     fun send(
         lease: Shell,
@@ -23,11 +28,15 @@ class DebugActions internal constructor(
         val service = store.api ?: return
         val task = ui.selected ?: return
         if (!ui.canDebug || ui.busy || lease != ui.shell || !request.allowed(lease.debug, lease.adapters)) return
+        val gesture = request.action == DebugAction.CLICK || request.action == DebugAction.BROWSER_INPUT
+        if (ui.browserNeedsCapture && gesture) return
         store.once {
             try {
                 val result = service.debug(task, lease, request)
                 if (store.api !== service) return@once
-                store.ui = ui.copy(shell = result)
+                val freshFrame = request.action == DebugAction.CAPTURE && !result.debug?.screenshot.isNullOrBlank()
+                val reset = freshFrame || request.action == DebugAction.START || request.action == DebugAction.STOP
+                store.ui = ui.copy(shell = result, unconfirmedBrowserLease = ui.unconfirmedBrowserLease.takeUnless { reset })
                 if (request.action == DebugAction.START && result.debug?.state != "error") {
                     // Saving a conditional line without its private expression would change its behavior.
                     val launch =
@@ -58,6 +67,18 @@ class DebugActions internal constructor(
                     // The host consumes a sequence even if adapter startup fails.
                     // Reconcile a lost launch only when the new process is visible.
                     val current = reconciled.debug
+                    // A read reconciles the lease, but the guest can still be showing an old frame.
+                    // Never repeat a tap, key or scroll after a missing acknowledgment.
+                    if ((gesture || request.action == DebugAction.CAPTURE) && current?.runtime == "browser" && current.active) {
+                        val message =
+                            if (gesture) {
+                                "The page may have received your input. Refresh the view to check what happened."
+                            } else {
+                                "The browser is still open. Refresh the view to get a current image."
+                            }
+                        store.ui = ui.copy(unconfirmedBrowserLease = reconciled.id, error = message)
+                        return@once
+                    }
                     if (request.action == DebugAction.START &&
                         reconciled.sequence > lease.sequence &&
                         current?.active == true &&

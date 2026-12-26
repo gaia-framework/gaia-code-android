@@ -55,7 +55,7 @@ class ManagedActions internal constructor(
         val access = ui.access ?: return
         val task = ui.selected ?: return
         val file = ui.opened ?: return
-        if (!ui.canPreviewMerge || ui.dirty) return
+        if (!ui.canPreviewMerge || ui.activeDirty) return
         store.once {
             val preview = service.sessions.merge(task, access, file.path)
             if (preview.revision != file.revision || preview.ours != file.content) throw CodeFailure(409)
@@ -65,7 +65,7 @@ class ManagedActions internal constructor(
 
     fun choose(choice: MergeChoice?) {
         val preview = ui.merge ?: return
-        if (ui.busy || ui.dirty || !ui.canPreviewMerge) return
+        if (ui.busy || ui.activeDirty || !ui.canPreviewMerge) return
         val text =
             when (choice) {
                 MergeChoice.CURRENT, null -> preview.ours

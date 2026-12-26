@@ -1,5 +1,6 @@
 package com.gaiaframework.code.android.feature.tasks
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeCapabilities
@@ -43,7 +46,8 @@ import com.gaiaframework.code.android.feature.session.TaskActions
         { model.draft(null) },
         busy,
         valid,
-        {
+        multiline = true,
+        details = {
             if (!valid) Text("Choose an available target and model.", color = MaterialTheme.colorScheme.error)
             if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
             if (!busy && draft.attempted != null) {
@@ -56,20 +60,23 @@ import com.gaiaframework.code.android.feature.session.TaskActions
             } else {
                 Caption("Model · ${access.model ?: access.models.singleOrNull() ?: "Default"}")
             }
+            Text("Repository and host", style = MaterialTheme.typography.labelLarge)
             Column(Modifier.selectableGroup()) {
                 access.targets.forEach { t ->
                     val selected = draft.targetId == t.id
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                             .selectable(selected, enabled = !busy, role = Role.RadioButton) {
                                 model.draft(draft.copy(targetId = t.id, allowDebug = false))
-                            }.padding(vertical = 12.dp),
+                            }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected, null)
                         Column(Modifier.padding(start = 12.dp)) {
-                            Text(t.name)
+                            Text(t.name, style = MaterialTheme.typography.titleSmall)
                             Caption(t.branch + " · " + t.host)
                             if (t.local) Caption("Uses an approved local checkout. Only configured checks can run.")
                         }

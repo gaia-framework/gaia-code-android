@@ -1,5 +1,6 @@
 package com.gaiaframework.code.android.feature.editor
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,17 +62,32 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val split = maxWidth >= 700.dp
+        // Keep the picker on screen until the requested file actually arrives.
+        // A failed read leaves the list and the previous draft intact.
+        var browsing by remember(ui.opened?.path) { mutableStateOf(false) }
+        BackHandler(browsing && !split) { browsing = false }
         val listState = rememberLazyListState()
         LaunchedEffect(ui.selected?.id, ui.fileBrowser.query, ui.fileBrowser.pageNumber) {
             listState.scrollToItem(0)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (split || ui.opened == null) {
+            if (split || ui.opened == null || browsing) {
                 Column(if (split) Modifier.width(252.dp) else Modifier.weight(1f)) {
-                    FileNavigation(ui, model, listState)
+                    if (!split && ui.opened != null) {
+                        Button({ browsing = false }, enabled = !ui.busy) { Text("Return to file") }
+                    }
+                    FileNavigation(ui, model, listState) { browsing = false }
                 }
             }
-            ui.opened?.let { file -> Column(Modifier.weight(1f)) { Editor(ui, file, model) } }
+            if (split || !browsing) {
+                ui.opened?.let { file ->
+                    key(file.path) {
+                        Column(Modifier.weight(1f)) {
+                            Editor(ui, file, model, if (split) null else ({ browsing = true }))
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -79,30 +96,38 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     ui: WorkbenchState,
     file: Source,
     model: EditorActions,
+    browse: (() -> Unit)?,
 ) {
     var discard by remember { mutableStateOf(false) }
+    val typeOfFile = documentType(file.path)
+    val text = ui.buffer
+    val preview = ui.previewModes[file.path] ?: (typeOfFile != null && !ui.activeDirty)
     val canSave = ui.canSaveFile
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Tool(Icons.Outlined.Close, "Close file", !ui.busy) { if (ui.dirty) discard = true else model.open(null) }
+        Tool(Icons.Outlined.Close, "Close file", !ui.busy) { if (ui.activeDirty) discard = true else model.open(null) }
         Text(
-            file.path + (if (ui.dirty)" •" else ""),
+            file.path + (if (ui.activeDirty) " •" else ""),
             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             style = MaterialTheme.typography.titleSmall,
         )
         Button(model::save, enabled = canSave) { Text("Save") }
     }
     if (discard) Confirm("Discard file edits?", file.path, "Discard", { discard = false }, model::discard)
+    DocumentTools(ui, model, preview, model::preview, browse)
+    if (typeOfFile != null && preview) {
+        DocumentPreview(file.path, text, typeOfFile, model, ui.selected?.id, ui.readingPositions[file.path], ui.canShell)
+        return
+    }
     if (ui.canPreviewMerge || ui.merge != null) MergeTools(ui, model.tools)
-    if (ui.editedAt !=
-        ui.selected?.version
-    ) {
-        Text("The checkout changed. Your draft is kept here. Reopen the file before saving.", color = MaterialTheme.colorScheme.error)
+    if (ui.editedAt != ui.selected?.version) {
+        Caption("The checkout changed. Verify this draft against the latest file before saving.")
+        Button(model::checkLatest, enabled = !ui.busy && ui.verified && ui.shell == null) { Text("Check latest revision") }
     } else if (ui.shell != null) {
         Caption("Close the snapshot terminal before saving.")
     } else {
         Caption("Retained checkout · ${file.revision.take(12)}")
     }
-    if (ui.dirty || ui.draftStorage == DraftStorage.FAILED) {
+    if (ui.activeDirty || ui.draftStorage == DraftStorage.FAILED) {
         when (ui.draftStorage) {
             DraftStorage.TEMPORARY -> Caption("Edits are temporary with this pairing.")
             DraftStorage.WRITING -> Caption("Saving draft on this device…")
@@ -111,7 +136,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
         }
     }
     val type = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface)
-    val numbers = remember(ui.buffer) { (1..(ui.buffer.count { it == '\n' } + 1)).joinToString("\n") }
+    val numbers = remember(text) { (1..(text.count { it == '\n' } + 1)).joinToString("\n") }
     val scroll = rememberScrollState()
     val color = MaterialTheme.colorScheme
     Row(
@@ -129,7 +154,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
             color = color.onSurfaceVariant,
         )
         BasicTextField(
-            ui.buffer,
+            text,
             model::edit,
             Modifier.weight(1f).horizontalScroll(rememberScrollState()).widthIn(min = 280.dp).padding(start = 8.dp).onPreviewKeyEvent { e ->
                 if (e.type == KeyEventType.KeyDown && e.isCtrlPressed && e.key == Key.S && canSave) {

@@ -203,8 +203,11 @@ class HttpWorkspace(
         op: String,
         shell: Shell?,
         line: String? = null,
+        debugOnly: Boolean = false,
     ) = buildJsonObject {
+        require(!debugOnly || op == "open")
         put("op", op)
+        if (debugOnly) put("debugOnly", true)
         if (op == "open") put("version", s.version) else put("id", requireNotNull(shell).id)
         if (op == "interrupt" || op == "line") {
             require(!requireNotNull(shell).debugOnly)
@@ -221,7 +224,8 @@ class HttpWorkspace(
         op: String,
         shell: Shell?,
         line: String?,
-    ) = fetch<Shell>("${at(s)}/shell", lease(s, op, shell, line)).also {
+        debugOnly: Boolean,
+    ) = fetch<Shell>("${at(s)}/shell", lease(s, op, shell, line, debugOnly)).also {
         require(op == "open" || (it.id == shell?.id && it.sequence >= shell.sequence && it.revision == shell.revision))
     }
 

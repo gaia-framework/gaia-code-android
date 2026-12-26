@@ -36,7 +36,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
 ) {
     val preview = ui.merge
     var open by remember(ui.opened?.path) { mutableStateOf(false) }
-    if (ui.dirty && preview != null) {
+    if (ui.activeDirty && preview != null) {
         if (preview.resolved(ui.buffer)) {
             Caption("Merge draft · Review your edits before saving.")
         } else {
@@ -47,7 +47,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     TextButton({
         open = true
         if (preview == null) tools.preview()
-    }, enabled = ui.canPreviewMerge && !ui.busy && !ui.dirty) {
+    }, enabled = ui.canPreviewMerge && !ui.busy && !ui.activeDirty) {
         Text("Compare with target")
     }
     if (!open || preview == null) return

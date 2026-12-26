@@ -1,0 +1,25 @@
+<!-- GAIA mark from the shared Code web application, in its original 256-unit viewport. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <path
+        android:fillColor="#20C9DF"
+        android:pathData="M128 20l5 8v43h-10V28z" />
+    <path
+        android:strokeColor="#20C9DF"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M128 71c0 22-13 41-30 57M128 71c0 22 13 41 30 57M91 58v18c0 22-17 36-39 36H34M165 58v18c0 22 17 36 39 36h18" />
+    <path
+        android:fillColor="#7967F2"
+        android:pathData="M128 236l-5-8v-43h10v43z" />
+    <path
+        android:strokeColor="#7967F2"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M128 185c0-22-13-41-30-57M128 185c0-22 13-41 30-57M91 198v-18c0-22-17-36-39-36H34M165 198v-18c0-22 17-36 39-36h18" />
+</vector>

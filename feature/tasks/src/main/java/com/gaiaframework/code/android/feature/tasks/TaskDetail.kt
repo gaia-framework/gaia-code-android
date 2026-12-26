@@ -3,6 +3,7 @@ package com.gaiaframework.code.android.feature.tasks
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeSession
@@ -32,6 +34,7 @@ import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.core.designsystem.CaptureImage
 import com.gaiaframework.code.android.feature.review.CheckStatusCard
 import com.gaiaframework.code.android.feature.review.PatchView
+import com.gaiaframework.code.android.feature.session.NavigationActions
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.ReviewActions
 import com.gaiaframework.code.android.feature.session.TaskActions
@@ -45,6 +48,7 @@ import com.gaiaframework.code.patches
     review: ReviewActions,
     onPanel: (Panel) -> Unit,
     s: CodeSession,
+    navigation: NavigationActions,
 ) {
     ui.restore?.takeIf { ui.canRestore }?.let { decision ->
         val stale = decision.task != s
@@ -84,7 +88,10 @@ import com.gaiaframework.code.patches
             }
         }
         item {
-            Text(s.repository, style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(s.repository, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Organize(ui, s, navigation)
+            }
             Text(s.branch + " · " + s.state.replaceFirstChar { it.uppercase() })
             Caption(listOf(s.host, s.model).filter { it.isNotBlank() }.joinToString(" · "))
         }
@@ -99,6 +106,17 @@ import com.gaiaframework.code.patches
                 Text(turn.prompt, Modifier.padding(12.dp))
             }
             turn.model?.let { Caption(it) }
+            turn.clarifications.forEach { reply ->
+                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(reply.question, style = MaterialTheme.typography.titleSmall)
+                    val answer = reply.answer
+                    if (answer == null) {
+                        Caption("Skipped")
+                    } else {
+                        SelectionContainer { Text(answer) }
+                    }
+                }
+            }
             if (turn.summary.isNotBlank()) SelectionContainer { Text(turn.summary, Modifier.padding(top = 8.dp)) }
         }
         s.message?.takeIf { it != s.history.lastOrNull()?.summary }?.let { message -> item { Text(message) } }
@@ -110,7 +128,7 @@ import com.gaiaframework.code.patches
             }
         }
         if (s.stoppable) item { OutlinedButton({ model.task(stop = true) }, enabled = !ui.busy) { Text("Stop task") } }
-        if (s.resumable) {
+        if (s.resumable && (s.question == null || ui.access?.questions != true)) {
             item {
                 if (ui.access?.canChooseTurnModel == true) {
                     ModelPicker(requireNotNull(ui.access).models, ui.turnModel ?: s.model, !ui.busy, model::chooseModel)

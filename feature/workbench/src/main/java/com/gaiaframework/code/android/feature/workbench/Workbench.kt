@@ -14,17 +14,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -37,6 +39,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,18 +50,23 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.gaiaframework.code.android.core.designsystem.Confirm
+import com.gaiaframework.code.android.core.designsystem.GaiaMark
 import com.gaiaframework.code.android.core.designsystem.Tool
+import com.gaiaframework.code.android.feature.editor.BrowserRefresh
 import com.gaiaframework.code.android.feature.editor.Files
+import com.gaiaframework.code.android.feature.editor.LiveApp
 import com.gaiaframework.code.android.feature.editor.Terminal
 import com.gaiaframework.code.android.feature.review.Changes
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
+import com.gaiaframework.code.android.feature.tasks.EmptySessions
 import com.gaiaframework.code.android.feature.tasks.HostedChecks
 import com.gaiaframework.code.android.feature.tasks.LinkedTasksDialog
 import com.gaiaframework.code.android.feature.tasks.Navigation
 import com.gaiaframework.code.android.feature.tasks.Questions
 import com.gaiaframework.code.android.feature.tasks.Routines
+import com.gaiaframework.code.android.feature.tasks.SessionActivity
 import com.gaiaframework.code.android.feature.tasks.Start
 import com.gaiaframework.code.android.feature.tasks.Task
 import com.gaiaframework.code.android.feature.tasks.WorkflowDialog
@@ -69,22 +80,35 @@ import kotlinx.coroutines.delay
     val selected = ui.selected
     val navigationState = rememberLazyListState()
     var exit by remember { mutableStateOf(false) }
+    var closeShell by remember(selected?.id, ui.shell?.id) { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val shell = ui.shell != null && ui.panel == Panel.TERMINAL
-    LaunchedEffect(selected?.id, selected?.active, shell, lifecycle) {
+    val visible = ui.visibleShell
+    val refresh =
+        remember(selected?.id, ui.panel, visible?.id, visible?.debug?.state, ui.error) { BrowserRefresh() }
+    val automatic = if (refresh.active && !exit && !discard && !closeShell) ui.refreshableBrowser else null
+    // Each gesture returns a new frame. Avoid re-downloading a stationary JPEG every second.
+    val pollDelay =
+        when {
+            automatic != null -> 4_000L
+            ui.panel == Panel.LIVE && visible?.idleTimeoutSeconds != null && visible.debug?.state != "starting" ->
+                (requireNotNull(visible.idleTimeoutSeconds) * 500L).coerceIn(1_000L, 60_000L)
+            ui.panel == Panel.LIVE && visible?.debug?.state == "running" -> 15_000L
+            visible != null -> 1_000L
+            selected?.active == true || selected?.compaction?.state == "compacting" -> 3_000L
+            selected == null && ui.sessions.any { it.active } -> 5_000L
+            else -> 15_000L
+        }
+    LaunchedEffect(selected?.id, pollDelay, automatic?.sequence, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
-                delay(
-                    if (shell) {
-                        1000L
-                    } else if (selected?.active == true) {
-                        3000L
-                    } else {
-                        15000L
-                    },
-                )
-                model.navigation.poll()
+                delay(pollDelay)
+                if (automatic == null) {
+                    model.navigation.poll()
+                } else if (refresh.active) {
+                    model.editor.debugger.refreshBrowser(automatic)
+                }
             }
         }
     }
@@ -92,7 +116,11 @@ import kotlinx.coroutines.delay
     fun back() {
         when {
             ui.busy -> return
-            ui.dirty -> discard = true
+            ui.panel == Panel.FILES && ui.pendingDraft != null -> model.editor.leaveRecovery()
+            ui.dirty && ui.panel != Panel.FILES -> model.editor.panel(Panel.FILES)
+            ui.dirty && !ui.activeDirty -> model.editor.open(ui.parked.keys.last())
+            ui.activeDirty -> discard = true
+            shell -> closeShell = true
             ui.shell != null -> model.editor.panel(Panel.TERMINAL)
             ui.panel != Panel.TASK -> model.editor.panel(Panel.TASK)
             else -> model.navigation.selectId(null)
@@ -104,7 +132,7 @@ import kotlinx.coroutines.delay
             if (selected != null) {
                 Tool(Icons.AutoMirrored.Outlined.ArrowBack, "Back", !ui.busy) { back() }
             } else {
-                Icon(Icons.Outlined.Code, null, Modifier.padding(horizontal = 8.dp), tint = MaterialTheme.colorScheme.primary)
+                GaiaMark(Modifier.padding(horizontal = 8.dp).size(28.dp))
             }
             Text(
                 selected?.title ?: "GAIA Code",
@@ -123,16 +151,25 @@ import kotlinx.coroutines.delay
             if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         CheckoutNotice(ui.checkout)
-        if (ui.pendingDraft != null && ui.interactive && ui.panel != Panel.FILES) {
+        if (ui.recovered.isNotEmpty() && ui.interactive && ui.panel != Panel.FILES) {
             androidx.compose.material3.TextButton(
-                onClick = { model.editor.panel(Panel.FILES) },
+                onClick = { model.editor.reviewDraft(ui.recovered.first().path) },
                 enabled = !ui.busy,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Review unsaved file edits") }
         }
         ui.error?.let { message ->
             Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                Text(
+                    message,
+                    Modifier
+                        .weight(1f)
+                        .heightIn(max = 88.dp)
+                        .verticalScroll(rememberScrollState())
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 Tool(Icons.Outlined.Close, "Dismiss") { model.navigation.dismiss() }
             }
         }
@@ -144,43 +181,29 @@ import kotlinx.coroutines.delay
                     Column(
                         navigation.fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(12.dp),
                     ) {
-                        Navigation(ui, model.navigation, navigationState, model.tasks)
+                        Navigation(ui, model.navigation, navigationState, model.tasks, wide)
                     }
                 }
                 if (selected != null) {
                     key(selected.id) {
                         Column(Modifier.weight(1f)) {
-                            val panels = ui.panels
-                            if (panels.size > 1) {
-                                PrimaryTabRow(selectedTabIndex = panels.indexOf(ui.panel).coerceAtLeast(0)) {
-                                    panels.forEach { panel ->
-                                        Tab(
-                                            selected = ui.panel == panel,
-                                            onClick = { model.editor.panel(panel) },
-                                            enabled = !ui.busy,
-                                            modifier = Modifier.heightIn(min = 48.dp),
-                                        ) {
-                                            Text(
-                                                if (panel == Panel.TERMINAL &&
-                                                    ui.debugOnly
-                                                ) {
-                                                    "Debug"
-                                                } else {
-                                                    panel.title
-                                                },
-                                                style = MaterialTheme.typography.labelMedium,
-                                                textAlign = TextAlign.Center,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Box(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+                            WorkspaceTabs(ui, model.editor::panel)
+                            SessionActivity(ui, model.tasks)
+                            val reading = ui.panel == Panel.TASK || ui.panel == Panel.SIDE
+                            val inset = if (reading) Modifier.widthIn(max = 760.dp) else Modifier
+                            Box(
+                                Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .then(inset)
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp),
+                            ) {
                                 when (ui.panel) {
-                                    Panel.TASK -> Task(ui, model.tasks, model.review, model.editor::panel, selected)
+                                    Panel.TASK -> Task(ui, model.tasks, model.review, model.editor::panel, selected, model.navigation)
                                     Panel.CHANGES -> Changes(ui, model.review, selected)
                                     Panel.FILES -> Files(ui, model.editor)
                                     Panel.TERMINAL -> Terminal(ui, model.editor)
+                                    Panel.LIVE -> LiveApp(ui, model.editor, refresh)
                                     Panel.SIDE -> Questions(ui, model.tasks)
                                 }
                             }
@@ -188,7 +211,11 @@ import kotlinx.coroutines.delay
                     }
                 } else if (wide) {
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        Text("Choose a task to open its workspace.", style = MaterialTheme.typography.titleMedium)
+                        if (ui.sessions.isEmpty()) {
+                            if (!ui.busy) EmptySessions(ui)
+                        } else {
+                            Text("Choose a task to open its workspace.", style = MaterialTheme.typography.titleMedium)
+                        }
                     }
                 }
             }
@@ -217,16 +244,67 @@ import kotlinx.coroutines.delay
     ui.newTask?.let { Start(requireNotNull(ui.access), model.tasks, it, ui.busy, ui.error) }
     if (exit) {
         val detail = "This revokes the pairing and removes local file drafts."
-        Confirm("Disconnect from GAIA Code?", "$detail Server tasks will continue.", "Disconnect", {
-            exit =
-                false
-        }, disconnect)
+        Confirm("Disconnect from GAIA Code?", "$detail Server tasks will continue.", "Disconnect", { exit = false }, disconnect)
+    }
+    if (closeShell) {
+        val title = if (ui.debugOnly) "Close snapshot?" else "Close terminal?"
+        Confirm(
+            title,
+            "The isolated copy and its changes will be discarded. Any active debugger will stop.",
+            "Close and return",
+            { closeShell = false },
+        ) {
+            closeShell = false
+            model.editor.terminal("close", returnToTask = true)
+        }
     }
     if (discard) {
-        Confirm("Discard file edits?", "This closes the editor and drops unsaved text.", "Discard", { discard = false }) {
+        Confirm("Discard file edits?", ui.opened?.path.orEmpty(), "Discard", { discard = false }) {
             model.editor.discard()
-            discard =
-                false
+            discard = false
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceTabs(
+    ui: WorkbenchState,
+    select: (Panel) -> Unit,
+) {
+    val panels = ui.panels
+    if (panels.size < 2) return
+    val selected = panels.indexOf(ui.panel).coerceAtLeast(0)
+    val buttons: @Composable () -> Unit = {
+        panels.forEach { panel ->
+            Tab(
+                selected = ui.panel == panel,
+                onClick = { select(panel) },
+                enabled = !ui.busy,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(
+                    if (panel == Panel.TERMINAL && ui.debugOnly) "Debug" else panel.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val tabWidth = 72.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        if (maxWidth < tabWidth * panels.size) {
+            // Rest at a whole tab at either edge instead of clipping the first or last label.
+            val space = (maxWidth - 24.dp).coerceAtLeast(tabWidth)
+            val count = (space / tabWidth).toInt().coerceAtLeast(1)
+            PrimaryScrollableTabRow(
+                selectedTabIndex = selected,
+                edgePadding = 12.dp,
+                minTabWidth = space / count,
+                tabs = buttons,
+            )
+        } else {
+            PrimaryTabRow(selectedTabIndex = selected, tabs = buttons)
         }
     }
 }

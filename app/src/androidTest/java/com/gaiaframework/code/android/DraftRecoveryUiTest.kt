@@ -36,6 +36,7 @@ class DraftRecoveryUiTest {
     private val target = DraftTarget(server, "Lab", "pc", "demo")
     private val path = "draft.txt"
     private val edited = "Stored only on this device."
+    private val guides = (1..12).map { "note-$it.md" }
     private var writes = 0
     private var revision = "digest"
     private var version = 4
@@ -60,13 +61,17 @@ class DraftRecoveryUiTest {
                     "targets":[{"id":"pc","name":"Example","branch":"main","host":"Lab","interactive":true,"shell":true}]}"""
                         "code/sessions" -> """{"sessions":[$task]}"""
                         "code/sessions/demo" -> task
-                        "code/sessions/demo/tree?limit=250" -> """{"files":["$path"]}"""
+                        "code/sessions/demo/tree?limit=250" -> """{"files":["$path",${guides.joinToString { "\"$it\"" }}]}"""
                         "code/sessions/demo/file?path=$path" -> """{"path":"$path","content":"original","revision":"$revision"}"""
                         "code/sessions/demo/file?path=$path&merge=target" ->
                             """{"path":"$path","revision":"$revision","mergeRevision":"$mergeTip","base":"base","ours":"original",
                             "theirs":"incoming","merged":"auto","conflicts":0}"""
                         "code/sessions/demo/file" -> task
-                        else -> error(route)
+                        else -> {
+                            val file = route.substringAfter("/file?path=")
+                            check(file in guides)
+                            """{"path":"$file","content":"original","revision":"digest"}"""
+                        }
                     },
                 )
             }
@@ -74,14 +79,14 @@ class DraftRecoveryUiTest {
 
     private fun resume(): WorkbenchViewModel {
         val model = WorkbenchViewModel(factory)
-        compose.runOnIdle { model.pairing.initialize(GrantStore(preferences), server, "demo") }
+        compose.runOnUiThread { model.pairing.initialize(GrantStore(preferences), server, "demo") }
         compose.waitUntil(10_000) { !model.state.value.busy }
         assertEquals(
             "demo",
             model.state.value.selected
                 ?.id,
         )
-        compose.runOnIdle { model.editor.panel(Panel.FILES) }
+        compose.runOnUiThread { model.editor.panel(Panel.FILES) }
         compose.waitUntil(5_000) { path in model.state.value.files }
         return model
     }
@@ -95,13 +100,13 @@ class DraftRecoveryUiTest {
     private fun seed(merge: Boolean = false) {
         connect()
         val model = resume()
-        compose.runOnIdle { model.editor.open(path) }
+        compose.runOnUiThread { model.editor.open(path) }
         compose.waitUntil(5_000) { model.state.value.opened != null }
         if (merge) {
-            compose.runOnIdle { model.editor.tools.preview() }
+            compose.runOnUiThread { model.editor.tools.preview() }
             compose.waitUntil(5_000) { model.state.value.merge != null }
         }
-        compose.runOnIdle {
+        compose.runOnUiThread {
             model.editor.input("never run this")
             repeat(15) { model.editor.edit("temporary $it") }
             model.editor.edit(edited)
@@ -141,7 +146,95 @@ class DraftRecoveryUiTest {
         compose.waitUntil(5_000) { !model.state.value.busy }
         assertEquals(1, writes)
         val vault = GrantStore(preferences)
-        assertNull(runBlocking { vault.readDraft(target) })
+        assertTrue(runBlocking { vault.readDrafts(target).isEmpty() })
+        vault.forget()
+    }
+
+    @Test fun independentRecoveryAfterRestart() {
+        val phase = InstrumentationRegistry.getArguments().getString("multiPhase")
+        if (phase != "recover") {
+            connect()
+            val model = resume()
+            for (file in guides) {
+                compose.runOnUiThread { model.editor.open(file) }
+                compose.waitUntil(5_000) {
+                    model.state.value.opened
+                        ?.path == file &&
+                        !model.state.value.busy
+                }
+                compose.runOnUiThread {
+                    repeat(5) { model.editor.edit("coalescing $it") }
+                    model.editor.edit("Private document $file")
+                }
+            }
+            compose.waitUntil(30_000) {
+                val ui = model.state.value
+                ui.draftStorage == DraftStorage.SAVED && ui.parked.values.all { it.storage == DraftStorage.SAVED }
+            }
+            val raw = preferences.all.toString()
+            assertFalse(raw.contains("Private document") || raw.contains("note-"))
+            assertEquals(guides.size, runBlocking { GrantStore(preferences).readDrafts(target) }.size)
+            if (phase == "seed") return
+        }
+        val restored = resume()
+        assertEquals(guides.size, restored.state.value.recovered.size)
+        for (file in guides) {
+            compose.runOnUiThread {
+                restored.editor.reviewDraft(file)
+                restored.editor.restoreDraft()
+            }
+            compose.waitUntil(5_000) {
+                restored.state.value.opened
+                    ?.path == file &&
+                    !restored.state.value.busy
+            }
+            assertEquals("Private document $file", restored.state.value.buffer)
+        }
+        assertEquals(0, writes)
+        compose.runOnUiThread { restored.editor.discard() }
+        compose.waitUntil(5_000) { !restored.state.value.busy }
+        assertEquals(
+            guides.dropLast(1).last(),
+            restored.state.value.opened
+                ?.path,
+        )
+        compose.runOnUiThread { restored.editor.save() }
+        compose.waitUntil(5_000) { !restored.state.value.busy }
+        assertEquals(1, writes)
+        val vault = GrantStore(preferences)
+        val remaining = runBlocking { vault.readDrafts(target) }
+        assertEquals(guides.dropLast(2).toSet(), remaining.map { it.path }.toSet())
+        vault.forget()
+        assertFalse(preferences.all.keys.any { it.startsWith("sealed_editor.") })
+    }
+
+    @Test fun legacyDraftAndNewFilesCoexist() {
+        seed()
+        val newKey = preferences.all.keys.single { it.startsWith("sealed_editor.v2.") }
+        // The previous release sealed one record per task with the same payload and binding.
+        val encrypted = preferences.getString(newKey, null)
+        check(
+            preferences
+                .edit()
+                .remove(newKey)
+                .putString("sealed_editor.v1.demo", encrypted)
+                .commit(),
+        )
+        val model = resume()
+        assertEquals(
+            edited,
+            model.state.value.pendingDraft
+                ?.text,
+        )
+        compose.runOnUiThread { model.editor.open(guides.first()) }
+        compose.waitUntil(5_000) {
+            model.state.value.opened
+                ?.path == guides.first()
+        }
+        compose.runOnUiThread { model.editor.edit("Another draft") }
+        compose.waitUntil(10_000) { model.state.value.draftStorage == DraftStorage.SAVED }
+        val vault = GrantStore(preferences)
+        assertEquals(setOf(edited, "Another draft"), runBlocking { vault.readDrafts(target).map { it.text }.toSet() })
         vault.forget()
     }
 
@@ -164,7 +257,7 @@ class DraftRecoveryUiTest {
         assertNull(model.state.value.pendingDraft)
         assertEquals(0, writes)
         val vault = GrantStore(preferences)
-        assertNull(runBlocking { vault.readDraft(target) })
+        assertTrue(runBlocking { vault.readDrafts(target).isEmpty() })
         vault.forget()
     }
 
@@ -185,10 +278,10 @@ class DraftRecoveryUiTest {
                 ?.mergeRevision,
         )
         assertEquals(0, writes)
-        compose.runOnIdle { model.editor.edit("original") }
+        compose.runOnUiThread { model.editor.edit("original") }
         compose.waitUntil(5_000) { model.state.value.draftStorage == DraftStorage.TEMPORARY }
         val vault = GrantStore(preferences)
-        assertNull(runBlocking { vault.readDraft(target) })
+        assertTrue(runBlocking { vault.readDrafts(target).isEmpty() })
         vault.forget()
     }
 
@@ -199,11 +292,11 @@ class DraftRecoveryUiTest {
         compose.onNodeWithText("Restore draft").assertIsNotEnabled()
         val vault = GrantStore(preferences)
         runBlocking {
-            assertNull(vault.readDraft(target.copy(server = "https://other.invalid")))
-            assertNull(vault.readDraft(target.copy(task = "other")))
-            assertNull(runCatching { vault.readDraft(target.copy(host = "other")) }.getOrNull())
+            assertNull(vault.readDrafts(target.copy(server = "https://other.invalid")).singleOrNull())
+            assertNull(vault.readDrafts(target.copy(task = "other")).singleOrNull())
+            assertNull(runCatching { vault.readDrafts(target.copy(host = "other")).singleOrNull() }.getOrNull())
             vault.remember(server, Grant("gc_" + "z".repeat(43), Instant.now().plusSeconds(60).toString()))
-            assertNull(runCatching { vault.readDraft(target) }.getOrNull())
+            assertNull(runCatching { vault.readDrafts(target).singleOrNull() }.getOrNull())
         }
         vault.forget()
         assertEquals(0, writes)

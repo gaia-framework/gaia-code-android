@@ -43,6 +43,19 @@ unrelated revisions and keeps unsaved text attached to its original revision.
 The feature modules depend on the domain contracts through the session
 module. Only the app assembles the concrete HTTP and storage adapters.
 
+### Questions and session organization
+
+When GAIA asks a question, the session list shows a prompt. Tap **Reply** on
+any task tab to choose an option or write an answer. **Later** keeps your text
+in the open session while work continues. **Skip** closes the question without
+starting work. A reply to a completed review can start a follow-up. After a
+lost confirmation, refresh to reconcile the question before replying again.
+
+The active task shows context compaction progress and the latest result
+reported by the server. No token usage is estimated. Use **Organize session**
+in the session list or task header to rename a session or move it to a project.
+To rename a project, choose the project and open its menu again.
+
 ### SDK and managed workspace boundaries
 
 The sibling Android repository’s `:sdk:code` module owns the Kotlin wire
@@ -63,6 +76,105 @@ base and target. `RebaseActions` retains conflict choices across preview
 rounds. Only a ready preview with a changed target can reach the separate
 approval step. The host validates the plan again before rewriting the task
 branch. The Android app never pushes that branch as part of a rebase.
+
+## Preview repository documents
+
+Open **Files** and select Markdown or HTML. **Preview** renders the current
+buffer, including edits made in **Source**. **Copy page** copies the file
+source to the device clipboard. **Browse files** opens the file list on a
+phone. On a wide screen the list stays beside the document.
+
+Each file opens in its own tab. Swipe the tab strip or choose **Open files**
+to search by filename or path. A dot marks each unsaved file. The editor
+keeps the source or preview selection separately for each open file.
+Returning to a preview also restores your vertical reading position.
+Follow a section link to jump within the document or to a heading in
+another approved file. Markdown headings get unique anchors, so you
+can link to repeated headings using suffixes such as `#release-1`.
+There is no fixed count limit on tabs or editable drafts. Clean inactive
+files reload on demand. The phone's memory and storage still apply.
+
+**Save** updates just the current file. Saving may advance the task version,
+so the editor checks the next draft against its original file revision
+and any merge base. If either changed, the local text stays available
+to copy. Closing or discarding a tab leaves the other drafts intact.
+
+CommonMark handles headings, task lists, tables and strikethrough. The
+Android system WebView renders a sanitized, static document. Scripts,
+images, external navigation and network access are disabled. Relative
+links and up to four distinct local HTML stylesheets use the paired
+checkout API. An HTML file at the checkout root can also reference a
+stylesheet such as `/style.css` in that checkout. The stylesheet budget is 256 KiB. Markdown always uses
+the reader theme.
+
+### Run a web app
+
+Open **Live app** from the task tabs or tap **Run app** (▶) beside an HTML
+preview. Opening a file alone never starts a browser session. Save drafts,
+choose **Open snapshot**, then use **Find web apps** to select a supported
+entry such as `index.html`. **Start app** runs the saved snapshot in the
+host's isolated Chromium guest. A compatible host and a task with interactive
+snapshot access are required. Use synthetic data and never enter secrets.
+
+On compatible hosts the page adapts to the pane as you resize or rotate your
+device. **Desktop layout** requests a 1280 × 720 browser window. **Fit pane**
+switches back to the responsive layout. The size shown is in CSS pixels.
+Older hosts retain a fixed desktop viewport. Renewable snapshots stay active
+while the pane is in the foreground and expire after the displayed idle time.
+
+Tap the running page to click, swipe to scroll, or use the toolbar arrows.
+**Zoom in** doubles the page size. Drag to pan while zoomed or use **Fit page**
+to return to the full viewport. **Page text** reveals selectable captured text.
+Focus a page field before using **Send text**. Enter, Tab and **More keys**
+send individual keys. **Refresh view** captures the current state without
+reloading the app. The reload button starts the page over. The host updates
+the image after each action. For delayed changes, turn on **Live refresh**
+to capture a frame every four seconds while idle. It pauses in the background
+and while you type or touch the viewer. Leaving the pane, a debugger pause
+or a session error switches it off. It starts off to conserve battery. Older
+browser runtimes may offer only clicks and captures. **Stop app** leaves the
+snapshot open for another launch. If you opened Terminal first, its shell
+also stays open. A managed snapshot opened from **Live app** requests a
+debug-only session. Choose **Close snapshot** to discard the scratch copy
+and return to editing, or open Terminal for a new shell.
+
+If the connection drops after a tap or keystroke, it may have reached the
+page. Use **Refresh view** to check the result before sending more input.
+While the view is out of date, input and live refresh stay paused even if
+you dismiss the warning. Refreshing the view does not repeat your action.
+
+The opt-in handset test `LiveAppUiTest#runAndInteractWithSavedWebApp` uses
+the isolated debug application suffix `.qa.pass24` and an ADB loopback
+reverse to a disposable managed guest. Supply its reverse port as the
+`liveAppPort` instrumentation argument. Place only the synthetic session ID
+and a fresh grant (`id` and `token`) in the app-private `cache/live-app-lab`
+via standard input. Never pass a grant on the command line. The test
+consumes and removes this file. Use the responsive Field notes fixture
+with a Vite `index.html`, a counter, note input, Details page and a bottom
+marker. The test needs a renewable host with `browserInput` and
+`browserViewport`. It checks phone and desktop layouts, switching back
+without relaunching, live refresh, input, history and scroll. Delayed
+navigation is checked with read-only captures. Inputs are sent only once.
+For a separate recovery run on a fresh task, set the instrumentation
+argument `withholdTap` to `true`. The test transport discards the first
+successful click reply after the real browser handles it. The test checks
+that input stays paused until a manual capture and that the page counter
+increments exactly once. The QA trace flags the discarded reply.
+Retrieve only synthetic screenshots from the QA cache, revoke the grant,
+remove the reverse and uninstall the isolated APK after the test.
+
+On a compatible host, pass `-e firstFrame true` to require a destination
+on the first navigation response and `-e requireFrameCleanup true` to
+check that Stop releases page text and image data. The QA cache contains
+the synthetic screenshots and a timing trace with command names, sequences,
+coordinates and HTTP statuses. The trace omits grants and entered text.
+
+`ViewerLifecycleUiTest` is a separate offline test for the same disposable
+Android package. It rotates just the QA activity, backgrounds and resumes
+an unsaved file, repeatedly opens and closes Markdown and HTML pages, and
+checks thumbnail sampling. Its `cache/viewer-memory.csv` reports memory
+samples and weakly reachable UI objects. Those samples help detect growth
+over repeated operations. Garbage collection timing varies between devices.
 
 ## Run locally
 
@@ -109,8 +221,8 @@ displaying previous work. Expiry, revocation and disconnect forget the grant.
 Explicit disconnect also requests server revocation and forgets the selection.
 Pair with a new code to resume after expiry.
 
-With **Stay connected** enabled, editing keeps one encrypted file draft
-per task on this device. Wait for **Encrypted draft saved on this device**
+With **Stay connected** enabled, each modified file gets its own encrypted
+draft on this device. Wait for **Encrypted draft saved on this device**
 before leaving. The Android Keystore protects the text, path, file digest,
 task version and optional merge revision together. Only the same saved
 pairing, server, host, target and task can open it. Disconnecting, changing
@@ -119,10 +231,11 @@ file edits only in memory.
 
 After reconnecting, choose **Review unsaved file edits** or **Files**.
 **Restore draft** fetches the current file and any merge preview and
-rechecks the revisions before reopening the editor. A changed version
-blocks recovery into the new checkout. Copy text you need from the preview
-before choosing **Discard draft**. Saving successfully, discarding or
-undoing to the original text clears the draft. Restoring never submits a
+rechecks the revisions before reopening the editor. If the task changed,
+choose **Check latest revision** to compare the original file and merge base.
+Copy text you need from a conflicting draft before choosing **Discard draft**.
+Saving successfully, discarding or undoing to the original text clears only
+that file's draft. Restoring never submits a
 save, shell command or approval. Pairing codes, pending decisions and
 terminal transcripts stay out of storage. Server work continues while
 the app is closed.
@@ -376,7 +489,7 @@ server grants. They are hidden on local checkouts.
   comparisons such as `count == 3`. Breakpoints apply to the selected
   file. An optional exception toggle asks the adapter to pause on errors.
 - For Chromium, choose **Browser → Capture page**. Tap the image to
-  select a point or enter coordinates for the 1280 × 720 viewport.
+  select a point or enter coordinates for the current viewport.
   Choose **Click** to send the action while the program runs. Capturing
   the page alone does not interact with it.
 - Launches remember the selected path, mode, runtime and initial lines

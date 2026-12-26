@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -27,10 +26,13 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.android.core.designsystem.Caption
+import com.gaiaframework.code.android.core.designsystem.GaiaMark
 import com.gaiaframework.code.android.feature.session.NavigationActions
 import com.gaiaframework.code.android.feature.session.TaskActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
@@ -40,6 +42,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     model: NavigationActions,
     listState: LazyListState,
     actions: TaskActions,
+    wide: Boolean,
 ) {
     val filter = ui.browser
     val catalog = ui.projects
@@ -81,41 +84,18 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
         if (!enabled &&
             !ui.busy
         ) {
-            item { Caption(if (ui.dirty)"Save or discard your edits to switch." else "Close the terminal to switch tasks.") }
+            item { Caption(if (ui.dirty) "Save or discard your edits to switch." else "Close the terminal to switch tasks.") }
         }
-        if (groups.isEmpty() && !ui.busy) {
+        if (groups.isEmpty() && !ui.busy && (!wide || ui.sessions.isNotEmpty())) {
             item {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Outlined.Code, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
-                    val empty = ui.sessions.isEmpty()
-                    Text(if (empty) "No sessions yet." else "No matches.", style = MaterialTheme.typography.titleMedium)
-                    val advice =
-                        when {
-                            !empty -> "Try a different search or project."
-                            ui.access?.let {
-                                it.canCreate && it.targets.isNotEmpty()
-                            } == true -> "Start a new task to work on a repository."
-                            ui.access?.routines == true -> "Run an approved routine to start your first session."
-                            else -> "Sessions shared with this account will appear here."
-                        }
-                    Text(
-                        advice,
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                EmptySessions(ui)
             }
         }
         groups.forEach { (label, items, pinned) ->
             item {
                 Text(
                     (if (pinned) "Pinned project · " else "") + label + " · " + items.size,
-                    Modifier.padding(10.dp),
+                    Modifier.padding(horizontal = 10.dp, vertical = 8.dp).semantics { heading() },
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
@@ -131,14 +111,55 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
                 ) {
                     Row(Modifier.padding(start = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Caption(s.repository + " · " + s.state)
                             Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                            Text(s.branch, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                s.repository + " · " + s.branch,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                when {
+                                    s.question != null && ui.access?.questions == true -> "Question from GAIA"
+                                    s.compaction?.state == "compacting" -> "Compacting context…"
+                                    else -> s.state.replaceFirstChar { it.uppercase() }
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         }
-                        if (catalog != null) Organize(catalog, s, canArchive && enabled, model, !ui.busy)
+                        Organize(ui, s, model)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable fun EmptySessions(ui: WorkbenchState) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        GaiaMark(Modifier.size(40.dp))
+        val empty = ui.sessions.isEmpty()
+        Text(if (empty) "No sessions yet" else "No matches", style = MaterialTheme.typography.titleMedium)
+        val advice =
+            when {
+                !empty -> "Try a different search or project."
+                ui.access?.let {
+                    it.canCreate && it.targets.isNotEmpty()
+                } == true -> "Start a new task to work on a repository."
+                ui.access?.routines == true -> "Run an approved routine to start your first session."
+                else -> "Sessions shared with this account will appear here."
+            }
+        Text(
+            advice,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

@@ -24,10 +24,16 @@ internal class DraftRecovery(
     private val store: SessionStore,
 ) {
     private var writer: Job? = null
-    private var pending: Pair<DraftTarget, EditorDraft?>? = null
+
+    private data class Destination(
+        val target: DraftTarget,
+        val path: String,
+    )
+
+    private val pending = linkedMapOf<Destination, EditorDraft?>()
 
     fun cancel() {
-        pending = null
+        pending.clear()
         writer?.cancel()
         writer = null
     }
@@ -41,9 +47,9 @@ internal class DraftRecovery(
         if (!access.interactive || access.targets.none { it.id == target.target && it.interactive } || store.ui.opened != null) return
         try {
             writer?.join()
-            val saved = vault.readDraft(target) ?: return
-            if (store.ui.draftTarget == target && store.ui.opened == null) {
-                store.ui = store.ui.copy(pendingDraft = saved)
+            val saved = vault.readDrafts(target)
+            if (saved.isNotEmpty() && store.ui.draftTarget == target && store.ui.opened == null) {
+                store.ui = store.ui.copy(recovered = saved, reviewingDraft = true, recentFiles = saved.map { it.path })
             }
         } catch (e: CancellationException) {
             throw e
@@ -58,39 +64,41 @@ internal class DraftRecovery(
         val target = ui.draftTarget ?: return
         val file = ui.opened ?: return
         val version = ui.editedAt ?: return
-        val draft = if (ui.dirty) EditorDraft(file.path, file.revision, version, ui.buffer, ui.merge?.mergeRevision) else null
+        val draft = if (ui.activeDirty) EditorDraft(file.path, file.revision, version, ui.buffer, ui.merge?.mergeRevision) else null
         // Coalesce edits during encryption. Don't cancel the only durable write
         // on each keypress. Undo back to the original text removes the draft.
-        pending = target to draft
+        pending[Destination(target, file.path)] = draft
         store.ui = ui.copy(draftStorage = DraftStorage.WRITING)
         if (writer?.isActive == true) return
         writer =
             store.scope.launch {
                 while (true) {
-                    val (destination, latest) = pending ?: break
-                    pending = null
+                    val destination = pending.keys.firstOrNull() ?: break
+                    val latest = pending.remove(destination)
                     val status =
                         try {
-                            vault.saveDraft(destination, latest)
+                            vault.saveDraft(destination.target, destination.path, latest)
                             if (latest == null) DraftStorage.TEMPORARY else DraftStorage.SAVED
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
                             DraftStorage.FAILED
                         }
-                    if (pending == null && store.ui.draftTarget == destination) {
-                        store.ui = store.ui.copy(draftStorage = status)
+                    if (destination !in pending && store.ui.draftTarget == destination.target) {
+                        store.ui = store.ui.storageFor(destination.path, status)
                     }
                 }
             }
     }
 
-    suspend fun remove() {
+    suspend fun remove(path: String) {
         val target = store.ui.draftTarget ?: return
-        cancel()
+        // Removing one file must never cancel a queued write for a sibling.
+        pending.remove(Destination(target, path))
+        writer?.join()
         val vault = store.vault?.takeIf { it.present } ?: return
         try {
-            vault.saveDraft(target, null)
+            vault.saveDraft(target, path, null)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

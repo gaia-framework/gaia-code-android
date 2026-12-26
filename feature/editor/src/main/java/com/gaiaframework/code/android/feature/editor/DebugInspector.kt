@@ -55,6 +55,7 @@ private enum class Inspector(
     points: Set<Int>,
     cursor: Int?,
     features: List<String>,
+    needsCapture: Boolean,
     ready: Boolean,
     send: (DebugRequest) -> Unit,
     choose: (Int) -> Unit,
@@ -86,7 +87,14 @@ private enum class Inspector(
         }
         Inspector.STACK -> Stack(debug, "threads" in features, ready, send)
         Inspector.VARIABLES -> Variables(debug, features, ready, send)
-        Inspector.BROWSER -> BrowserPreview(debug, ready && "browser" in features, send)
+        Inspector.BROWSER ->
+            BrowserPreview(
+                debug,
+                ready && "browser" in features,
+                send,
+                "browserInput" in features,
+                needsCapture = needsCapture,
+            )
     }
 }
 

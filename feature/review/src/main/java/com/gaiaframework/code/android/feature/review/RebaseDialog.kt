@@ -42,7 +42,7 @@ import com.gaiaframework.code.android.feature.session.canRebase
                 preview.upToDate -> "Branch is up to date"
                 confirm -> "Rewrite this branch?"
                 preview.ready -> "Rebase ready"
-                else -> "Resolve rebase conflicts"
+                else -> "Rebase conflicts"
             },
         )
     }, text = {
@@ -55,7 +55,7 @@ import com.gaiaframework.code.android.feature.session.canRebase
                 confirm -> Text("This rewrites the task’s unpublished commits on the target. Review the result and run checks again.")
                 preview.ready -> Text("Review the proposed replay and any choices below. Nothing has been applied or published.")
                 preview.conflicts.isEmpty() -> Text("The server could not prepare this rebase. Close and refresh the task.")
-                else -> Text("Task keeps the replayed commit. Target keeps the upstream version with earlier replays.")
+                else -> Text("Keep task uses the replayed commit. Keep target uses upstream plus earlier replays.")
             }
             plan.choices.forEach { (id, side) ->
                 if (preview.conflicts.none { it.id == id }) {

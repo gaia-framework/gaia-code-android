@@ -3,9 +3,12 @@ package com.gaiaframework.code.android.feature.session
 import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeHandoff
 import com.gaiaframework.code.CodeProjects
+import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ProjectChange
 import com.gaiaframework.code.SessionBrowser
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
+import com.gaiaframework.code.validSessionTitle
+import com.gaiaframework.code.withSnapshot
 import kotlinx.coroutines.CancellationException
 
 class NavigationActions internal constructor(
@@ -110,6 +113,35 @@ class NavigationActions internal constructor(
         if (store.ui.sessions.any { it.id == id }) store.once { store.select(service.sessions.detail(id)) }
     }
 
+    fun rename(
+        session: CodeSession,
+        title: String,
+    ) {
+        val service = store.api ?: return
+        val ui = store.ui
+        val access = ui.access ?: return
+        if (!ui.canRename(session) || !validSessionTitle(title) || title.trim() == session.title) return
+        val current = ui.sessions.singleOrNull { it.id == session.id }
+        if (current?.title != session.title || current.targetId != session.targetId) {
+            store.ui = ui.copy(error = "This session changed. Refresh before renaming it.")
+            return
+        }
+        store.once {
+            val result = service.sessions.rename(current, access, title)
+            if (store.api !== service) return@once
+            if (ui.projects?.archived(current) == true) {
+                // A title change also advances the archive marker and the project catalog version.
+                loadList(service)
+                return@once
+            }
+            if (store.ui.selected?.id == result.id) {
+                store.update(result)
+            } else {
+                store.ui = store.ui.copy(sessions = store.ui.sessions.withSnapshot(result.asSummary()))
+            }
+        }
+    }
+
     fun project(
         catalog: CodeProjects,
         change: ProjectChange,
@@ -137,10 +169,20 @@ class NavigationActions internal constructor(
         val s = store.ui.selected
         if (store.ui.busy) return
         // Even the task list, a completed task or an open error can outlive a revoked pairing.
-        if (s == null || store.ui.error != null || !s.active && s.state !in setOf("review", "blocked")) {
+        if (s == null || store.ui.error != null || !s.active && s.question == null && s.state !in setOf("review", "blocked")) {
             try {
+                val before = store.ui
                 val access = service.sessions.capabilities()
-                if (store.api === service && !access.supported) store.clear("Pairing is no longer valid. Connect again.")
+                if (store.api === service && !access.supported) {
+                    store.clear("Pairing is no longer valid. Connect again.")
+                } else if (s == null &&
+                    before.error == null &&
+                    before === store.ui &&
+                    before.sessions.any { it.active || it.question != null }
+                ) {
+                    val list = service.sessions.sessions()
+                    if (store.api === service && before === store.ui) store.ui = before.copy(sessions = list)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -150,18 +192,19 @@ class NavigationActions internal constructor(
             return
         }
         val epoch = store.generation
-        val lease = store.ui.shell.takeIf { store.ui.panel == Panel.TERMINAL && store.ui.canShell }
+        val lease = store.ui.visibleShell
 
         fun valid() =
             epoch == store.generation &&
                 !store.ui.busy &&
+                !store.ui.answerPending &&
                 s == store.ui.selected &&
-                lease == store.ui.shell.takeIf { store.ui.panel == Panel.TERMINAL }
+                lease == store.ui.visibleShell
         try {
             if (lease != null) {
                 val next = service.shell(s, "read", lease)
                 if (valid()) store.ui = store.ui.copy(shell = next)
-            } else if (s.active || s.state == "review" || s.state == "blocked") {
+            } else if (s.active || s.question != null || s.state == "review" || s.state == "blocked") {
                 val next = service.sessions.detail(s.id)
                 val verification = service.sessions.checkout(next, store.ui.access)
                 if (valid() && next.version >= s.version) {

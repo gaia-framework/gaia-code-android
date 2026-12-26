@@ -21,4 +21,5 @@ dependencies {
     api(libs.okhttp)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
+    testImplementation(libs.mockwebserver)
 }

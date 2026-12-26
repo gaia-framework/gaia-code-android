@@ -6,10 +6,14 @@ import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -17,11 +21,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gaiaframework.code.CodeReply
 import com.gaiaframework.code.android.core.data.HttpConnections
 import com.gaiaframework.code.android.core.data.HttpWorkspace
 import com.gaiaframework.code.android.core.designsystem.AppTheme
+import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.workbench.Workbench
 import kotlinx.coroutines.runBlocking
@@ -32,12 +39,17 @@ import org.junit.Rule
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 /** No network. Simulates the interactive grant on a disposable workspace. */
 class AdvancedWorkspaceUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val model = WorkbenchViewModel(HttpConnections)
     private val writes = mutableListOf<JSONObject>()
+    private var allowBrowserInput = false
+    private var failNextTap = false
+    private var renewable = false
+    private val reads = AtomicInteger()
     private val caps = """{"version":1,"enabled":true,"interactive":true,"canReview":true,"rebase":true,"mergePreview":true,
         "targets":[{"id":"t","name":"Lab","branch":"topic","host":"Lab","interactive":true,"shell":true}]}"""
     private val task = """{"id":"a","title":"Demo","targetId":"t","repository":"App","branch":"gaia/a","host":"Lab",
@@ -56,8 +68,14 @@ class AdvancedWorkspaceUiTest {
         currentTarget: Boolean = false,
         advanced: Boolean = false,
         evidence: Boolean = false,
+        sideChat: Boolean = false,
     ) {
-        val access = if (evidence) caps.replace(""""shell":true""", """"shell":true,"agentDebug":true""") else caps
+        val access =
+            when {
+                evidence -> caps.replace(""""shell":true""", """"shell":true,"agentDebug":true""")
+                sideChat -> caps.replace(""""rebase":true""", """"rebase":true,"sideChat":true""")
+                else -> caps
+            }
         val detail =
             if (evidence) task.dropLast(1) + ""","debugEvidence":[{"label":"Before","revision":"tree","jpeg":"$jpeg"}]}""" else task
         val fixture =
@@ -66,6 +84,16 @@ class AdvancedWorkspaceUiTest {
                     "code/capabilities" -> CodeReply(200, access)
                     "code/sessions" -> CodeReply(200, """{"sessions":[$task]}""")
                     "code/sessions/a" -> CodeReply(200, detail)
+                    "code/sessions/a/side" -> {
+                        val exchanges =
+                            if (body == null) {
+                                "[]"
+                            } else {
+                                check(JSONObject(body).getString("question") == "How does this work?")
+                                """[{"question":"How does this work?","answer":"The function doubles its input."}]"""
+                            }
+                        CodeReply(200, """{"messages":$exchanges}""")
+                    }
                     "code/sessions/a/rebase" -> rebase(body, currentTarget)
                     "code/sessions/a/shell" -> shell(JSONObject(requireNotNull(body)), advanced)
                     "code/sessions/a/tree?limit=250" -> CodeReply(200, """{"files":["debug.py"]}""")
@@ -128,19 +156,28 @@ class AdvancedWorkspaceUiTest {
     ): CodeReply {
         val op = request.getString("op")
         if (op == "close") return CodeReply(200, """{"closed":true}""")
+        val inputFeature = if (allowBrowserInput) ",\"browserInput\"" else ""
         val catalog =
             if (advanced) {
                 """ ,"adapters":[{"id":"browser","label":"Chromium","extensions":[".tsx"],
-            "features":["browser","conditional","threads","exceptions","watches","variables"],"modes":["run","test"]}]"""
+            "features":["browser"$inputFeature,"conditional","threads","exceptions","watches","variables"],"modes":["run","test"]}]"""
             } else {
                 ""
             }
-        val lease = """"id":"lease","revision":"tree","dap":true,"output":"unrelated text"$catalog"""
+        val idle = if (renewable) ""","idleTimeoutSeconds":1800""" else ""
+        val lease = """"id":"lease","revision":"tree","dap":true,"output":"unrelated text"$catalog$idle"""
         if (op == "open") return CodeReply(200, """{$lease,"sequence":1}""").also { latest = it }
-        if (op == "read") return requireNotNull(latest)
+        if (op == "read") {
+            reads.incrementAndGet()
+            return requireNotNull(latest)
+        }
         check(op == "debug" && !request.has("line"))
         writes += request
         val index = writes.size
+        if (failNextTap && request.getString("action") == "click") {
+            failNextTap = false
+            return CodeReply(503, "")
+        }
         val state =
             when (request.getString("action")) {
                 "continue", "capture" -> "running"
@@ -167,6 +204,147 @@ class AdvancedWorkspaceUiTest {
         compose.onNodeWithText(label).performClick()
         compose.waitForIdle()
         check(model.state.value.error == null)
+    }
+
+    private fun openRunningBrowser() {
+        start(advanced = true)
+        compose.onNodeWithText("Live app").performSemanticsAction(SemanticsActions.OnClick)
+        tap("Open snapshot")
+        compose.onNodeWithText("Entry file").performTextReplacement("app.tsx")
+        tap("Start app")
+        compose.onNodeWithText("Live refresh").assertDoesNotExist()
+        tap("Refresh view")
+        compose.waitUntil(8_000) {
+            runCatching { compose.onNodeWithContentDescription("Isolated browser viewport").assertExists() }.isSuccess
+        }
+    }
+
+    @Test fun liveRefreshOnlyCapturesInTheForegroundAndKeepsUnsentInput() {
+        allowBrowserInput = true
+        openRunningBrowser()
+        compose.mainClock.advanceTimeBy(4_200)
+        assertEquals(2, writes.size)
+        press("Live refresh")
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        compose.mainClock.advanceTimeBy(4_200)
+        assertEquals(2, writes.size)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(4_200)
+        compose.waitUntil(6_000) { writes.size >= 3 }
+        assertEquals("capture", writes.last().getString("action"))
+        compose.onNodeWithText("Text for focused field").performScrollTo().performTextReplacement("Still typing")
+        compose.waitForIdle()
+        val count = writes.size
+        compose.mainClock.advanceTimeBy(8_500)
+        assertEquals(count, writes.size)
+        press("Refresh view")
+        compose.onNodeWithText("Still typing").assertExists()
+        assertEquals(count + 1, writes.size)
+        compose.onNodeWithText("Files").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(4_200)
+        assertEquals(count + 1, writes.size)
+    }
+
+    @Test fun missedTapLocksInputUntilManualCaptureWithoutReplay() {
+        allowBrowserInput = true
+        openRunningBrowser()
+        val page = compose.onNodeWithContentDescription("Isolated browser viewport")
+        val reload = compose.onNodeWithContentDescription("Reload page")
+        val refresh = compose.onNodeWithText("Refresh view")
+        reload.assertIsEnabled()
+        compose.onNodeWithText("Text for focused field").performScrollTo().performTextReplacement("Unsent input")
+        failNextTap = true
+        page.performScrollTo().performTouchInput { click() }
+        compose.waitUntil(5_000) { model.state.value.browserNeedsCapture }
+        compose.onNodeWithText("The page may have received your input. Refresh the view to check what happened.").assertExists()
+        reload.assertDoesNotExist()
+        compose.onNodeWithText("Input paused").assertExists()
+        compose.onNodeWithText("Send text").assertDoesNotExist()
+        refresh.assertIsEnabled()
+        compose.onNodeWithContentDescription("Dismiss").performSemanticsAction(SemanticsActions.OnClick)
+        page.performScrollTo().performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(5_000)
+        reload.assertDoesNotExist()
+        assertEquals(listOf("start", "capture", "click"), writes.map { it.getString("action") })
+        refresh.performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { !model.state.value.busy && !model.state.value.browserNeedsCapture }
+        reload.assertIsEnabled()
+        compose.onNodeWithText("Unsent input").assertExists()
+        assertEquals(listOf("start", "capture", "click", "capture"), writes.map { it.getString("action") })
+    }
+
+    @Test fun renewablePreviewReadsOnlyWhileVisible() {
+        renewable = true
+        openRunningBrowser()
+        assertEquals(
+            1800,
+            model.state.value.shell
+                ?.idleTimeoutSeconds,
+        )
+        val before = reads.get()
+        compose.mainClock.advanceTimeBy(31_000)
+        assertEquals(before, reads.get())
+        compose.mainClock.advanceTimeBy(30_000)
+        compose.waitUntil(6_000) { reads.get() > before }
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        val paused = reads.get()
+        compose.mainClock.advanceTimeBy(61_000)
+        assertEquals(paused, reads.get())
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        compose.onNodeWithText("Files").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(61_000)
+        assertEquals(paused, reads.get())
+    }
+
+    @Test fun olderBrowserHostsOfferClickAndRefreshOnly() {
+        openRunningBrowser()
+        compose.onNodeWithText("Desktop layout").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Reload page").assertDoesNotExist()
+        compose.onNodeWithText("Send text").assertDoesNotExist()
+        tap("Stop app")
+        assertTrue(model.state.value.shell != null)
+        tap("Close snapshot")
+        assertEquals(listOf("start", "capture", "stop"), writes.map { it.getString("action") })
+    }
+
+    @Test fun fifthTabOpensSideChatWithoutLeavingTheTask() {
+        start(sideChat = true)
+        compose.onNodeWithText("Side chat").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("Side chat").assertIsDisplayed()
+        compose.onNodeWithText("Ask a side question").assertIsDisplayed().performTextReplacement("How does this work?")
+        // Invoke the visible action itself while the system keyboard animates the composer.
+        compose
+            .onNodeWithContentDescription("Ask")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.waitUntil(5_000) {
+            compose.onNodeWithText("The function doubles its input.").isDisplayed()
+        }
+        val current = model.state.value.selected
+        assertEquals("a", current?.id)
+        screenshot("side-chat")
+    }
+
+    @Test fun backFromTerminalRequiresConfirmationBeforeClosingSnapshot() {
+        start()
+        tap("Terminal")
+        tap("Open terminal")
+        compose.onNodeWithContentDescription("Back").performClick()
+        tap("Cancel")
+        assertTrue(model.state.value.shell != null)
+        compose.onNodeWithContentDescription("Back").performClick()
+        tap("Close and return")
+        compose.waitUntil(5_000) { model.state.value.shell == null }
+        assertEquals(Panel.TASK, model.state.value.panel)
     }
 
     @Test fun debugSnapshotsDriveVariablesStackAndControls() {
@@ -333,8 +511,13 @@ class AdvancedWorkspaceUiTest {
         tap("Changes")
         tap("Preview rebase")
         compose.onNodeWithText("Preview choices").assertIsNotEnabled()
+        compose
+            .onNodeWithText("Keep task")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        compose.waitForIdle()
         screenshot("rebase")
-        tap("Keep task")
         assertTrue(writes.isEmpty())
         tap("Preview choices")
         tap("Review and apply")

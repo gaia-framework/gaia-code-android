@@ -2,6 +2,8 @@ package com.gaiaframework.code.android
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import com.gaiaframework.code.CodeReply
 import com.gaiaframework.code.android.core.data.HttpConnections
@@ -112,8 +115,11 @@ class LinkedTasksUiTest {
         tap("Model · first")
         compose.onNodeWithText("second").performClick()
         linked("Model · second").assertExists()
-        linked("Send handoff").assertIsEnabled()
-        tap("Send handoff")
+        linked("Send handoff")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick)
         awaitAcceptance()
         val (path, body) = writes.single()
         assertEquals("code/sessions/a/turns", path)

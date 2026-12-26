@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.security.KeyStore
 import java.time.Instant
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -22,6 +23,7 @@ import javax.crypto.spec.GCMParameterSpec
 private const val KEY = "gaia.code.pairing.v1"
 private const val GRANT = "sealed_grant"
 private const val DRAFT = "sealed_editor.v1."
+private const val DRAFT_FILES = "sealed_editor.v2."
 private const val DEBUG = "sealed_debug."
 private const val IV_SIZE = 12
 
@@ -80,6 +82,8 @@ class GrantStore(
                     bytes.fill(0)
                 }
             }
+        slots.clear()
+        indexedTarget = null
         preferences
             .edit()
             .putString("server", server)
@@ -152,12 +156,22 @@ class GrantStore(
         grant: String,
     ) = Json.encodeToString(listOf(DRAFT, target.server, grant, target.host, target.target, target.task)).encodeToByteArray()
 
+    // Keep filenames inside the sealed records. Random slots also let a legacy
+    // single-draft record stay in place until the user saves or discards it.
+    private val slots = mutableMapOf<String, String>()
+    private var indexedTarget: DraftTarget? = null
+
+    private fun prefix(target: DraftTarget) = "$DRAFT_FILES${target.task.length}:${target.task}:"
+
     override suspend fun saveDraft(
         target: DraftTarget,
+        path: String,
         draft: EditorDraft?,
     ) {
         val grant = requireNotNull(preferences.getString(GRANT, null))
-        require(target.server == server)
+        require(target.server == server && (draft == null || draft.path == path))
+        if (indexedTarget != target) readDrafts(target)
+        val slot = slots[path] ?: if (draft == null) return else prefix(target) + UUID.randomUUID()
         val sealed =
             draft?.let {
                 withContext(Dispatchers.IO) {
@@ -173,39 +187,53 @@ class GrantStore(
                     }
                 }
             }
-        // Check after encryption, on the same dispatcher as forget(). A cancelled
-        // edit must never resurrect a discarded draft or cross into another account.
-        check(server == target.server && preferences.getString(GRANT, null) == grant)
-        preferences.edit().putString(DRAFT + target.task, sealed).apply()
-        // A synchronous commit waits for preceding apply operations to reach disk.
+        // Check again after encryption on the same dispatcher as forget().
+        check(server == target.server && preferences.getString(GRANT, null) == grant && indexedTarget == target)
+        if (draft == null) slots.remove(path) else slots[path] = slot
+        preferences.edit().putString(slot, sealed).apply()
         withContext(Dispatchers.IO) { check(preferences.edit().commit()) }
     }
 
-    override suspend fun readDraft(target: DraftTarget): EditorDraft? {
-        val grant = preferences.getString(GRANT, null) ?: return null
-        if (target.server != server) return null
-        val encoded = preferences.getString(DRAFT + target.task, null) ?: return null
-        val draft =
+    override suspend fun readDrafts(target: DraftTarget): List<EditorDraft> {
+        val grant = preferences.getString(GRANT, null) ?: return emptyList()
+        if (target.server != server) return emptyList()
+        val records =
             withContext(Dispatchers.IO) {
-                val bytes = Base64.decode(encoded, Base64.NO_WRAP)
-                require(bytes.size > IV_SIZE)
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.DECRYPT_MODE, cipherKey(false), GCMParameterSpec(128, bytes, 0, IV_SIZE))
-                cipher.updateAAD(additionalData(target, grant))
-                val plain = cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE)
-                try {
-                    Json.decodeFromString<EditorDraft>(plain.decodeToString())
-                } finally {
-                    plain.fill(0)
+                val old = DRAFT + target.task
+                val group = prefix(target)
+                val entries = preferences.all.filterKeys { it == old || it.startsWith(group) }
+                if (entries.isEmpty()) return@withContext emptyMap<String, EditorDraft>()
+                val key = cipherKey(false)
+                val aad = additionalData(target, grant)
+                entries.mapValues { (_, value) ->
+                    val bytes = Base64.decode(value as String, Base64.NO_WRAP)
+                    require(bytes.size > IV_SIZE)
+                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                    cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, IV_SIZE))
+                    cipher.updateAAD(aad)
+                    val plain = cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE)
+                    try {
+                        Json.decodeFromString<EditorDraft>(plain.decodeToString())
+                    } finally {
+                        plain.fill(0)
+                    }
                 }
             }
-        return draft.takeIf { server == target.server && preferences.getString(GRANT, null) == grant }
+        if (target.server != server || preferences.getString(GRANT, null) != grant) return emptyList()
+        val index = records.entries.associate { (slot, draft) -> draft.path to slot }
+        check(index.size == records.size)
+        slots.clear()
+        slots.putAll(index)
+        indexedTarget = target
+        return records.values.sortedBy { it.path }
     }
 
     override fun forget() {
+        slots.clear()
+        indexedTarget = null
         val editor = preferences.edit()
         preferences.all.keys
-            .filter { it.startsWith(DEBUG) || it.startsWith(DRAFT) }
+            .filter { it.startsWith(DEBUG) || it.startsWith(DRAFT) || it.startsWith(DRAFT_FILES) }
             .forEach(editor::remove)
         editor
             .remove(GRANT)

@@ -48,9 +48,11 @@ internal fun ColumnScope.FileNavigation(
     ui: WorkbenchState,
     model: EditorActions,
     listState: LazyListState,
+    onPick: () -> Unit = {},
 ) {
     val state = ui.fileBrowser
     val focus = LocalFocusManager.current
+    if (ui.opened == null && ui.recentFiles.isNotEmpty()) FileTabs(ui, model)
     OutlinedTextField(
         value = state.query,
         onValueChange = model::searchFiles,
@@ -91,9 +93,9 @@ internal fun ColumnScope.FileNavigation(
     LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState) {
         if (state.files.isEmpty() && state.page != null) item { Text("No files found.") }
         items(state.files, key = { it }) { path ->
-            FileEntry(path, selected = ui.opened?.path == path, enabled = !ui.busy && !ui.dirty) {
+            FileEntry(path, selected = ui.opened?.path == path, enabled = !ui.busy, modified = ui.modified(path)) {
                 focus.clearFocus()
-                model.open(path)
+                if (path == ui.opened?.path) onPick() else model.open(path)
             }
         }
     }
@@ -104,6 +106,7 @@ private fun FileEntry(
     path: String,
     selected: Boolean,
     enabled: Boolean,
+    modified: Boolean,
     open: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -119,7 +122,13 @@ private fun FileEntry(
     ) {
         Icon(Icons.Outlined.Description, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
         Column(Modifier.padding(start = 8.dp)) {
-            Text(path.substringAfterLast('/'), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val label = path.substringAfterLast('/')
+            Text(
+                if (modified) "• $label" else label,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             if ('/' in path) {
                 Text(
                     path.substringBeforeLast('/'),

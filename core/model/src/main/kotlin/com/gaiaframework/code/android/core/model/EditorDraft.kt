@@ -2,7 +2,7 @@ package com.gaiaframework.code.android.core.model
 
 import kotlinx.serialization.Serializable
 
-/** One editor per task. File identity, revisions and contents are sealed as one record. */
+/** One independently sealed draft per file, bound to the paired checkout. */
 @Serializable
 class EditorDraft(
     val path: String,

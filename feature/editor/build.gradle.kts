@@ -21,6 +21,13 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material)
     implementation(libs.compose.icons)
+    implementation(libs.activity.compose)
+    implementation(libs.lifecycle.compose)
+    implementation(libs.markdown.core)
+    implementation(libs.markdown.tables)
+    implementation(libs.markdown.strike)
+    implementation(libs.markdown.tasks)
+    implementation(libs.jsoup)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
 }

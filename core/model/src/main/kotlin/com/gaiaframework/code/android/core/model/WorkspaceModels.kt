@@ -35,6 +35,7 @@ import kotlinx.serialization.Serializable
     val debug: DebugSnapshot? = null,
     val adapters: List<DebugRuntime>? = null,
     val debugOnly: Boolean = false,
+    val idleTimeoutSeconds: Int? = null,
 ) {
     val runtimes get() = if (dap) adapters ?: DebugRuntime.legacy else emptyList()
 

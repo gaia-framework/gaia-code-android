@@ -2,13 +2,46 @@ package com.gaiaframework.code.android.feature.session
 
 import com.gaiaframework.code.CodeCommand
 import com.gaiaframework.code.CodeRoutine
+import com.gaiaframework.code.QuestionResponse
 import com.gaiaframework.code.canInspectCi
+import com.gaiaframework.code.validReply
 
 class TaskActions internal constructor(
     private val store: SessionStore,
     private val navigation: NavigationActions,
 ) {
     val workflows = WorkflowActions(store, navigation)
+
+    fun reply(
+        questionId: String,
+        text: String,
+    ) {
+        val ui = store.ui
+        if (ui.canAnswer && ui.selected?.question?.id == questionId) store.ui = ui.copy(agentReply = text)
+    }
+
+    fun answer(
+        questionId: String,
+        skip: Boolean = false,
+    ) {
+        val ui = store.ui
+        val session = ui.selected ?: return
+        val access = ui.access ?: return
+        val service = store.api ?: return
+        if (!ui.canAnswer || session.question?.id != questionId) return
+        val response =
+            when {
+                skip -> QuestionResponse.Skip
+                validReply(ui.agentReply) -> QuestionResponse.Reply(ui.agentReply)
+                else -> return
+            }
+        store.once {
+            // An interrupted POST may have reached the agent. Only a fresh detail can reopen the controls.
+            store.ui = store.ui.copy(answerPending = true)
+            val updated = service.sessions.answer(session, access, questionId, response)
+            if (store.api === service) store.update(updated)
+        }
+    }
 
     fun chooseModel(name: String) {
         if (!store.ui.busy && store.ui.selected?.resumable == true) {
@@ -118,6 +151,7 @@ class TaskActions internal constructor(
         val service = store.api ?: return
         val s = store.ui.selected ?: return
         if (stop && !s.stoppable) return
+        if (!stop && s.question != null && store.ui.access?.questions == true) return
         if (!stop && (!s.resumable || store.ui.dirty || store.ui.shell != null || store.ui.taskDraft.isBlank())) return
         val prompt = store.ui.taskDraft.trim()
         val model = store.ui.access?.turnModel(store.ui.turnModel)

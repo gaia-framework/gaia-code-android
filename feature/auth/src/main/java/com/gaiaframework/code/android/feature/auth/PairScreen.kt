@@ -15,11 +15,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -39,6 +36,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.gaiaframework.code.android.core.designsystem.GaiaMark
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 
 @Composable fun PairScreen(
@@ -68,8 +66,10 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
             Modifier.widthIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Icon(Icons.Outlined.Code, null, Modifier.size(42.dp), tint = MaterialTheme.colorScheme.primary)
-            Text("GAIA Code", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                GaiaMark(Modifier.size(40.dp))
+                Text("GAIA Code", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            }
             if (ui.canRetryPairing) {
                 Text(ui.error.orEmpty(), color = MaterialTheme.colorScheme.error)
                 Text(ui.server, style = MaterialTheme.typography.bodySmall)
@@ -77,7 +77,11 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
                 TextButton(forget, enabled = !ui.busy) { Text("Forget saved connection") }
             }
             if (openingTask) Text("Connect to the same GAIA server and account to open the requested session.")
-            Text("Enter your trusted server and a one-time code from GAIA. Open More, then Code preview and choose Pair GAIA Code.")
+            Text(
+                "In GAIA Assistant, open More → Code preview → Pair GAIA Code. Enter your server and one-time code below.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
             OutlinedTextField(
                 server,
                 changeServer,
@@ -126,8 +130,8 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
                 )
             }
             if (!ui.canRetryPairing) ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Button(::submit, Modifier.fillMaxWidth(), enabled = canConnect) {
-                Text(if (ui.busy)"Connecting…" else "Connect")
+            Button(::submit, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = canConnect) {
+                Text(if (ui.busy) "Connecting…" else "Connect")
             }
         }
     }

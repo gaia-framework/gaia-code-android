@@ -2,6 +2,7 @@
 agp = "9.3.3"
 kotlin = "2.4.21"
 coroutines = "1.11.0"
+commonmark = "0.29.0"
 lifecycle = "2.11.0"
 
 [plugins]
@@ -12,9 +13,15 @@ serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref 
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version = "13.1.0" }
 
 [libraries]
+markdown-core = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
+markdown-tables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }
+markdown-strike = { module = "org.commonmark:commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
+markdown-tasks = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
+jsoup = "org.jsoup:jsoup:1.21.2"
 sdk = "com.gaiaframework:gaia-code-sdk:0.1.0-local"
 serialization-json = "org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0"
 okhttp = "com.squareup.okhttp3:okhttp:5.5.0"
+mockwebserver = "com.squareup.okhttp3:mockwebserver3:5.5.0"
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }

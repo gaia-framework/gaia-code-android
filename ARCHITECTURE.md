@@ -2,6 +2,34 @@
 
 The [module catalog](README.md#architecture) lists the eleven Gradle modules and their owners. Keep the two application entry points narrow. `MainActivity` supplies implementation dependencies and `CodeApp` collects state with the activity lifecycle. The handoff activity checks the source before routing a request.
 
+## Editor tabs and recovery
+
+`WorkbenchState` separates the active file from inactive edits. `FileEdit`
+holds one file's base, text, task version, merge details and protection
+status. The tab strip renders visible paths lazily. Clean inactive tabs
+retain their path and display preference without retaining the file body.
+Task actions check all unsaved changes. File actions target the selected path.
+
+The document reader parses and assembles pages away from the UI thread.
+`DocumentLinks` assigns Markdown heading IDs and maps opaque link indexes to
+checkout paths and optional sections. Same-page jumps use browser anchors.
+Cross-file jumps go through the editor's usual task and file checks.
+The WebView stays offline and uses no JavaScript. HTML can load styles
+through the editor, which prefers unsaved buffers. At most one file
+preview is mounted. On release only its vertical offset is stored in
+the workbench state, and closing the tab drops the offset.
+
+`DraftRecovery` coalesces writes by checkout and path, then serializes
+them through the grant vault. The vault uses a separate opaque preferences
+key per file. Filenames stay inside the sealed record. The previous single
+draft remains readable in its original slot. Saving or discarding one file
+does not cancel the writer for another file. Disconnect clears both formats.
+
+Before restoring, `EditorActions` fetches the authorized file and compares
+its digest and any merge base. A save to a sibling file can advance the
+task version. A matching file can then be rebound without sending a write.
+A conflict preserves the text for review and keeps Save disabled.
+
 ## SDK integration
 
 A Gradle composite resolves `com.gaiaframework:gaia-code-sdk` from the
@@ -58,8 +86,45 @@ vault. Opening a lease restores the form without starting a process.
 `TaskActions` forwards one-turn debugging consent only for an eligible
 target. Changing the target, model or task version invalidates the choice.
 Task evidence and the interactive Chromium viewport share the design
-system’s bounded JPEG decoder. The app keeps screenshots in memory.
-Only the interactive viewport can send an explicit click.
+system’s bounded JPEG decoder. One off-main decoder serves the app. Evidence
+thumbnails decode at their display size before an expanded view requests
+the larger image. Live frames retain the last drawn bitmap until the next
+frame is ready. Screenshots stay in memory and are never saved with drafts.
+
+Each static HTML or Markdown preview owns a WebView while visible. Only that
+view pauses with the activity. Releasing the preview unregisters its lifecycle
+observer, clears layout, scroll and download listeners, detaches the client
+that references the document and stops rendering before destroying the view.
+The task retains reading positions for open tabs and unsaved edits separately.
+
+The **Live app** tab and the debugger share a single host browser and the
+same exact-sequence lease. Opening an HTML document never starts a process.
+Opening from Live app requests a debug-only snapshot on managed hosts.
+An already open terminal keeps its original lease. Explicit launch runs a
+supported entry from the checked snapshot. The terminal and Live app tabs
+share foreground lease polling. Each interaction returns
+a new frame, decoded off the UI thread. The viewer maps touches onto the
+acknowledged guest dimensions, while the debugger retains a coordinate editor.
+On hosts advertising `browserViewport`, launch and debounced resizes use
+the pane's dimensions in dp as CSS pixels. Keyboard changes, in-flight actions
+and active gestures postpone resizing. The desktop preset and older guests
+use 1280 × 720. Invalid frame sizes never enable inputs. Renewable leases
+schedule foreground reads at half the idle timeout or one minute, whichever
+is shorter. Backgrounding the app pauses these reads.
+Both support a manual capture for delayed changes. The Live app switch
+reuses the existing resumed-only polling loop instead of starting another
+timer. An automatic capture must still have the same visible, running lease
+and a verified checkout. A busy operation, gesture or pending text postpones
+the next capture. The preference is local to one pane. Extended input requires
+the `browserInput` feature and a compatible guest. Commands are never replayed
+after a missed response. Typed text stays out of saved state and draft storage.
+
+The transport marks each POST body as single-use, including when a server
+returns HTTP 503 with an immediate retry hint. Diagnostics accept only known
+reason codes from a bounded response preview and discard the response text.
+After an unconfirmed input, both browser surfaces block further actions on
+that lease until a manual capture supplies a new frame. Dismissing an alert
+or moving between panes cannot make an old frame interactive again.
 
 `RebaseActions` retains a preview with the original task and cumulative
 conflict choices. The SDK checks each preview against the original head,

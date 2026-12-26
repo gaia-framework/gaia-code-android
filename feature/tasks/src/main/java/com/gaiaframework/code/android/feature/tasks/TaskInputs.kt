@@ -3,6 +3,7 @@ package com.gaiaframework.code.android.feature.tasks
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -23,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable internal fun EntryDialog(
@@ -34,14 +36,23 @@ import androidx.compose.ui.unit.dp
     dismiss: () -> Unit,
     busy: Boolean = false,
     valid: Boolean = true,
-    details: @Composable () -> Unit = {
-    },
+    multiline: Boolean = false,
+    details: @Composable () -> Unit = {},
     accept: () -> Unit,
 ) {
-    AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = {
+    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(title) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             details()
-            OutlinedTextField(text, onChange, enabled = !busy, label = { Text(label) }, maxLines = 6)
+            OutlinedTextField(
+                text,
+                onChange,
+                Modifier.fillMaxWidth(),
+                enabled = !busy,
+                label = { Text(label) },
+                singleLine = !multiline,
+                minLines = if (multiline) 3 else 1,
+                maxLines = if (multiline) 6 else 1,
+            )
         }
     }, confirmButton = {
         Button(accept, enabled = !busy && valid && text.isNotBlank()) { Text(action) }
@@ -57,7 +68,7 @@ import androidx.compose.ui.unit.dp
     var open by remember { mutableStateOf(false) }
     Box {
         OutlinedButton({ open = true }, enabled = enabled) {
-            Text("Model · " + current, Modifier.weight(1f, fill = false))
+            Text("Model · " + current, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(Icons.Outlined.ArrowDropDown, null)
         }
         DropdownMenu(open, { open = false }) {

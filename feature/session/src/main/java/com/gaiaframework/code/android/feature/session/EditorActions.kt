@@ -1,8 +1,10 @@
 package com.gaiaframework.code.android.feature.session
 
 import com.gaiaframework.code.CodeFailure
+import com.gaiaframework.code.android.core.model.EditorDraft
 import com.gaiaframework.code.android.core.model.FILE_QUERY_LIMIT
 import com.gaiaframework.code.android.core.model.FileBrowser
+import com.gaiaframework.code.android.core.model.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -91,81 +93,216 @@ class EditorActions internal constructor(
             }
     }
 
+    fun preview(enabled: Boolean) {
+        val ui = store.ui
+        val path = ui.opened?.path ?: return
+        store.ui = ui.copy(previewModes = ui.previewModes + (path to enabled))
+    }
+
+    fun reviewDraft(path: String) {
+        val ui = store.ui
+        if (ui.busy || !ui.interactive) return
+        val draft = ui.recovered.firstOrNull { it.path == path } ?: return
+        store.ui =
+            ui.copy(
+                recovered = listOf(draft) + (ui.recovered - draft),
+                reviewingDraft = true,
+                panel = Panel.FILES,
+                error = null,
+            )
+    }
+
+    fun leaveRecovery() {
+        if (!store.ui.busy) store.ui = store.ui.copy(reviewingDraft = false, error = null)
+    }
+
     fun restoreDraft() {
+        val draft = store.ui.pendingDraft ?: return
+        if (draft.version == store.ui.selected?.version) checkDraft(draft)
+    }
+
+    fun checkLatest() {
+        val ui = store.ui
+        val draft =
+            ui.pendingDraft ?: run {
+                val file = ui.opened ?: return
+                if (!ui.activeDirty) return
+                EditorDraft(file.path, file.revision, ui.editedAt ?: return, ui.buffer, ui.merge?.mergeRevision)
+            }
+        checkDraft(draft)
+    }
+
+    private fun checkDraft(draft: EditorDraft) {
+        val ui = store.ui
+        if (ui.busy || !ui.interactive || !ui.verified || ui.shell != null) return
+        store.once { verifyDraft(draft) }
+    }
+
+    /** Saving a sibling advances the task version. Always compare the file and merge base before rebinding. */
+    private suspend fun verifyDraft(draft: EditorDraft) {
         val service = store.api ?: return
         val task = store.ui.selected ?: return
         val access = store.ui.access ?: return
-        val draft = store.ui.pendingDraft ?: return
-        if (!store.ui.interactive || !store.ui.verified || store.ui.dirty || store.ui.shell != null) return
-        if (draft.version != task.version) return
-        store.once {
-            val file = service.source(task, draft.path)
-            val merge =
-                if (draft.mergeRevision == null) {
-                    null
-                } else {
-                    if (!store.ui.managed || !access.mergePreview) throw CodeFailure(409)
-                    service.sessions.merge(task, access, draft.path)
-                }
-            if (store.api !== service || store.ui.pendingDraft !== draft) return@once
-            if (file.path != draft.path ||
-                file.revision != draft.revision ||
-                merge?.mergeRevision != draft.mergeRevision ||
-                merge != null &&
-                (merge.ours != file.content || merge.revision != file.revision)
-            ) {
-                store.ui = store.ui.copy(error = "File or merge base changed. Copy the draft before discarding it.")
-                return@once
+        val file = service.source(task, draft.path)
+        val merge =
+            if (draft.mergeRevision == null) {
+                null
+            } else {
+                if (!store.ui.managed || !access.mergePreview) throw CodeFailure(409)
+                service.sessions.merge(task, access, draft.path)
             }
-            store.ui =
-                store.ui.copy(
-                    opened = file,
-                    buffer = draft.text,
-                    editedAt = draft.version,
-                    merge = merge,
-                    pendingDraft = null,
-                    draftStorage = DraftStorage.SAVED,
-                    panel = Panel.FILES,
-                )
+        if (store.api !== service || store.ui.selected != task || store.ui.access != access) return
+        if (file.path != draft.path ||
+            file.revision != draft.revision ||
+            merge?.mergeRevision != draft.mergeRevision ||
+            merge != null &&
+            (merge.ours != file.content || merge.revision != file.revision)
+        ) {
+            store.ui = store.ui.copy(error = "File or merge base changed. Copy the draft before discarding it.")
+            return
+        }
+        val storage = if (store.ui.pendingDraft != null) DraftStorage.SAVED else store.ui.draftStorage
+        store.ui = store.ui.showFile(FileEdit(file, draft.text, task.version, merge, storage))
+        if (draft.version != task.version) store.drafts.changed()
+    }
+
+    /** Check linked paths against the active checkout, including files outside the loaded page. */
+    private suspend fun readApproved(path: String): Source? {
+        val initial = store.ui
+        val service = store.api ?: return null
+        val task = initial.selected ?: return null
+        if (!initial.interactive || !initial.verified || initial.pendingDraft != null) return null
+        if (path.length !in 1..FILE_QUERY_LIMIT || path.any { it.isISOControl() || it == '\\' || it == ':' }) return null
+        if (path.split('/').any { it.isBlank() || it == ".." || it == "." || it.equals(".git", ignoreCase = true) }) return null
+
+        fun current() =
+            store.api === service &&
+                store.ui.selected?.id == task.id &&
+                store.ui.selected?.version == task.version &&
+                store.ui.verified &&
+                store.ui.interactive &&
+                store.ui.opened?.path == initial.opened?.path
+        if (path !in initial.files) {
+            val search = initial.fileBrowser.search(path)
+            val page = search.legacy?.window(search) ?: service.tree(task, search)
+            if (!current() || path !in page.files) return null
+        }
+        val file = service.source(task, path)
+        return file.takeIf { current() && it.path == path }
+    }
+
+    suspend fun stylesheet(path: String): String? {
+        if (!path.endsWith(".css", ignoreCase = true)) return null
+        val ui = store.ui
+        if (!ui.verified || !ui.interactive) return null
+        if (ui.opened?.path == path && ui.activeDirty) return ui.buffer
+        ui.parked[path]?.let { return it.text }
+        return try {
+            readApproved(path)?.content
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: CodeFailure) {
+            if (failure.status == 401 || failure.status == 403) store.handle(failure)
+            null
+        } catch (_: Exception) {
+            null
         }
     }
 
     fun open(path: String?) {
-        val service = store.api ?: return
-        val s = store.ui.selected ?: return
-        if (!store.ui.interactive || store.ui.dirty || store.ui.busy) return
+        openDocument(path, null)
+    }
+
+    fun rememberScroll(
+        taskId: String?,
+        path: String,
+        y: Int,
+    ) {
+        val ui = store.ui
+        if (taskId == null || taskId != ui.selected?.id || path !in ui.recentFiles || !ui.interactive) return
+        val position = ReadingPosition(scrollY = y.coerceAtLeast(0))
+        if (ui.readingPositions[path] == position) return
+        store.ui = ui.copy(readingPositions = ui.readingPositions + (path to position))
+    }
+
+    fun openDocument(
+        path: String?,
+        section: String?,
+    ) {
+        val ui = store.ui
+        val task = ui.selected ?: return
+        if (ui.busy) return
         if (path == null) {
-            store.ui = store.ui.copy(opened = null, buffer = "", editedAt = null, merge = null)
-            panel(Panel.FILES)
+            val file = ui.opened ?: return
+            if (!ui.activeDirty) closeTab(file.path)
             return
         }
-        if (path !in store.ui.files || store.ui.pendingDraft != null) return
+        if (!ui.interactive) return
+        if (path == ui.opened?.path) {
+            leaveRecovery()
+            return
+        }
+        if (ui.recovered.any { it.path == path }) {
+            reviewDraft(path)
+            return
+        }
+        val edit = ui.parked[path]
+        if (edit != null) {
+            store.ui = ui.showFile(edit, section).copy(error = null)
+            verifyActiveIfNeeded()
+            return
+        }
+        if (ui.pendingDraft != null) leaveRecovery()
         store.once {
-            val file = service.source(s, path)
-            store.ui =
-                store.ui.copy(
-                    opened = file,
-                    buffer = file.content,
-                    editedAt = s.version,
-                    merge = null,
-                    draftStorage = DraftStorage.TEMPORARY,
-                )
+            val file = readApproved(path)
+            if (file == null) {
+                store.ui = store.ui.copy(error = "This file is unavailable in the current checkout.")
+                return@once
+            }
+            store.ui = store.ui.showFile(FileEdit(file, file.content, task.version), section)
+        }
+    }
+
+    private fun verifyActiveIfNeeded() {
+        val ui = store.ui
+        if (ui.activeDirty && ui.editedAt != ui.selected?.version) checkLatest()
+    }
+
+    private fun closeTab(path: String) {
+        store.ui = store.ui.afterClosing(path)
+        if (store.ui.opened == null && store.ui.pendingDraft == null) {
+            val previous = store.ui.recentFiles.lastOrNull()
+            if (previous != null) open(previous) else panel(Panel.FILES)
+        } else {
+            verifyActiveIfNeeded()
         }
     }
 
     fun discard() {
+        val ui = store.ui
+        val path = ui.pendingDraft?.path ?: ui.opened?.path ?: return
         store.once {
-            store.drafts.remove()
-            store.ui =
-                store.ui.copy(
-                    opened = null,
-                    buffer = "",
-                    editedAt = null,
-                    panel = Panel.TASK,
-                    merge = null,
-                    pendingDraft = null,
-                    draftStorage = DraftStorage.TEMPORARY,
-                )
+            store.drafts.remove(path)
+            store.ui = store.ui.afterClosing(path)
+            if (store.ui.opened == null && store.ui.pendingDraft == null && store.ui.recentFiles.isEmpty()) {
+                store.ui = store.ui.copy(panel = Panel.TASK)
+            } else {
+                checkSiblingAfterSave()
+            }
+        }
+    }
+
+    private suspend fun checkSiblingAfterSave() {
+        val ui = store.ui
+        val file = ui.opened ?: return
+        if (ui.activeDirty &&
+            ui.interactive &&
+            ui.verified &&
+            ui.shell == null &&
+            ui.editedAt != ui.selected?.version &&
+            ui.pendingDraft == null
+        ) {
+            verifyDraft(EditorDraft(file.path, file.revision, ui.editedAt ?: return, ui.buffer, ui.merge?.mergeRevision))
         }
     }
 
@@ -186,12 +323,19 @@ class EditorActions internal constructor(
                     service.sessions.resolve(s, access, merge, text)
                 }
             store.update(next)
-            store.drafts.remove()
-            store.ui = store.ui.copy(opened = null, buffer = "", editedAt = null, panel = Panel.CHANGES, merge = null)
+            if (store.api !== service || store.ui.selected?.id != s.id) return@once
+            store.drafts.remove(file.path)
+            val ui = store.ui
+            val remaining = ui.afterClosing(file.path).copy(recentFiles = ui.recentFiles, previewModes = ui.previewModes)
+            store.ui = if (remaining.dirty || remaining.pendingDraft != null) remaining else remaining.copy(panel = Panel.CHANGES)
+            checkSiblingAfterSave()
         }
     }
 
-    fun terminal(op: String) {
+    fun terminal(
+        op: String,
+        returnToTask: Boolean = false,
+    ) {
         val service = store.api ?: return
         val s = store.ui.selected ?: return
         val lease = store.ui.shell
@@ -200,6 +344,7 @@ class EditorActions internal constructor(
         if (store.ui.dirty && op != "close" || store.ui.busy) return
         if (op != "close" && !store.ui.canTerminal) return
         if (op != "run" && op != "close" && !store.ui.canShell) return
+        val browserSnapshot = op == "open" && store.ui.panel == Panel.LIVE && store.ui.managed
         val text = store.ui.line
         store.once {
             try {
@@ -212,10 +357,16 @@ class EditorActions internal constructor(
                     }
                     "close" -> {
                         service.close(s, requireNotNull(lease))
-                        store.ui = store.ui.copy(shell = null, line = "", reconnect = false)
+                        store.ui =
+                            store.ui.copy(
+                                shell = null,
+                                line = "",
+                                reconnect = false,
+                                panel = if (returnToTask) Panel.TASK else store.ui.panel,
+                            )
                     }
                     "open", "line", "interrupt" -> {
-                        val next = service.shell(s, op, if (op == "open") null else lease, text)
+                        val next = service.shell(s, op, if (op == "open") null else lease, text, debugOnly = browserSnapshot)
                         store.ui = store.ui.copy(shell = next, reconnect = false, line = if (op == "line") "" else store.ui.line)
                     }
                 }
