@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Terminal
@@ -36,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -136,6 +138,7 @@ import com.gaiaframework.code.android.feature.session.TaskActions
 ) {
     var expanded by rememberSaveable(run.id) { mutableStateOf(false) }
     var reasoning by rememberSaveable(run.id) { mutableStateOf(false) }
+    val collapsed = rememberCollapsedSummaries(run.id)
     val steps = remember(run.entries) { run.entries.activityBlocks() }
     val count = remember(steps) { steps.count { it.reasoning } }
     val showSteps =
@@ -153,9 +156,9 @@ import com.gaiaframework.code.android.feature.session.TaskActions
         }
         if (expanded && run.omitted > 0) Caption("${run.omitted} earlier updates omitted")
         val visible = remember(steps, expanded, reasoning, active) { steps.visibleBlocks(expanded, reasoning, active) }
-        ActivityItems(visible, { index, step -> step.first.id ?: "step-$index" }) { block ->
+        ActivityItems(visible, { index, step -> step.first.id ?: "step-$index" }) { _, block ->
             when {
-                block.reasoning -> ReasoningSummary(block.first)
+                block.reasoning -> ReasoningSummary(block.first, block.summaryNumber, count, collapsed)
                 block.tools -> ToolGroup(run.id, block, actions, canOpenFile)
                 else -> Step(block.first, compact = !expanded)
             }
@@ -185,14 +188,14 @@ import com.gaiaframework.code.android.feature.session.TaskActions
 @Composable internal fun <T> ActivityItems(
     entries: List<T>,
     itemKey: (Int, T) -> String,
-    content: @Composable (T) -> Unit,
+    content: @Composable (Int, T) -> Unit,
 ) {
     if (entries.size > 12) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
-            itemsIndexed(entries, key = itemKey) { _, item -> content(item) }
+            itemsIndexed(entries, key = itemKey) { index, item -> content(index, item) }
         }
     } else {
-        entries.forEachIndexed { index, item -> key(itemKey(index, item)) { content(item) } }
+        entries.forEachIndexed { index, item -> key(itemKey(index, item)) { content(index, item) } }
     }
 }
 
@@ -204,26 +207,31 @@ import com.gaiaframework.code.android.feature.session.TaskActions
     if (count == 0) return
     val action = if (expanded) "Hide" else "Show"
     val suffix = if (count > 1) " ($count)" else ""
-    Disclosure("$action reasoning$suffix", expanded, true, Modifier.fillMaxWidth(), toggle)
-}
-
-@Composable internal fun ReasoningSummary(entry: RunEntry) {
-    Surface(
+    Disclosure(
+        "Reasoning$suffix",
+        expanded,
+        true,
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Caption("Reasoning · ${shortTime(entry.at)}")
-            SelectionContainer { Text(entry.text, style = MaterialTheme.typography.bodyMedium) }
-        }
-    }
+        toggle,
+        actionLabel = "$action reasoning",
+    )
 }
 
 @Composable private fun Step(
     step: RunEntry,
     compact: Boolean = false,
 ) {
+    val typography = MaterialTheme.typography
+    if (!compact && LocalDensity.current.fontScale > 1.25f) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Caption(shortTime(step.at))
+            SelectionContainer { Text(step.text, style = typography.bodyMedium) }
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -257,12 +265,13 @@ import com.gaiaframework.code.android.feature.session.TaskActions
     enabled: Boolean,
     modifier: Modifier,
     change: () -> Unit,
+    actionLabel: String? = null,
 ) {
     val action =
         if (enabled) {
             Modifier
                 .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-                .clickable(role = Role.Button, onClick = change)
+                .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = change)
         } else {
             Modifier
         }
@@ -272,6 +281,7 @@ import com.gaiaframework.code.android.feature.session.TaskActions
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val color = MaterialTheme.colorScheme.onSurfaceVariant
+        if (actionLabel != null) Icon(Icons.Outlined.Lightbulb, null, Modifier.size(18.dp), tint = color)
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = color)
         if (enabled) DisclosureArrow(expanded)
     }

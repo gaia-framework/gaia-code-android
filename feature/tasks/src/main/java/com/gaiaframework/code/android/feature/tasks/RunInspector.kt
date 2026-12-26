@@ -139,9 +139,12 @@ internal fun elapsed(
                 if (run.omitted > 0) RunField("Omitted updates", count.format(run.omitted))
                 val summaries = remember(run.entries) { run.entries.filter { it.kind == "reasoning" && it.text.isNotBlank() } }
                 var expanded by rememberSaveable(run.id) { mutableStateOf(false) }
+                val collapsed = rememberCollapsedSummaries(run.id)
                 ReasoningDisclosure(summaries.size, expanded) { expanded = !expanded }
                 if (expanded) {
-                    ActivityItems(summaries, { index, entry -> entry.id ?: "summary-$index" }) { ReasoningSummary(it) }
+                    ActivityItems(summaries, { index, entry -> entry.id ?: "summary-$index" }) { index, entry ->
+                        ReasoningSummary(entry, index + 1, summaries.size, collapsed)
+                    }
                 }
             }
         },

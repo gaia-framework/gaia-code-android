@@ -94,8 +94,7 @@ import com.gaiaframework.code.patches
                                     inCall -> 0.5f
                                     else -> 0.68f
                                 },
-                    ).verticalScroll(rememberScrollState())
-                    .padding(vertical = 6.dp),
+                    ).padding(vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 TaskComposer(s, ui, model, if (inCall) null else call)
@@ -168,7 +167,7 @@ import com.gaiaframework.code.patches
                 Column(Modifier.weight(1f)) {
                     RepositoryIdentity(s.repository, s.branch, s.host)
                 }
-                if (s.state in setOf("failed", "stopped", "stopping", "queued")) {
+                if (s.state in setOf("failed", "stopped", "queued")) {
                     Caption(s.state.replaceFirstChar { it.uppercase() })
                 }
                 Organize(ui, s, navigation)
@@ -181,7 +180,7 @@ import com.gaiaframework.code.patches
             } else {
                 ConversationTurn(
                     turn,
-                    working = s.active && index == s.turnCount - 1,
+                    working = s.stoppable && index == s.turnCount - 1,
                     model,
                     canOpenFile = ui.interactive && ui.verified && !ui.busy && ui.shell == null,
                     index = index,

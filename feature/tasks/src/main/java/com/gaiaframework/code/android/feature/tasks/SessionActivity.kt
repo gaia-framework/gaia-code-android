@@ -107,6 +107,7 @@ import com.gaiaframework.code.validReply
     model: TaskActions,
     question: AgentQuestion,
     open: Boolean,
+    compact: Boolean,
     toggle: () -> Unit,
 ) {
     Surface(
@@ -118,9 +119,9 @@ import com.gaiaframework.code.validReply
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.AutoMirrored.Outlined.HelpOutline, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(
-                    if (open) "Question" else question.text,
+                    if (open && !compact) "Question" else question.text,
                     Modifier.weight(1f),
-                    maxLines = 1,
+                    maxLines = if (compact && open) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall,
                 )
@@ -133,7 +134,7 @@ import com.gaiaframework.code.validReply
                 }
             }
             if (open) {
-                Text(question.text, style = MaterialTheme.typography.bodyLarge)
+                if (!compact) Text(question.text, style = MaterialTheme.typography.bodyLarge)
                 when {
                     ui.answerPending && ui.busy -> Hint("Submitting…")
                     ui.answerPending -> Hint("Refresh to check the response.")

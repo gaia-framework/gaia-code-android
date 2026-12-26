@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ScheduleSend
 import androidx.compose.material.icons.filled.Stop
@@ -35,6 +37,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.android.feature.session.StopState
 import com.gaiaframework.code.android.feature.session.TaskActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.manualPermissions
@@ -48,9 +51,10 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
     model: TaskActions,
     call: (@Composable () -> Unit)?,
 ) {
-    val request = ui.proposal
-    val question = session.question?.takeIf { ui.access?.questions == true && request == null }
-    val queued = session.queuedPrompt
+    val stopping = session.state == "stopping" || ui.stopState == StopState.REQUESTED
+    val request = ui.proposal?.takeUnless { stopping }
+    val question = session.question?.takeIf { !stopping && ui.access?.questions == true && request == null }
+    val queued = session.queuedPrompt?.takeUnless { stopping }
     val latest = session.history.lastOrNull()
     val context =
         remember(session.compaction?.state, latest?.activity) {
@@ -59,74 +63,83 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
     var later by rememberSaveable(question?.id) { mutableStateOf(false) }
     val composing =
         when {
-            request != null || queued != null -> false
+            stopping || request != null || queued != null -> false
             question == null -> session.canQueue || session.resumable
             else -> later && session.canQueue
         }
     val ready = !ui.busy && !ui.dirty && ui.shell == null
     val length = ui.taskDraft.trim().length
     val submit = ready && length in 1..4000
-    if (request != null) ToolApprovalCard(request, ui, model)
-    ui.savedPermissions?.let { grant ->
-        key(session.id, session.version) {
-            SavedPermissions(grant, !ui.busy) { model.revokePermissions(session.id, session.version) }
-        }
-    }
-    if (question != null) InlineQuestion(ui, model, question, !later) { later = !later }
-    if (queued != null) {
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        ) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val reasoning = session.queuedReasoningEffort?.let { " · " + effortName(it) }.orEmpty()
-                Text("Up next · ${session.queuedModel ?: session.model}$reasoning", style = MaterialTheme.typography.labelLarge)
-                Text(queued, style = MaterialTheme.typography.bodyMedium)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compactQuestion = maxHeight < 185.dp
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val minimumModel = 124.dp * scale
+        val controls =
+            (if (ui.manualPermissions) 80.dp * scale else 0.dp) +
+                (if (context != null) 48.dp else 0.dp) +
+                (if (session.stoppable) 96.dp else 48.dp)
+        val stacked = composing && maxWidth < minimumModel + controls
+        val picker: @Composable () -> Unit = {
+            val access = ui.access
+            if (composing && access != null) {
+                val current = ui.composerModel ?: session.model
+                val models = if (access.canChooseTurnModel) access.models else listOf(current)
+                GenerationControls(
+                    models,
+                    current,
+                    !ui.busy,
+                    access,
+                    ui.turnEffort,
+                    model::chooseModel,
+                    model::chooseReasoning,
+                )
             }
         }
-    }
-    if (composing) {
-        OutlinedTextField(
-            ui.taskDraft,
-            model::draft,
-            Modifier.fillMaxWidth(),
-            enabled = !ui.busy,
-            label = { Text(if (session.canQueue) "Queue a follow-up" else "Follow-up instructions") },
-            isError = length > 4000,
-            maxLines = 4,
-            shape = MaterialTheme.shapes.large,
-            trailingIcon = call,
-        )
-        if (length > 4000) Text("Use up to 4,000 characters.", color = MaterialTheme.colorScheme.error)
-    }
-    if (composing || session.stoppable || context != null || call != null) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val minimumModel = 124.dp * scale
-            val controls =
-                (if (ui.manualPermissions) 80.dp * scale else 0.dp) +
-                    (if (context != null) 48.dp else 0.dp) +
-                    (if (session.stoppable) 96.dp else 48.dp)
-            val stacked = composing && maxWidth < minimumModel + controls
-            val picker: @Composable () -> Unit = {
-                val access = ui.access
-                if (composing && access != null) {
-                    val current = ui.composerModel ?: session.model
-                    val models = if (access.canChooseTurnModel) access.models else listOf(current)
-                    GenerationControls(
-                        models,
-                        current,
-                        !ui.busy,
-                        access,
-                        ui.turnEffort,
-                        model::chooseModel,
-                        model::chooseReasoning,
-                    )
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Keep the action row reachable with a long prompt, an approval, or the keyboard open.
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (stopping || ui.stopState != null) StopStatus(ui.stopState)
+                if (request != null) ToolApprovalCard(request, ui, model)
+                ui.savedPermissions?.let { grant ->
+                    key(session.id, session.version) {
+                        SavedPermissions(grant, !ui.busy) { model.revokePermissions(session.id, session.version) }
+                    }
                 }
-            }
-            Column {
+                if (question != null) InlineQuestion(ui, model, question, !later, compactQuestion) { later = !later }
+                if (queued != null) {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val reasoning = session.queuedReasoningEffort?.let { " · " + effortName(it) }.orEmpty()
+                            Text("Up next · ${session.queuedModel ?: session.model}$reasoning", style = MaterialTheme.typography.labelLarge)
+                            Text(queued, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                if (composing) {
+                    OutlinedTextField(
+                        ui.taskDraft,
+                        model::draft,
+                        Modifier.fillMaxWidth(),
+                        enabled = !ui.busy,
+                        label = { Text(if (session.canQueue) "Queue a follow-up" else "Follow-up instructions") },
+                        isError = length > 4000,
+                        maxLines = 4,
+                        shape = MaterialTheme.shapes.large,
+                        trailingIcon = call,
+                    )
+                    if (length > 4000) Text("Use up to 4,000 characters.", color = MaterialTheme.colorScheme.error)
+                }
                 if (stacked) picker()
+            }
+            if (composing || session.stoppable || stopping || context != null || call != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (!stacked) Box(Modifier.weight(1f)) { picker() }
                     if (composing && ui.manualPermissions) {
@@ -137,9 +150,9 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
                     if (stacked) Spacer(Modifier.weight(1f))
                     if (latest != null && context != null) ContextButton(latest, context)
                     if (!composing) call?.invoke()
-                    if (session.stoppable) {
+                    if (session.stoppable && !stopping) {
                         FilledIconButton(
-                            onClick = { model.task(stop = true) },
+                            onClick = { model.stop(session) },
                             enabled = !ui.busy,
                             colors =
                                 IconButtonDefaults.filledIconButtonColors(
@@ -166,4 +179,20 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
             }
         }
     }
+}
+
+@Composable private fun StopStatus(state: StopState?) {
+    val label =
+        when (state) {
+            null, StopState.REQUESTED -> "Stopping task…"
+            StopState.UNCERTAIN -> "Checking whether the task stopped…"
+            StopState.STILL_RUNNING -> "Still running. Tap Stop to try again."
+            StopState.CHANGED -> "This task changed. Review the current run before stopping it."
+        }
+    Text(
+        label,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

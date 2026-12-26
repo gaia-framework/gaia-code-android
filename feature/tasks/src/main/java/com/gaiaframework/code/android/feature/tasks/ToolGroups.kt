@@ -4,6 +4,7 @@ import com.gaiaframework.code.RunEntry
 
 internal data class ActivityBlock(
     val entries: List<RunEntry>,
+    val summaryNumber: Int = 0,
 ) {
     val first get() = entries.first()
     val tools get() = first.kind == "tool" && first.operation != null
@@ -22,6 +23,7 @@ internal data class ActivityBlock(
 internal fun List<RunEntry>.activityBlocks(): List<ActivityBlock> =
     buildList {
         var start = 0
+        var summaries = 0
         while (start < this@activityBlocks.size) {
             val first = this@activityBlocks[start]
             var end = start + 1
@@ -33,7 +35,8 @@ internal fun List<RunEntry>.activityBlocks(): List<ActivityBlock> =
                 }
             }
             if (first.kind == "tool" || first.kind == "progress" || first.kind == "reasoning" && first.text.isNotBlank()) {
-                add(ActivityBlock(this@activityBlocks.subList(start, end)))
+                val number = if (first.kind == "reasoning") ++summaries else 0
+                add(ActivityBlock(this@activityBlocks.subList(start, end), number))
             }
             start = end
         }

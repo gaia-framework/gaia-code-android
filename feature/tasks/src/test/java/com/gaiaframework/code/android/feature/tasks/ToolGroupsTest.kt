@@ -12,6 +12,13 @@ class ToolGroupsTest {
     private val check = edit.copy(operation = "check", path = null, command = "npm test")
     private val progress = RunEntry("progress", "Checking", "later")
 
+    @Test fun onlyPublicSummariesReceiveNumbersAndEachRunStartsAtOne() {
+        val summary = progress.copy(kind = "reasoning", text = "Checks compare local and hosted URLs.")
+        val run = listOf(progress, summary, check, summary.copy(text = " "), summary)
+        assertEquals(listOf(0, 1, 0, 2), run.activityBlocks().map { it.summaryNumber })
+        assertEquals(1, listOf(summary).activityBlocks().single().summaryNumber)
+    }
+
     @Test fun collapsedLongTurnKeepsOnlyCurrentWorkAndExpandsInOriginalOrder() {
         val entries =
             List(200) { index ->

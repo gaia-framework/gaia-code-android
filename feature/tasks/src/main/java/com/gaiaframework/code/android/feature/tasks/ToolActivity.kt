@@ -94,7 +94,7 @@ private fun Modifier.disclose(
         if (open) {
             Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                    ActivityItems(group.entries, { index, entry -> entry.id ?: "action-$index" }) { entry ->
+                    ActivityItems(group.entries, { index, entry -> entry.id ?: "action-$index" }) { _, entry ->
                         ToolRow(run, entry, model, canOpenFile)
                     }
                 }

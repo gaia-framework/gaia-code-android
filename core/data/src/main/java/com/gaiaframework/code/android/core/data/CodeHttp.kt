@@ -115,6 +115,10 @@ class CodeHttp(
                 }.build()
         return suspendCancellableCoroutine { c ->
             val call = network.newCall(req)
+            if (jsonBody != null && relativePath.startsWith("code/sessions/") && relativePath.endsWith("/stop")) {
+                // Make room for a status read before the caller releases its short Stop deadline.
+                call.timeout().timeout(8, TimeUnit.SECONDS)
+            }
             c.invokeOnCancellation { call.cancel() }
             call.enqueue(
                 object : Callback {

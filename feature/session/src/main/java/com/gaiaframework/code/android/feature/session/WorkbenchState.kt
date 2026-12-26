@@ -61,6 +61,13 @@ data class NewTask(
         }
 }
 
+enum class StopState {
+    REQUESTED,
+    UNCERTAIN,
+    STILL_RUNNING,
+    CHANGED,
+}
+
 data class WorkbenchState(
     val linked: LinkedTasks? = null,
     val catalog: List<CodeRoutine>? = null,
@@ -113,6 +120,7 @@ data class WorkbenchState(
     val agentReply: String = "",
     val answerPending: Boolean = false,
     val decisionPending: Boolean = false,
+    val stopState: StopState? = null,
     val line: String = "",
     val reconnect: Boolean = false,
     val canRetryPairing: Boolean = false,

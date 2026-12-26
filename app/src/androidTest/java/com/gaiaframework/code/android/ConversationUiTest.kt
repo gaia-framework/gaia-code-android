@@ -34,7 +34,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -59,6 +59,8 @@ class ConversationUiTest {
     private var version = 4
     private var queued = false
     private var stopped = false
+    private var stopping = false
+    private var loseStopReply = false
     private var rich = false
     private var oneSummary = false
     private var longHistory = false
@@ -93,12 +95,18 @@ class ConversationUiTest {
                 finished -> "completed"
                 else -> "running"
             }
-        val state = if (status == "completed") "review" else status
+        val state =
+            when {
+                status == "completed" -> "review"
+                stopping -> "stopping"
+                else -> status
+            }
+        val attempt = if (state == "running") ""","attempt":"attempt-1"""" else ""
         val usage = if (finished) ""","finishedAt":"$finishedAt","inputTokens":5407,"outputTokens":516""" else ""
         val result = if (finished) ""","summary":"$summary"""" else ""
         val compact = if (finished) """,{"kind":"compaction","text":"Context automatically compacted","at":"$finishedAt"}""" else ""
         val request =
-            if (question) {
+            if (question && !stopped) {
                 ""","question":{"id":"question","text":"Which examples should the URL guide cover?","options":["Both","Local","Hosted"]}"""
             } else {
                 ""
@@ -138,7 +146,7 @@ class ConversationUiTest {
         val review = if (sized && finished) ""","review":{"revision":"test","diff":"","checks":[]}""" else ""
         val grant = if (granted) ""","permissions":{"debug":true,"autoApprove":true}""" else ""
         return """{"id":"demo","title":"Validate API URLs","repository":"Example App","branch":"gaia/urls","targetId":"one",
-            "host":"Managed","model":"Luna","state":"$state","attempt":"attempt-1","version":$version,"updatedAt":"now","reasoningEffort":"low",
+            "host":"Managed","model":"Luna","state":"$state"$attempt,"version":$version,"updatedAt":"now","reasoningEffort":"low",
             "history":[{"prompt":"Check how API URLs are handled, update validation and run the tests.",
             "model":"Luna","reasoningEffort":"low","activity":{"id":"run-1","status":"$status","startedAt":"$start"$usage,
             "context":{"inputTokens":4200,"windowTokens":16000,"reservedOutputTokens":4000,"usableTokens":12000,
@@ -233,8 +241,12 @@ class ConversationUiTest {
                         "code/sessions/demo/stop" -> {
                             check(JSONObject(requireNotNull(body)).getString("attempt") == "attempt-1")
                             version++
-                            stopped = true
                             queued = false
+                            if (loseStopReply) {
+                                stopping = true
+                                return@HttpWorkspace CodeReply(503, "")
+                            }
+                            stopped = true
                             task(finished, question)
                         }
                         else -> error("Unexpected request")
@@ -249,7 +261,9 @@ class ConversationUiTest {
                 AppTheme { Workbench(ui, model) {} }
             } else {
                 BoxWithConstraints {
-                    val density = Density(constraints.maxWidth.toFloat() / width, scale)
+                    // Fit the entire test viewport even when its orientation differs from the device.
+                    val fitted = minOf(constraints.maxWidth.toFloat() / width, constraints.maxHeight.toFloat() / height)
+                    val density = Density(fitted, scale)
                     CompositionLocalProvider(LocalDensity provides density) {
                         Box(Modifier.size(width.dp, height.dp).testTag("scaled-window")) {
                             AppTheme(dark = width > 600) { Workbench(ui, model) {} }
@@ -289,8 +303,10 @@ class ConversationUiTest {
         capture("running")
         compose.onNodeWithText("Working for", substring = true).performClick()
         compose.onNodeWithText("Read src/api/urls.ts").assertIsDisplayed()
-        compose.onNodeWithText("Show reasoning (2)").performClick()
+        compose.onNodeWithText("Reasoning (2)").performClick()
         compose.onNodeWithText("The same helper", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Reasoning summary · 1 of 2").assertIsDisplayed()
+        compose.onNodeWithText("Reasoning summary · 2 of 2").assertIsDisplayed()
         val first = compose.onNodeWithText("The same helper", substring = true).fetchSemanticsNode().boundsInRoot
         val edit = compose.onNodeWithText("Updated src/api/urls.ts").fetchSemanticsNode().boundsInRoot
         val second = compose.onNodeWithText("Tests cover missing", substring = true).fetchSemanticsNode().boundsInRoot
@@ -308,10 +324,79 @@ class ConversationUiTest {
         compose.runOnIdle { check(stopped) }
     }
 
+    @Test fun lostStopResponseReconcilesPendingQuestionAndPreservesDraft() {
+        loseStopReply = true
+        open(question = true)
+        compose.runOnIdle { model.tasks.draft("Keep my draft") }
+        compose.onNodeWithContentDescription("Stop task").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Stopping task…").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Stop task").assertDoesNotExist()
+        compose.onNodeWithText("Which examples should the URL guide cover?").assertDoesNotExist()
+        capture("stopping")
+        compose.runOnIdle {
+            stopping = false
+            stopped = true
+            version++
+            runBlocking { model.navigation.poll() }
+            val task = model.state.value.selected
+            check(task?.state == "stopped")
+            check(model.state.value.taskDraft == "Keep my draft")
+        }
+        compose.onNodeWithText("Stopping task…").assertDoesNotExist()
+        capture("stopped")
+    }
+
+    @Test fun shortWindowKeepsStopAvailableWhileReadingAQuestion() {
+        open(question = true, width = 600, height = 330, scale = 1.4f)
+        val stop = compose.onNodeWithContentDescription("Stop task")
+        stop.assertIsDisplayed()
+        capture("short-question")
+        stop.performClick()
+        compose.runOnIdle { check(stopped) }
+    }
+
+    @Test fun compactReasoningKeepsTheSameLabelAndShowsNumberedSummaries() {
+        open(width = 340, height = 760, scale = 1.25f)
+        val label = "Reasoning (2)"
+        disclosure(label, "Collapsed").performScrollTo().performClick()
+        disclosure(label, "Expanded").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Reasoning summary · 1 of 2").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Reasoning summary · 2 of 2").performScrollTo().assertIsDisplayed()
+        capture("compact-summaries")
+        disclosure(label, "Expanded").performScrollTo().performClick()
+        compose.onNodeWithText("Reasoning summary · 1 of 2").assertDoesNotExist()
+    }
+
+    @Test fun numberedSummariesFoldIndependentlyAndKeepSurroundingSteps() {
+        open()
+        val first = "Reasoning summary · 1 of 2"
+        val second = "Reasoning summary · 2 of 2"
+        disclosure("Reasoning (2)", "Collapsed").performClick()
+        disclosure(first, "Expanded").performScrollTo().performClick()
+        disclosure(first, "Collapsed").assertIsDisplayed()
+        compose.onNodeWithText("The same helper", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Read src/api/urls.ts").assertIsDisplayed()
+        compose.onNodeWithText("Updated src/api/urls.ts").assertIsDisplayed()
+        compose.onNodeWithText("Tests cover missing", substring = true).performScrollTo().assertIsDisplayed()
+        capture("first-collapsed")
+        disclosure(second, "Expanded").performScrollTo().performClick()
+        disclosure(second, "Collapsed").assertIsDisplayed()
+        compose.onNodeWithText("Tests cover missing", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Running URL validation tests").performScrollTo().assertIsDisplayed()
+        capture("both-collapsed")
+
+        disclosure("Reasoning (2)", "Expanded").performScrollTo().performClick()
+        disclosure("Reasoning (2)", "Collapsed").performClick()
+        disclosure(first, "Collapsed").performScrollTo().performClick()
+        compose.onNodeWithText("The same helper", substring = true).assertIsDisplayed()
+        disclosure(second, "Collapsed").performScrollTo().assertIsDisplayed()
+        capture("second-collapsed")
+    }
+
     @Test fun singleSummaryUsesSingularDisclosureAndBackReturnsToSessions() {
         oneSummary = true
         open(finished = true)
-        compose.onNodeWithText("Show reasoning").performClick()
+        compose.onNodeWithText("Reasoning").performClick()
         compose.onNodeWithText("Only one summary.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Validate API URLs").assertIsDisplayed()
@@ -329,42 +414,60 @@ class ConversationUiTest {
 
     @Test fun inspectRunKeepsItsOwnAccessibleReasoningControl() {
         open(finished = true)
-        disclosure("Show reasoning (2)", "Collapsed").assertIsDisplayed()
+        disclosure("Reasoning (2)", "Collapsed").assertIsDisplayed()
         capture("reasoning-collapsed")
         compose.onNodeWithContentDescription("Run options").performClick()
         compose.onNodeWithText("Inspect run details").performClick()
         val dialog = hasAnyAncestor(isDialog())
         compose
-            .onNode(dialog and hasText("Show reasoning (2)"))
+            .onNode(dialog and hasText("Reasoning (2)"))
             .performScrollTo()
             .assertHeightIsAtLeast(48.dp)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
             .performClick()
-        disclosure("Hide reasoning (2)", "Expanded")
+        compose
+            .onNode(dialog and hasText("Reasoning (2)"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
         compose.onNodeWithText("Tests cover missing", substring = true).performScrollTo().assertIsDisplayed()
         capture("reasoning-inspect", dialog = true)
+        val first = compose.onNode(dialog and hasText("Reasoning summary · 1 of 2"))
+        first.performScrollTo().performClick()
+        first.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+        compose.onNodeWithText("The same helper", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Tests cover missing", substring = true).performScrollTo().assertIsDisplayed()
+        capture("inspect-collapsed", dialog = true)
         compose.onNodeWithText("Close").performClick()
-        disclosure("Show reasoning (2)", "Collapsed").performClick()
-        disclosure("Hide reasoning (2)", "Expanded").performClick()
+        disclosure("Reasoning (2)", "Collapsed").performClick()
+        disclosure("Reasoning summary · 1 of 2", "Expanded").performScrollTo().assertIsDisplayed()
+        disclosure("Reasoning (2)", "Expanded").performClick()
         compose.onNodeWithText("The same helper", substring = true).assertDoesNotExist()
     }
 
     @Test fun longTurnRendersOnDemandAndKeepsTheLastSummaryReachable() {
         longHistory = true
         open(finished = true)
-        val label = "Show reasoning (150)"
+        val label = "Reasoning (150)"
         repeat(3) {
             disclosure(label, "Collapsed").performClick()
             val lists = compose.onAllNodes(hasScrollToIndexAction())
             val timeline = lists[lists.fetchSemanticsNodes().lastIndex]
-            // The lazy timeline can restore its last scroll position after a collapse.
-            timeline.performScrollToNode(hasText("Summary 1"))
+            // Make the nested viewport visible in the outer conversation before testing the inner scroll.
+            timeline.performScrollTo().performScrollToIndex(0)
             compose.onNodeWithText("Summary 1").assertIsDisplayed()
             compose.onNodeWithText("Summary 150").assertDoesNotExist()
-            timeline.performScrollToNode(hasText("Step 150"))
-            compose.onNodeWithText("Summary 150").assertIsDisplayed()
+            val first = "Reasoning summary · 1 of 150"
+            disclosure(first, "Expanded").performClick()
+            timeline.performScrollToIndex(298)
             if (it == 0) capture("long-activity")
-            disclosure("Hide reasoning (150)", "Expanded").performScrollTo().performClick()
+            compose.onNodeWithText("Summary 150").assertIsDisplayed()
+            timeline.performScrollToIndex(0)
+            disclosure(first, "Collapsed").assertIsDisplayed()
+            compose.onNodeWithText("Summary 1").assertDoesNotExist()
+            compose.onNodeWithText("Step 1").assertIsDisplayed()
+            compose.onNodeWithText("Summary 2").assertIsDisplayed()
+            disclosure(first, "Collapsed").performClick()
+            compose.onNodeWithText("Summary 1").assertIsDisplayed()
+            disclosure("Reasoning (150)", "Expanded").performScrollTo().performClick()
             compose.onNodeWithText("Summary 150").assertDoesNotExist()
             disclosure("Worked for 1m 32s", "Expanded").performScrollTo().performClick()
         }
@@ -585,7 +688,7 @@ class ConversationUiTest {
         open(width = 320, scale = 1.6f)
         compose.runOnIdle { model.tasks.draft("Review only") }
         val queue = compose.onNodeWithContentDescription("Queue follow-up")
-        queue.performScrollTo().assertIsDisplayed()
+        queue.assertIsDisplayed()
         val ring = compose.onNodeWithContentDescription("Context window")
         val stop = compose.onNodeWithContentDescription("Stop task")
         val stopBounds = stop.fetchSemanticsNode().boundsInRoot

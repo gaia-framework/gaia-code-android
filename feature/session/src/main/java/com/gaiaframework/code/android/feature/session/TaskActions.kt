@@ -4,6 +4,7 @@ import com.gaiaframework.code.ActivityDetail
 import com.gaiaframework.code.CodeCommand
 import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeRoutine
+import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.QuestionResponse
 import com.gaiaframework.code.ReasoningChoice
 import com.gaiaframework.code.RunEntry
@@ -11,7 +12,11 @@ import com.gaiaframework.code.SessionPermissions
 import com.gaiaframework.code.ToolApproval
 import com.gaiaframework.code.ToolDecision
 import com.gaiaframework.code.canInspectCi
+import com.gaiaframework.code.sameWorkAs
+import com.gaiaframework.code.stopAndRefresh
 import com.gaiaframework.code.validReply
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 
 class TaskActions internal constructor(
     private val store: SessionStore,
@@ -300,12 +305,37 @@ class TaskActions internal constructor(
         }
     }
 
-    fun task(stop: Boolean = false) {
+    fun stop(rendered: CodeSession) {
+        val service = store.api ?: return
+        val selected = store.ui.selected ?: return
+        if (store.ui.busy || !rendered.stoppable || !selected.stoppable || !selected.sameWorkAs(rendered)) return
+
+        val command = CodeCommand.Stop(rendered)
+        store.once(onFailure = ::stopFailed) {
+            store.ui = store.ui.copy(stopState = StopState.REQUESTED)
+            // Do not hold the entire workspace busy for the timeout used by long-running checks.
+            val next = withTimeoutOrNull(20_000) { service.sessions.stopAndRefresh(command) } ?: throw IOException()
+            if (service !== store.api) return@once
+            store.update(next)
+        }
+    }
+
+    private fun stopFailed(error: Exception) {
+        val failure = error as? CodeFailure
+        if (failure != null && failure.status in 400..499 && failure.status !in setOf(408, 409)) {
+            store.ui = store.ui.copy(stopState = null)
+            store.handle(error)
+            return
+        }
+        // An ambiguous write must not disable automatic detail polling.
+        store.ui = store.ui.copy(stopState = StopState.UNCERTAIN)
+    }
+
+    fun task() {
         val service = store.api ?: return
         val s = store.ui.selected ?: return
-        if (stop && !s.stoppable) return
-        if (!stop && (store.ui.proposal != null || s.question != null && store.ui.access?.questions == true)) return
-        if (!stop && (!s.resumable || store.ui.dirty || store.ui.shell != null || store.ui.taskDraft.isBlank())) return
+        if (store.ui.proposal != null || s.question != null && store.ui.access?.questions == true) return
+        if (!s.resumable || store.ui.dirty || store.ui.shell != null || store.ui.taskDraft.isBlank()) return
         val prompt = store.ui.taskDraft.trim()
         val model = store.ui.access?.turnModel(store.ui.turnModel)
         val effort = store.ui.turnEffort
@@ -324,13 +354,11 @@ class TaskActions internal constructor(
                     it.permissions == permissions &&
                     it.allowDebug == allowDebug
             }
-        val c = if (stop) CodeCommand.Stop(s) else retry ?: CodeCommand.Turn(s, prompt, model, allowDebug, effort, permissions)
+        val command = retry ?: CodeCommand.Turn(s, prompt, model, allowDebug, effort, permissions)
         store.once {
-            if (c is CodeCommand.Turn) store.ui = store.ui.copy(attemptedTurn = c)
-            store.update(service.sessions.submit(c))
-            if (!stop &&
-                store.ui.taskDraft.trim() == prompt
-            ) {
+            store.ui = store.ui.copy(attemptedTurn = command)
+            store.update(service.sessions.submit(command))
+            if (store.ui.taskDraft.trim() == prompt) {
                 store.ui =
                     store.ui.copy(
                         taskDraft = "",

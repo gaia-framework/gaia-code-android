@@ -1,12 +1,15 @@
 package com.gaiaframework.code.android
 
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -67,18 +70,67 @@ class LabTest {
         bitmap.recycle()
     }
 
-    private fun connect() {
+    private fun connect(requiredId: String? = null) {
         val args = InstrumentationRegistry.getArguments()
         Assume.assumeTrue(args.containsKey("port"))
         compose.activityRule.scenario.onActivity { model = ViewModelProvider(it)[WorkbenchViewModel::class.java] }
         compose.onNodeWithText("Server URL").performTextReplacement("http://127.0.0.1:" + args.getString("port") + "/api/v1/")
-        compose.onNodeWithText("Pairing code").performTextInput(requireNotNull(args.getString("nonce")))
+        val code =
+            if (requiredId == null) {
+                requireNotNull(args.getString("nonce"))
+            } else {
+                val file = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "pair.tmp")
+                try {
+                    file.readText().trim()
+                } finally {
+                    file.delete()
+                }
+            }
+        compose.onNodeWithText("Pairing code").performTextInput(code)
         compose
             .onNodeWithText("Connect")
             .performScrollTo()
             .assertIsEnabled()
             .performClick()
-        ready { it.sessions.size == 1 }
+        ready { ui -> if (requiredId == null) ui.sessions.size == 1 else ui.sessions.any { it.id == requiredId } }
+    }
+
+    /** Only act on an explicit, disposable task on the developer's local test server. */
+    @Test fun stopRunningTask() {
+        val args = InstrumentationRegistry.getArguments()
+        val runner = InstrumentationRegistry.getInstrumentation()
+        Assume.assumeTrue(BuildConfig.DEBUG && runner.targetContext.packageName == "com.gaiaframework.code.android.qa.pass24")
+        Assume.assumeTrue(args.containsKey("stopTaskId") && args.containsKey("stopAttempt"))
+        val id = requireNotNull(args.getString("stopTaskId")).also { require(it.isNotBlank()) }
+        val attempt = requireNotNull(args.getString("stopAttempt")).also { require(it.isNotBlank()) }
+        connect(id)
+        step { navigation.selectId(id) }
+        ready { it.selected?.id == id }
+        val selected = requireNotNull(model.state.value.selected)
+        check(selected.stoppable && selected.attempt == attempt)
+
+        fun shot(name: String) {
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            File(runner.targetContext.cacheDir, "lab-$name.png").outputStream().use {
+                image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+
+        val stop = compose.onNodeWithContentDescription("Stop task")
+        stop.assertIsEnabled()
+        shot("running")
+        val beforeStop = model.state.value.selected
+        check(beforeStop?.attempt == attempt)
+        stop.performClick()
+        ready { it.selected?.active == false }
+        val result = requireNotNull(model.state.value.selected)
+        Assert.assertEquals(id, result.id)
+        Assert.assertEquals("stopped", result.state)
+        Assert.assertNull(result.queuedPrompt)
+        Assert.assertNull(result.approval)
+        Assert.assertNull(result.question)
+        stop.assertDoesNotExist()
+        shot("stopped")
     }
 
     private fun resize(tablet: Boolean) {

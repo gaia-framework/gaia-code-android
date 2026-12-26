@@ -6,6 +6,7 @@ import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ReviewScope
 import com.gaiaframework.code.android.core.model.FileBrowser
 import com.gaiaframework.code.canInspectCi
+import com.gaiaframework.code.sameWorkAs
 import com.gaiaframework.code.withSnapshot
 
 /** Refuse unrelated or older revisions. Keep edits pinned to their original file digest and task version. */
@@ -49,6 +50,13 @@ internal fun WorkbenchState.withSession(
         copy(
             hosted = status,
             selected = visible,
+            stopState =
+                when {
+                    stopState == null || previous == null || !next.stoppable -> null
+                    !next.sameWorkAs(previous) -> StopState.CHANGED
+                    stopState == StopState.CHANGED -> StopState.CHANGED
+                    else -> StopState.STILL_RUNNING
+                },
             reconnecting = false,
             checkout = verification,
             sessions = sessions.withSnapshot(summary),
