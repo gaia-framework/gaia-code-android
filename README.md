@@ -45,6 +45,45 @@ module. Only the app assembles the concrete HTTP and storage adapters.
 
 ### Conversation and session organization
 
+Open **Settings** to check your account and server, choose a light, dark or
+system theme and select a provider, model and voice for reading and calls
+independently. A missing provider, model or voice requires a new selection.
+Choices are stored on this device for the connected server and account.
+If the server omits the account, choices last for the current pairing only.
+Completed answers include copy, read aloud when available and an overflow
+menu for the specific run. Stop reading from the answer or the top bar.
+
+Tap the headphones in a task or in **New task** to review call access.
+Before starting, check the repository, coding model, permissions and any
+local worktree revision. Starting a call requests the microphone. The voice
+provider receives audio and task context. GAIA saves transcripts and assistant
+audio with the task. Say “Code task, …” to submit coding work, “Code status”
+for progress and “Code answer, …” for clarification. Use the requested phrase
+for eligible spoken approvals. Publishing still requires the visual flow.
+Mute or end a call from the bar at the top. You can review files, changes and
+other tabs within the same task without ending the call. You can change the
+theme and reading voice in Settings during a call. To change the calling voice
+or provider, end the current call first.
+When a spoken request creates a task, its conversation opens during the call.
+The original typed instructions stay in your draft. Existing calls
+use the task’s saved permissions. A one-turn debugging choice belongs to a
+typed request and cannot be granted to a call.
+
+Expand **Voice call** beside its date and time to review a transcript.
+**Call history** groups older messages saved without a call identifier.
+**Task status** is a receipt from the coding server, such as a queued
+follow-up. **Voice assistant** identifies a spoken answer. When both say
+the same thing they share one row with the original recording.
+
+The speaker beneath a voice response plays the saved audio. Tap the same
+control to stop, or use the stop icon in the toolbar if the recording has
+scrolled out of view. **Copy** copies the original text. The pencil adds
+text to your draft without submitting it. Unsent follow-ups survive switching
+tasks while connected. Disconnecting or closing the app clears those drafts.
+
+Leaving the task or backgrounding the app ends the call. Work already
+accepted by the coding agent can continue on the server.
+
 Tap **Working for** or **Worked for** to expand a turn’s progress updates.
 The latest group of tools stays visible. Expand a group to see files, line
 counts, commands and their status. Tap an edit to see its captured patch or

@@ -30,6 +30,7 @@ import com.gaiaframework.code.android.feature.session.permissionOptions
     draft: NewTask,
     busy: Boolean = false,
     error: String? = null,
+    call: (@Composable () -> Unit)? = null,
 ) {
     val valid = access.canCreate && access.targets.any { it.id == draft.targetId } && (draft.model == null || draft.model in access.models)
     EntryDialog(
@@ -48,6 +49,7 @@ import com.gaiaframework.code.android.feature.session.permissionOptions
         busy,
         valid,
         multiline = true,
+        trailing = call,
         details = {
             if (!valid) Text("Choose an available target and model.", color = MaterialTheme.colorScheme.error)
             if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
@@ -83,7 +85,11 @@ import com.gaiaframework.code.android.feature.session.permissionOptions
                         RadioButton(selected, null)
                         Column(Modifier.padding(start = 12.dp)) {
                             RepositoryIdentity(t.name, t.branch, t.host)
-                            if (t.local) Caption("Uses an approved local checkout. Only configured checks can run.")
+                            if (t.local) {
+                                Caption("Uses an approved local checkout. Only configured checks can run.")
+                            } else {
+                                Caption("GAIA runs this task in a separate checkout on the managed server.")
+                            }
                         }
                     }
                 }

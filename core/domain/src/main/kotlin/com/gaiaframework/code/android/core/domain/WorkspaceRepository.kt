@@ -3,6 +3,7 @@ package com.gaiaframework.code.android.core.domain
 import com.gaiaframework.code.CodeReview
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.CodeSessions
+import com.gaiaframework.code.CodeSpeech
 import com.gaiaframework.code.DebugRequest
 import com.gaiaframework.code.android.core.model.DebugLaunch
 import com.gaiaframework.code.android.core.model.DraftTarget
@@ -19,6 +20,7 @@ import com.gaiaframework.code.android.core.model.TerminalResult
 /** A single session-scoped repository. SDK actions share its authenticated transport. */
 interface WorkspaceRepository {
     val sessions: CodeSessions
+    val speech: CodeSpeech
 
     suspend fun pair(code: String): Grant
 

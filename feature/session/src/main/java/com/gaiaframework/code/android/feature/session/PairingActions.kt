@@ -147,6 +147,7 @@ class PairingActions internal constructor(
             store.applySnapshot(task, requireNotNull(verified))
             store.drafts.load()
         }
+        store.speech?.refresh()
     }
 
     fun disconnect() {

@@ -23,7 +23,10 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -31,6 +34,7 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -47,7 +51,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.gaiaframework.code.android.core.designsystem.Confirm
 import com.gaiaframework.code.android.core.designsystem.GaiaMark
@@ -60,10 +66,12 @@ import com.gaiaframework.code.android.feature.review.Changes
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
+import com.gaiaframework.code.android.feature.tasks.CallBar
 import com.gaiaframework.code.android.feature.tasks.EmptySessions
 import com.gaiaframework.code.android.feature.tasks.HostedChecks
 import com.gaiaframework.code.android.feature.tasks.LinkedTasksDialog
 import com.gaiaframework.code.android.feature.tasks.Navigation
+import com.gaiaframework.code.android.feature.tasks.NewTaskConversation
 import com.gaiaframework.code.android.feature.tasks.Questions
 import com.gaiaframework.code.android.feature.tasks.Routines
 import com.gaiaframework.code.android.feature.tasks.SessionActivity
@@ -81,11 +89,50 @@ import java.time.format.FormatStyle
     disconnect: () -> Unit,
 ) {
     val selected = ui.selected
+    val speech = model.speech
+    val audio = speech?.state?.collectAsStateWithLifecycle()?.value
+    var settings by remember { mutableStateOf(false) }
+    var voice by remember(selected?.id, ui.panel, ui.newTask?.targetId) { mutableStateOf(false) }
+    val call: (@Composable () -> Unit)? =
+        if (speech != null && audio?.callingChoice != null && !audio.active) {
+            {
+                Tool(Icons.Outlined.Headphones, "Voice calls") {
+                    speech.stopPlayback()
+                    speech.dismissProblem()
+                    voice = true
+                }
+            }
+        } else {
+            null
+        }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        voice = false
+        speech?.leave()
+    }
+    DisposableEffect(speech) { onDispose { speech?.leave() } }
     val navigationState = rememberLazyListState()
     var exit by remember { mutableStateOf(false) }
     var closeShell by remember(selected?.id, ui.shell?.id) { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val waiting = ui.newTask != null && audio?.active == true
+    val canShowCalls = selected != null && ui.newTask == null && ui.panel == Panel.TASK && audio?.catalog != null
+    LaunchedEffect(lifecycle, selected?.id, canShowCalls) {
+        if (canShowCalls) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                speech.loadHistory(automatic = true)
+            }
+        }
+    }
+    LaunchedEffect(audio?.active) {
+        if (audio?.active == true) voice = false
+    }
+    val destination = audio?.created
+    LaunchedEffect(destination, ui.newTask?.targetId, ui.busy, ui.error) {
+        if (destination != null && ui.newTask != null && !ui.busy && ui.error == null) {
+            model.navigation.openVoiceTask(destination)
+        }
+    }
     val shell = ui.shell != null && ui.panel == Panel.TERMINAL
     val visible = ui.visibleShell
     val refresh =
@@ -100,10 +147,20 @@ import java.time.format.FormatStyle
                 (requireNotNull(visible.idleTimeoutSeconds) * 500L).coerceIn(1_000L, 60_000L)
             ui.panel == Panel.LIVE && visible?.debug?.state == "running" -> 15_000L
             visible != null -> 1_000L
+            audio?.active == true && ui.newTask == null -> 3_000L
             selected?.active == true || selected?.compaction?.state == "compacting" -> 3_000L
             selected == null && ui.sessions.any { it.active } -> 5_000L
             else -> 15_000L
         }
+    var wasCalling by remember(selected?.id) { mutableStateOf(false) }
+    LaunchedEffect(audio?.active, selected?.id) {
+        val inCall = audio?.active == true && ui.newTask == null
+        val ended = wasCalling && !inCall
+        wasCalling = inCall
+        if (ended && selected != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            model.navigation.poll(forceDetail = true)
+        }
+    }
     LaunchedEffect(selected?.id, pollDelay, automatic?.sequence, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
@@ -132,30 +189,49 @@ import java.time.format.FormatStyle
         }
     }
     BackHandler(selected != null) { back() }
+    BackHandler(waiting) { speech?.hangUp() }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (selected != null) {
+            if (selected != null && !waiting) {
                 Tool(Icons.AutoMirrored.Outlined.ArrowBack, "Back", !ui.busy) { back() }
             } else {
                 GaiaMark(Modifier.padding(horizontal = 8.dp).size(28.dp))
             }
             Text(
-                selected?.title ?: "GAIA Code",
+                if (waiting) "New task" else selected?.title ?: "GAIA Code",
                 Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium,
             )
-            if (ui.supportsLinks) {
+            if (ui.supportsLinks && !waiting) {
                 Tool(Icons.AutoMirrored.Outlined.CompareArrows, "Linked tasks", ui.canLink) { model.linked.open() }
             }
-            Tool(Icons.Outlined.Refresh, "Refresh", !ui.busy) { model.navigation.refresh() }
-            Tool(Icons.AutoMirrored.Outlined.Logout, "Disconnect") { exit = true }
+            if (!waiting) Tool(Icons.Outlined.Refresh, "Refresh", !ui.busy) { model.navigation.refresh() }
+            if (speech != null) {
+                if (audio?.reading != null || audio?.replaying != null) {
+                    Tool(Icons.Outlined.StopCircle, "Stop audio", click = speech::stopPlayback)
+                }
+                Tool(Icons.Outlined.Settings, "Settings") { settings = true }
+            } else {
+                Tool(Icons.AutoMirrored.Outlined.Logout, "Disconnect") { exit = true }
+            }
         }
         Box(Modifier.fillMaxWidth().height(4.dp)) {
             if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         CheckoutNotice(ui.checkout)
+        if (speech != null && audio?.problem != null && !voice && !settings && selected != null) {
+            Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    audio.problem.orEmpty(),
+                    Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Tool(Icons.Outlined.Close, "Dismiss audio message") { speech.dismissProblem() }
+            }
+        }
         if (ui.reconnecting && ui.error == null) {
             Text(
                 "Reconnecting… Showing the last update.",
@@ -196,6 +272,12 @@ import java.time.format.FormatStyle
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            if (waiting) {
+                val targetId = requireNotNull(ui.newTask).targetId
+                val target = ui.access?.targets?.find { it.id == targetId }
+                NewTaskConversation(target?.name ?: "New task", audio, speech)
+                return@BoxWithConstraints
+            }
             val wide = maxWidth >= 800.dp
             Row(Modifier.fillMaxSize()) {
                 if (wide || selected == null) {
@@ -213,6 +295,17 @@ import java.time.format.FormatStyle
                     key(selected.id) {
                         Column(Modifier.weight(1f)) {
                             WorkspaceTabs(ui, model.editor::panel)
+                            if (audio?.active == true) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.CenterHorizontally)
+                                        .widthIn(max = 760.dp)
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                                ) {
+                                    CallBar(audio, speech)
+                                }
+                            }
                             SessionActivity(ui) { model.editor.panel(Panel.TASK) }
                             val reading = ui.panel == Panel.TASK || ui.panel == Panel.SIDE
                             val inset = if (reading) Modifier.widthIn(max = 760.dp) else Modifier
@@ -221,10 +314,20 @@ import java.time.format.FormatStyle
                                     .align(Alignment.CenterHorizontally)
                                     .then(inset)
                                     .fillMaxSize()
-                                    .padding(horizontal = 12.dp),
+                                    .padding(horizontal = if (reading) 16.dp else 12.dp),
                             ) {
                                 when (ui.panel) {
-                                    Panel.TASK -> Task(ui, model.tasks, model.review, model.editor::panel, selected, model.navigation)
+                                    Panel.TASK ->
+                                        Task(
+                                            ui,
+                                            model.tasks,
+                                            model.review,
+                                            model.editor::panel,
+                                            selected,
+                                            model.navigation,
+                                            speech,
+                                            call,
+                                        )
                                     Panel.CHANGES -> Changes(ui, model.review, selected)
                                     Panel.FILES -> Files(ui, model.editor)
                                     Panel.TERMINAL -> Terminal(ui, model.editor)
@@ -247,6 +350,21 @@ import java.time.format.FormatStyle
         }
     }
     val catalog = ui.catalog
+    if (speech != null && audio != null) {
+        if (settings) {
+            SpeechSettings(ui.server, audio, speech, { settings = false }) {
+                settings = false
+                exit = true
+            }
+        }
+        if (voice && !audio.active && (selected != null || ui.newTask != null)) {
+            ConfirmVoiceCall(ui, audio, speech) {
+                voice = false
+                speech.dismissProblem()
+                if (ui.newTask != null) speech.leave()
+            }
+        }
+    }
     val access = ui.access
     if (catalog != null && access != null) {
         val workflow = ui.workflow
@@ -266,7 +384,19 @@ import java.time.format.FormatStyle
     }
     ui.linked?.let { LinkedTasksDialog(ui, it, model.linked) }
     ui.hosted?.let { HostedChecks(it, selected?.commitSha, model.tasks::inspectCi) }
-    ui.newTask?.let { Start(requireNotNull(ui.access), model.tasks, it, ui.busy, ui.error) }
+    if (!voice && !waiting && (destination == null || ui.error != null)) {
+        ui.newTask?.let {
+            val canCall = audio?.callingChoice != null
+            Start(
+                requireNotNull(ui.access),
+                model.tasks,
+                it,
+                ui.busy,
+                ui.error ?: audio?.problem,
+                call.takeIf { canCall },
+            )
+        }
+    }
     if (exit) {
         val detail = "This revokes the pairing and removes local file drafts."
         Confirm("Disconnect from GAIA Code?", "$detail Server tasks will continue.", "Disconnect", { exit = false }, disconnect)

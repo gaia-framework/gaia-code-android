@@ -1,0 +1,223 @@
+package com.gaiaframework.code.android.feature.tasks
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.CallEnd
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.gaiaframework.code.android.core.designsystem.Caption
+import com.gaiaframework.code.android.core.designsystem.Tool
+import com.gaiaframework.code.android.feature.session.CallStatus
+import com.gaiaframework.code.android.feature.session.SpeechActions
+import com.gaiaframework.code.android.feature.session.SpeechState
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+@Composable
+fun CallBar(
+    state: SpeechState,
+    actions: SpeechActions,
+) {
+    val label =
+        when (state.status) {
+            CallStatus.IDLE -> return
+            CallStatus.CONNECTING -> "Connecting…"
+            CallStatus.LIVE -> if (state.muted) "Microphone muted" else "In call"
+            CallStatus.ENDING -> "Ending call…"
+        }
+    val choice = state.callingChoice
+    val model = choice?.let { state.catalog?.calls?.find(it::matches) }
+    val voice = model?.voices?.find { it.id == choice.voice }
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Headphones, null)
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                Text(label, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleSmall)
+                if (voice != null) {
+                    Text(voice.label, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Tool(
+                if (state.muted) Icons.Outlined.MicOff else Icons.Outlined.Mic,
+                if (state.muted) "Unmute" else "Mute",
+                state.status == CallStatus.LIVE,
+                actions::mute,
+            )
+            FilledIconButton(
+                onClick = actions::hangUp,
+                enabled = state.status != CallStatus.ENDING,
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.error),
+            ) {
+                Icon(Icons.Outlined.CallEnd, "End call")
+            }
+        }
+    }
+}
+
+@Composable
+fun NewTaskConversation(
+    repository: String,
+    state: SpeechState,
+    actions: SpeechActions,
+) {
+    val list = rememberLazyListState()
+    val rows = remember(state.messages) { state.messages.callLines() }
+    LaunchedEffect(rows.lastOrNull()?.key) {
+        if (rows.isNotEmpty()) list.scrollToItem(rows.size)
+    }
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CallBar(state, actions)
+        LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Text(repository, style = MaterialTheme.typography.titleMedium)
+                Caption(if (state.created == null) "Say “Code task, …” to start coding." else "Opening the new task…")
+            }
+            callRows(rows, state, actions, null)
+        }
+    }
+}
+
+internal fun LazyListScope.callRows(
+    rows: List<CallLine>,
+    state: SpeechState,
+    actions: SpeechActions,
+    draft: ((String) -> Unit)?,
+) {
+    items(rows, key = { "voice-" + it.key }) { line ->
+        val message = line.source
+        val self = message.speaker == "user"
+        val whenSpoken = message.at?.let { spokenAt(it, withDate = false) }
+        Box(Modifier.fillMaxWidth(), contentAlignment = if (self) Alignment.TopEnd else Alignment.TopStart) {
+            Surface(
+                modifier = if (self) Modifier.padding(start = 28.dp) else Modifier,
+                shape = if (self) MaterialTheme.shapes.large else RectangleShape,
+                color = if (self) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
+                    modifier = if (self) Modifier.padding(horizontal = 14.dp, vertical = 10.dp) else Modifier,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val speaker =
+                        if (self) {
+                            "You · Voice"
+                        } else if (line.receipt) {
+                            "Task status"
+                        } else {
+                            "Voice assistant"
+                        }
+                    Caption(speaker + (whenSpoken?.let { " · $it" } ?: ""))
+                    SelectionContainer {
+                        val style = MaterialTheme.typography.bodyMedium
+                        if (self) Text(line.text, style = style) else AnswerText(line.text, style)
+                    }
+                    if (!self || (!state.active && draft != null)) {
+                        FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                            if (!self && line.text.isNotBlank()) {
+                                CopyText(if (line.receipt) "Copy task status" else "Copy voice reply", line.text)
+                            }
+                            if (!self && message.clip) {
+                                ReplyAudioButton(
+                                    playing = state.replaying == message.id,
+                                    enabled = !state.active,
+                                    playLabel = "Play original voice reply",
+                                    stopLabel = "Stop original voice reply",
+                                    stop = actions::stopPlayback,
+                                ) { actions.replay(message) }
+                            }
+                            if (!state.active && draft != null && line.text.isNotBlank()) {
+                                Tool(Icons.Outlined.Edit, "Add to draft") { draft(line.text) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun spokenAt(
+    at: String,
+    withDate: Boolean = true,
+): String? =
+    remember(at, withDate) {
+        runCatching {
+            val format =
+                if (withDate) {
+                    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
+                } else {
+                    DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+                }
+            format.withZone(ZoneId.systemDefault()).format(Instant.parse(at))
+        }.getOrNull()
+    }
+
+@Composable
+internal fun CallDisclosure(
+    label: String,
+    expanded: Boolean,
+    startedAt: String? = null,
+    toggle: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = toggle)
+            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Outlined.Headphones, null)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            startedAt?.let { spokenAt(it) }?.let { Caption(it) }
+        }
+        Icon(if (expanded) Icons.Outlined.KeyboardArrowDown else Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
+    }
+}

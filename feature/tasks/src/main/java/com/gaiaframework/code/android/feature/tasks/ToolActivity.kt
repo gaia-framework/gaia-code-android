@@ -176,7 +176,7 @@ private fun Modifier.disclose(
     if (open) key(run, entry) { EntryDetail(run, entry, model) }
 }
 
-@Composable private fun CopyText(
+@Composable internal fun CopyText(
     label: String,
     text: String,
 ) {

@@ -4,6 +4,7 @@ import com.gaiaframework.code.Checkout
 import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.android.core.domain.GrantVault
+import com.gaiaframework.code.android.core.domain.SpeechDevice
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.core.model.DebugLaunch
 import kotlinx.coroutines.CancellationException
@@ -18,15 +19,36 @@ import java.time.Instant
 internal class SessionStore(
     val scope: CoroutineScope,
     now: () -> Instant = Instant::now,
+    device: SpeechDevice? = null,
 ) {
+    val speech = device?.let { SpeechActions(this, it) }
     private val value = MutableStateFlow(WorkbenchState())
     val state = value.asStateFlow()
     var ui: WorkbenchState
         get() = value.value
         set(v) {
+            val previous = value.value
+            val changedTask =
+                previous.selected?.id != v.selected?.id ||
+                    previous.newTask?.targetId != v.newTask?.targetId
+            if (changedTask) {
+                speech?.leave()
+            } else if (previous.panel != v.panel) {
+                // A call belongs to the task. Only one-off playback belongs to a panel.
+                speech?.stopPlayback()
+            }
             value.value = v
         }
+
+    // Keep unsent follow-ups in this pairing only. Permissions and one-turn overrides never travel with them.
+    private val unsent = mutableMapOf<Pair<String, String?>, String>()
+
     var api: WorkspaceRepository? = null
+        set(next) {
+            if (field !== next) unsent.clear()
+            field = next
+        }
+
     private var operation: Job? = null
     var fileRead: Job? = null
     val lifetime = PairingLifetime(this, now)
@@ -38,6 +60,7 @@ internal class SessionStore(
 
     fun clear(message: String? = null) {
         generation++
+        speech?.clear()
         drafts.cancel()
         launches.clear()
         pendingSelection = null
@@ -100,18 +123,42 @@ internal class SessionStore(
             )
     }
 
+    private fun rememberPrompt() {
+        val selected = ui.selected ?: return
+        if (ui.taskDraft.isNotBlank()) unsent[selected.id to selected.targetId] = ui.taskDraft
+    }
+
     fun clearSelection() {
+        rememberPrompt()
         fileRead?.cancel()
-        ui =
-            WorkbenchState(
-                access = ui.access,
-                pairingEnds = ui.pairingEnds,
-                server = ui.server,
-                sessions = ui.sessions,
-                projects = ui.projects,
-                busy = ui.busy,
-                browser = ui.browser,
-            )
+        ui = withoutSelection()
+    }
+
+    private fun withoutSelection() =
+        WorkbenchState(
+            access = ui.access,
+            pairingEnds = ui.pairingEnds,
+            server = ui.server,
+            sessions = ui.sessions,
+            projects = ui.projects,
+            busy = ui.busy,
+            browser = ui.browser,
+        )
+
+    /** Bind a voice-created task in one transition, keeping only that call and the unsent draft. */
+    suspend fun adoptVoiceTask(
+        session: CodeSession,
+        draft: NewTask,
+    ): Boolean {
+        val service = api ?: return false
+        val verification = service.sessions.checkout(session, ui.access)
+        val call = speech?.state?.value ?: return false
+        if (api !== service || ui.newTask != draft || session.id != call.created || session.targetId != draft.targetId) return false
+        fileRead?.cancel()
+        rememberPrompt()
+        value.value = withoutSelection().withSession(session, verification).copy(taskDraft = draft.prompt)
+        drafts.load()
+        return true
     }
 
     suspend fun select(session: CodeSession?) {
@@ -132,7 +179,9 @@ internal class SessionStore(
         next: CodeSession,
         verification: Checkout,
     ) {
-        val updated = ui.withSession(next, verification)
+        val restored = if (ui.selected == null) unsent.remove(next.id to next.targetId) else null
+        val current = if (restored == null) ui else ui.copy(taskDraft = restored)
+        val updated = current.withSession(next, verification)
         if (ui.selected?.version != next.version) fileRead?.cancel()
         ui = updated
     }

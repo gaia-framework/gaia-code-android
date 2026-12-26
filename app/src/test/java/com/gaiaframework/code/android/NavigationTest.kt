@@ -99,6 +99,29 @@ class NavigationTest : WorkbenchFixture() {
             assertTrue(requests.isEmpty())
         }
 
+    @Test fun unsentPromptSurvivesTaskNavigationOnlyWithinTheSamePairing() =
+        runTest {
+            val model = WorkbenchViewModel(HttpConnections)
+            val backend = service { _, _ -> CodeReply(204, "") }
+            model.pairing.signIn(backend, "local", "demo")
+            model.tasks.draft("Unsent while talking")
+            model.navigation.selectId(null)
+            assertEquals("", model.state.value.taskDraft)
+            model.navigation.selectId("demo")
+            assertEquals("Unsent while talking", model.state.value.taskDraft)
+
+            model.tasks.draft("")
+            model.navigation.selectId(null)
+            model.navigation.selectId("demo")
+            assertEquals("", model.state.value.taskDraft)
+
+            model.tasks.draft("This must never cross accounts")
+            model.navigation.selectId(null)
+            model.pairing.disconnect()
+            model.pairing.signIn(backend, "local", "demo")
+            assertEquals("", model.state.value.taskDraft)
+        }
+
     @Test fun revocationOverridesAnEarlierRefreshFailure() =
         runTest {
             for (denied in listOf(401, 403)) {

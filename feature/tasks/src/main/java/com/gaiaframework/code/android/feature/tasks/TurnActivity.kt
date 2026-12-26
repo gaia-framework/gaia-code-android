@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Terminal
@@ -25,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +46,7 @@ import com.gaiaframework.code.RunActivity
 import com.gaiaframework.code.RunEntry
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.core.designsystem.Tool
+import com.gaiaframework.code.android.feature.session.SpeechActions
 import com.gaiaframework.code.android.feature.session.TaskActions
 
 @Composable internal fun ConversationTurn(
@@ -50,6 +54,8 @@ import com.gaiaframework.code.android.feature.session.TaskActions
     working: Boolean,
     model: TaskActions,
     canOpenFile: Boolean,
+    index: Int,
+    speech: SpeechActions?,
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Prompt(turn.prompt)
@@ -63,11 +69,51 @@ import com.gaiaframework.code.android.feature.session.TaskActions
             if (answer == null) Caption("Skipped") else Prompt(answer)
         }
         if (turn.summary.isNotBlank()) {
-            SelectionContainer { Text(turn.summary, style = MaterialTheme.typography.bodyLarge) }
+            Column {
+                SelectionContainer { AnswerText(turn.summary, MaterialTheme.typography.bodyLarge) }
+                if (!working) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CopyText("Copy answer", turn.summary)
+                        if (speech != null) AnswerPlayback(speech, index)
+                        if (run != null) RunMenu(run, turn)
+                    }
+                }
+            }
         }
         run?.entries?.lastOrNull { it.kind == "compaction" }?.let {
             CompactionMarker(it.text)
         }
+    }
+}
+
+@Composable private fun AnswerPlayback(
+    speech: SpeechActions,
+    index: Int,
+) {
+    val state by speech.state.collectAsState()
+    if (state.reading == index || state.readingChoice != null) {
+        ReplyAudioButton(
+            playing = state.reading == index,
+            enabled = !state.active && !state.loading,
+            playLabel = "Read aloud",
+            stopLabel = "Stop reading",
+            stop = speech::stopPlayback,
+        ) { speech.read(index) }
+    }
+}
+
+@Composable internal fun ReplyAudioButton(
+    playing: Boolean,
+    enabled: Boolean,
+    playLabel: String,
+    stopLabel: String,
+    stop: () -> Unit,
+    play: () -> Unit,
+) {
+    if (playing) {
+        Tool(Icons.Filled.StopCircle, stopLabel, click = stop)
+    } else {
+        Tool(Icons.AutoMirrored.Outlined.VolumeUp, playLabel, enabled, play)
     }
 }
 
@@ -131,7 +177,7 @@ import com.gaiaframework.code.android.feature.session.TaskActions
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, trackColor = MaterialTheme.colorScheme.surfaceVariant)
         }
         Disclosure(elapsedLabel(run, active), expanded, showSteps, Modifier.weight(1f), toggle)
-        RunMenu(run, turn)
+        if (turn.summary.isBlank() || active) RunMenu(run, turn)
     }
 }
 

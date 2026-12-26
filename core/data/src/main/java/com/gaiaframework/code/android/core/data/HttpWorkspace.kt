@@ -4,6 +4,7 @@ import com.gaiaframework.code.CodeClient
 import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeReview
 import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.CodeSpeech
 import com.gaiaframework.code.CodeTransport
 import com.gaiaframework.code.DebugRequest
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
@@ -38,6 +39,7 @@ class HttpWorkspace(
     private val transport: CodeTransport,
 ) : WorkspaceRepository {
     override val sessions = CodeClient(transport)
+    override val speech = CodeSpeech(transport)
     private val json = Json { ignoreUnknownKeys = true }
 
     private suspend inline fun <reified T> fetch(

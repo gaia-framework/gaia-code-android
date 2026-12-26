@@ -47,6 +47,7 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
     session: CodeSession,
     ui: WorkbenchState,
     model: TaskActions,
+    call: (@Composable () -> Unit)?,
 ) {
     val request = ui.proposal
     val question = session.question?.takeIf { ui.access?.questions == true && request == null }
@@ -93,10 +94,11 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
             isError = length > 4000,
             maxLines = 4,
             shape = MaterialTheme.shapes.large,
+            trailingIcon = call,
         )
         if (length > 4000) Text("Use up to 4,000 characters.", color = MaterialTheme.colorScheme.error)
     }
-    if (composing || session.stoppable || context != null) {
+    if (composing || session.stoppable || context != null || call != null) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 val access = ui.access
@@ -120,6 +122,7 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
                 }
             }
             if (latest != null && context != null) ContextButton(latest, context)
+            if (!composing) call?.invoke()
             if (session.stoppable) {
                 FilledIconButton(
                     onClick = { model.task(stop = true) },

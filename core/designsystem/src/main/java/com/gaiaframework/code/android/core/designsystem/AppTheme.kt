@@ -17,8 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-@Composable fun AppTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+@Composable fun AppTheme(
+    dark: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
     val context = LocalContext.current
     val colors =
         when {

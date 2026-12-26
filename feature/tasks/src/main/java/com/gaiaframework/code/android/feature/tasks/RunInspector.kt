@@ -145,6 +145,7 @@ internal fun elapsed(
                     Text("Entire run", style = MaterialTheme.typography.titleSmall)
                 }
                 RunField("Status", run.status.replaceFirstChar { it.uppercase() })
+                RunField("Run ID", run.id)
                 model?.takeIf { it.isNotBlank() }?.let { RunField("Model", it) }
                 effort?.takeIf { it.isNotBlank() }?.let { RunField("Reasoning effort", effortName(it)) }
                 RunField("Started", dateTime(run.startedAt, stamp))

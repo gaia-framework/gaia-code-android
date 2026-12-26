@@ -22,8 +22,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,6 +39,8 @@ import com.gaiaframework.code.android.feature.review.PatchView
 import com.gaiaframework.code.android.feature.session.NavigationActions
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.ReviewActions
+import com.gaiaframework.code.android.feature.session.SpeechActions
+import com.gaiaframework.code.android.feature.session.SpeechState
 import com.gaiaframework.code.android.feature.session.TaskActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.canInspectCi
@@ -49,6 +53,8 @@ import com.gaiaframework.code.patches
     onPanel: (Panel) -> Unit,
     s: CodeSession,
     navigation: NavigationActions,
+    speech: SpeechActions?,
+    call: (@Composable () -> Unit)?,
 ) {
     ui.restore?.takeIf { ui.canRestore }?.let { decision ->
         val stale = decision.task != s
@@ -71,17 +77,19 @@ import com.gaiaframework.code.patches
         )
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val audio = speech?.state?.collectAsState()?.value
+        val inCall = audio?.active == true
         val available = maxHeight
         Column {
-            TaskTranscript(s, ui, model, navigation, review, onPanel, Modifier.weight(1f))
+            TaskTranscript(s, ui, model, navigation, review, onPanel, speech, audio, Modifier.weight(1f))
             Column(
                 Modifier
-                    .heightIn(max = available * 0.68f)
+                    .heightIn(max = available * if (inCall) 0.5f else 0.68f)
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                TaskComposer(s, ui, model)
+                TaskComposer(s, ui, model, if (inCall) null else call)
             }
         }
     }
@@ -94,10 +102,27 @@ import com.gaiaframework.code.patches
     navigation: NavigationActions,
     review: ReviewActions,
     onPanel: (Panel) -> Unit,
+    speech: SpeechActions?,
+    audio: SpeechState?,
     modifier: Modifier,
 ) {
     val state = rememberLazyListState(initialFirstVisibleItemIndex = if (s.history.size > 1) s.history.size else 0)
     var turns by remember(s.id) { mutableIntStateOf(s.history.size) }
+    val messages = audio?.messages.orEmpty()
+    val start =
+        remember(messages, audio?.firstLiveId) {
+            messages.liveStart(audio?.firstLiveId)
+        }
+    val saved = remember(messages, start) { messages.take(start).callGroups() }
+    val recent = remember(messages, start) { messages.drop(start).callLines() }
+    var expandedCalls by remember(s.id) { mutableStateOf(emptySet<String>()) }
+    var showRecent by remember(s.id, audio?.firstLiveId) { mutableStateOf(true) }
+    LaunchedEffect(audio?.active, recent.lastOrNull()?.key) {
+        if (audio?.active == true) {
+            val header = saved.sumOf { 1 + if (it.key in expandedCalls) it.lines.size else 0 }
+            state.scrollToItem(s.history.size + 1 + header + recent.lastIndex.coerceAtLeast(0))
+        }
+    }
     LaunchedEffect(s.history.size) {
         val visible = state.layoutInfo.visibleItemsInfo
         val lastVisible = visible.lastOrNull()?.index ?: 0
@@ -108,7 +133,7 @@ import com.gaiaframework.code.patches
         modifier.fillMaxWidth(),
         state = state,
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(vertical = 4.dp),
+        contentPadding = PaddingValues(top = if (audio?.active == true) 10.dp else 4.dp, bottom = 4.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -127,9 +152,41 @@ import com.gaiaframework.code.patches
                 working = s.active && index == s.history.lastIndex,
                 model,
                 canOpenFile = ui.interactive && ui.verified && !ui.busy && ui.shell == null,
+                index = index,
+                speech = speech,
             )
         }
         val latest = s.history.lastOrNull()
+        if (speech != null && audio != null) {
+            val draft: ((String) -> Unit)? =
+                if ((s.resumable || s.canQueue) && s.question == null && ui.proposal == null && s.queuedPrompt == null && !ui.busy) {
+                    { text -> model.draft(listOf(ui.taskDraft, text).filter { it.isNotBlank() }.joinToString("\n")) }
+                } else {
+                    null
+                }
+            for (group in saved) {
+                val expanded = group.key in expandedCalls
+                item(key = group.key) {
+                    CallDisclosure(
+                        if (group.callId == null) "Call history" else "Voice call",
+                        expanded,
+                        group.startedAt,
+                    ) {
+                        expandedCalls = if (expanded) expandedCalls - group.key else expandedCalls + group.key
+                    }
+                }
+                if (expanded) callRows(group.lines, audio, speech, draft)
+            }
+            if (audio.active && recent.isEmpty()) {
+                item(key = "voice-ready") { Caption("Say “Code status” for progress or “Code answer, …” to reply.") }
+            }
+            if (!audio.active && recent.isNotEmpty()) {
+                item(key = "recent-call") {
+                    CallDisclosure("Voice call", showRecent, recent.firstNotNullOfOrNull { it.source.at }) { showRecent = !showRecent }
+                }
+            }
+            if (audio.active || showRecent) callRows(recent, audio, speech, draft)
+        }
         val current = s.message?.takeIf { it.isNotBlank() && it != latest?.summary }
         if (current != null && (!s.active || latest?.activity == null)) item { Text(current) }
         if (s.state == "blocked") {

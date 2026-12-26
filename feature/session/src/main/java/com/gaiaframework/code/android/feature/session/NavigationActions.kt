@@ -61,6 +61,19 @@ class NavigationActions internal constructor(
 
     fun refresh() = reconcile(null)
 
+    /** Open only the task returned for this draft and preserve typed instructions for manual review. */
+    fun openVoiceTask(id: String) {
+        val draft = store.ui.newTask ?: return
+        val service = store.api ?: return
+        if (store.ui.busy || store.ui.dirty || store.ui.shell != null) return
+        store.once {
+            val result = service.sessions.detail(id)
+            if (service !== store.api || store.ui.newTask != draft) return@once
+            if (result.targetId != draft.targetId) throw CodeFailure(409)
+            if (store.adoptVoiceTask(result, draft)) loadList(service)
+        }
+    }
+
     internal fun reconcile(
         requested: String?,
         foreground: Boolean = false,
@@ -168,12 +181,14 @@ class NavigationActions internal constructor(
         }
     }
 
-    suspend fun poll() {
+    suspend fun poll(forceDetail: Boolean = false) {
         val service = store.api ?: return
         val s = store.ui.selected
         if (store.ui.busy) return
         // Even the task list, a completed task or an open error can outlive a revoked pairing.
-        if (s == null || store.ui.error != null || !s.needsDetail()) {
+        val call = store.speech?.state?.value
+        val voiceActive = call?.active == true && store.ui.newTask == null
+        if (s == null || store.ui.error != null || (!forceDetail && !voiceActive && !s.needsDetail())) {
             try {
                 val before = store.ui
                 val access = service.sessions.capabilities()

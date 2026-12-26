@@ -21,6 +21,7 @@ dependencies {
     implementation(project(":feature:review"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material)
+    implementation(libs.markdown.core)
     implementation(libs.compose.icons)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

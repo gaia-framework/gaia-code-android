@@ -4,6 +4,53 @@ The [module catalog](README.md#architecture) lists the eleven Gradle modules and
 
 ## Conversation
 
+### Speech, voice calls and delegation
+
+The paired Android repository creates a Kotlin `CodeSpeech` client on its
+existing authenticated transport. `SpeechActions` owns discovery, playback
+and call state in a separate flow so media does not block task actions.
+`AndroidSpeechDevice` stores only theme and provider selections under a
+server/account key. Read aloud requests a saved turn by index and plays its
+parts sequentially. Replay requests the saved clip by message ID. Both use
+an in-memory media source. No audio or transcript is stored in preferences.
+
+`VoiceStream` exchanges 24 kHz mono PCM16 in 120 ms blocks. Only one exchange
+can run at a time. A transport failure allows one retry with the same body and
+sequence. Service rejections never trigger a retry. Mute releases capture
+and drops queued input. Playback is bounded and interruption clears pending
+output. The call bar stays visible across the current task’s tabs. Switching
+tabs stops playback of individual clips without ending the call. Leaving
+the task, losing focus, disconnecting or backgrounding closes audio.
+The controller attempts a bounded server stop even after local cancellation.
+The Android runtime permission prompt only follows an explicit call start.
+
+A call binds to one existing task or one validated new-task selection. The
+new-task selection includes the authorized target, coding model, supported
+reasoning, eligible session permissions and active project. A local target
+also requires a fresh inspected base. Voice commands and approvals execute
+on the server. The client never interprets a transcript as consent. The
+session store validates the returned task ID, target and checkout before
+moving the conversation to that task with the call and unsent draft intact.
+Changing tasks outside this transition disconnects the audio.
+
+The conversation renders call messages lazily alongside the working timeline.
+During a call, the pinned controls sit above the scroll area so ordinary
+question, approval and composer actions remain available. Saved calls are
+collapsed on reopening. A public call identifier groups messages independently
+of the live transport. A stable sort by spoken time keeps late transcripts in
+order. When adjacent status and spoken messages in that call differ only by
+whitespace and are within 30 seconds of each other, they share a row.
+The server's text and formatting are retained. The actual recording ID stays
+available to replay. The original messages are never rewritten. Shared audio
+buttons use distinct accessibility labels for reading a task summary and
+playing a saved reply. The latter sends only the session ID and assistant
+message ID. A cancelled exchange cannot attach transcripts or a task to the
+next conversation. An orderly remote close drains the playback queue while
+a local hangup interrupts it. In-memory follow-up drafts belong to a single
+pairing and task. Changing the pairing clears them.
+
+### Activity and task permissions
+
 The session detail is the source of truth for turn activity. The transcript
 shows progress and tool descriptions separately from optional public summaries.
 The composer uses only the last turn’s request snapshot. Run totals have

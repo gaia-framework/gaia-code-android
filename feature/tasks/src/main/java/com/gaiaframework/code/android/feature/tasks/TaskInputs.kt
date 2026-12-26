@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
     valid: Boolean = true,
     multiline: Boolean = false,
     details: @Composable () -> Unit = {},
+    trailing: (@Composable () -> Unit)? = null,
     accept: () -> Unit,
 ) {
     AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(title) }, text = {
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.dp
                 singleLine = !multiline,
                 minLines = if (multiline) 3 else 1,
                 maxLines = if (multiline) 6 else 1,
+                trailingIcon = trailing,
             )
         }
     }, confirmButton = {
