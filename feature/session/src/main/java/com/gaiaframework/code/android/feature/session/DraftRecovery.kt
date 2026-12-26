@@ -39,6 +39,7 @@ internal class DraftRecovery(
     }
 
     suspend fun load() {
+        store.answers.load()
         val vault = store.vault?.takeIf { it.present } ?: return
         val target = store.ui.draftTarget ?: return
         // An active task can return to review in place. Prepare recovery once

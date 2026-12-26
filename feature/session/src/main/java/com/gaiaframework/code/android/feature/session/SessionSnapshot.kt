@@ -39,6 +39,14 @@ internal fun WorkbenchState.withSession(
     val summary = visible.asSummary()
     val status = hosted?.takeIf { visible.canInspectCi(access) && it.sha == visible.pushed }
     val sameQuestion = access?.questions == true && next.question != null && previous?.question?.id == next.question?.id
+    val group =
+        next.question?.takeIf { access?.questions == true && access.groupedQuestions && it.items != null }?.let { question ->
+            if (previous?.targetId == next.targetId && questionDrafts != null) {
+                questionDrafts.sync(question)
+            } else {
+                QuestionDrafts.start(question)
+            }
+        }
     val queueConfirmed =
         attemptedQueue != null &&
             attemptedQueue.session.attempt == next.attempt &&
@@ -61,6 +69,7 @@ internal fun WorkbenchState.withSession(
             checkout = verification,
             sessions = sessions.withSnapshot(summary),
             agentReply = if (sameQuestion) agentReply else "",
+            questionDrafts = group,
             answerPending = false,
             decisionPending = false,
             taskDraft = if (queueConfirmed) "" else taskDraft,

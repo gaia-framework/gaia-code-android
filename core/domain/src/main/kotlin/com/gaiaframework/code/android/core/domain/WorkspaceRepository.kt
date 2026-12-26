@@ -13,6 +13,7 @@ import com.gaiaframework.code.android.core.model.FileBrowser
 import com.gaiaframework.code.android.core.model.FilePage
 import com.gaiaframework.code.android.core.model.Grant
 import com.gaiaframework.code.android.core.model.GrantValidity
+import com.gaiaframework.code.android.core.model.QuestionDraft
 import com.gaiaframework.code.android.core.model.Shell
 import com.gaiaframework.code.android.core.model.Source
 import com.gaiaframework.code.android.core.model.TerminalResult
@@ -140,6 +141,13 @@ interface GrantVault {
     ) = Unit
 
     suspend fun readDrafts(target: DraftTarget): List<EditorDraft> = emptyList()
+
+    suspend fun saveAnswers(
+        target: DraftTarget,
+        draft: QuestionDraft?,
+    ) = Unit
+
+    suspend fun readAnswers(target: DraftTarget): QuestionDraft? = null
 
     fun forget()
 }

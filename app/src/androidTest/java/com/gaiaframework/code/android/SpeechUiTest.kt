@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -287,6 +288,79 @@ class SpeechUiTest {
         compose.waitUntil(5000) { fixture.stops == 1 && media.focus.get() == 0 }
     }
 
+    @Test fun spokenAnswersAdvanceToReviewWithoutSending() {
+        fixture.pending = "group"
+        open()
+        compose.waitUntil(5000) { !actions.state.value.loadingHistory }
+        compose.runOnIdle { actions.start() }
+        compose.waitUntil(5000) { actions.state.value.status == CallStatus.LIVE }
+        compose.onNodeWithText("1 of 3").assertIsDisplayed()
+        compose.onNodeWithText("Next").assertIsDisplayed()
+        capture("voice-group-start")
+
+        compose.runOnIdle {
+            fixture.pending = "groupVoice"
+            runBlocking { model.navigation.poll(forceDetail = true) }
+        }
+        compose.onNodeWithText("Review answers").assertIsDisplayed()
+        compose.onNodeWithText("Local").assertIsDisplayed()
+        compose.onNodeWithText("Unit tests").assertIsDisplayed()
+        compose.onNodeWithText("Skipped").assertIsDisplayed()
+        compose.onNodeWithText("Submit all").assertIsDisplayed()
+        capture("voice-group-review")
+        compose.onNodeWithContentDescription("End call").performClick()
+        compose.waitUntil(5000) { !actions.state.value.active }
+        check(
+            !fixture.groupSubmitted &&
+                model.state.value.questionDrafts
+                    ?.reviewing == true,
+        )
+    }
+
+    @Test fun voiceDraftsMergeWithoutReplacingLocalEditsAndEndCallLeavesTheGroupOpen() {
+        fixture.pending = "group"
+        open()
+        compose.waitUntil(5000) { !actions.state.value.loadingHistory }
+        compose.runOnIdle { actions.start() }
+        compose.waitUntil(5000) { actions.state.value.status == CallStatus.LIVE }
+        compose.onNodeWithText("1 of 3").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Open full question").performScrollTo().performClick()
+        compose.onNodeWithText("Voice commands").performScrollTo().performClick()
+        compose.onNodeWithText("Say “Code answer”", substring = true).performScrollTo().assertIsDisplayed()
+        capture("voice-group-help", true)
+        compose.onNodeWithText("Hide voice commands").performScrollTo().performClick()
+        compose.onNodeWithText("Your reply").performScrollTo().performTextReplacement("Staging")
+        compose.runOnIdle {
+            fixture.pending = "groupVoice"
+            runBlocking { model.navigation.poll(forceDetail = true) }
+        }
+        compose.onNodeWithText("Staging").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Use voice draft").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Voice draft · Local").assertIsDisplayed()
+        capture("voice-group-conflict", true)
+        compose.onNodeWithText("Review answers").performScrollTo().performClick()
+        compose.onNodeWithText("Staging").assertIsDisplayed()
+        compose.onNodeWithText("Unit tests").assertIsDisplayed()
+        compose.onNodeWithText("Skipped").assertIsDisplayed()
+        compose.onNodeWithText("Submit all").performScrollTo().assertIsDisplayed()
+        capture("voice-group-merged", true)
+        compose.onNode(hasContentDescription("Mute") and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
+        compose.waitUntil(5000) { actions.state.value.muted }
+        compose.onNode(hasContentDescription("End call") and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
+        compose.waitUntil(5000) { !actions.state.value.active && media.focus.get() == 0 }
+        compose.onNodeWithText("Submit all").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Edit answer 1").performScrollTo().performClick()
+        compose.onNodeWithText("Use voice draft").performScrollTo().performClick()
+        compose.onNodeWithText("Local").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Review answers").performScrollTo().performClick()
+        compose.onNodeWithText("Submit all").performScrollTo().performClick()
+        compose.waitUntil(5000) {
+            model.state.value.selected
+                ?.question == null
+        }
+        check(fixture.groupSubmitted && fixture.starts == 1 && fixture.stops == 1)
+    }
+
     @Test fun tapToTalkUsesControlledInputAndSavedClip() {
         open()
         val report = File(target.cacheDir, "voice-memory.csv")
@@ -467,7 +541,11 @@ class SpeechUiTest {
         compose.onNodeWithContentDescription("End call").assertIsDisplayed()
         capture("voice-question")
         compose.onNodeWithContentDescription("Send reply").performScrollTo().performClick()
-        compose.waitUntil(5000) { fixture.pending == null }
+        compose.waitUntil(5000) {
+            fixture.pending == null &&
+                model.state.value.selected
+                    ?.question == null
+        }
         check(fixture.stops == 0 && actions.state.value.active)
         compose.onNodeWithContentDescription("End call").performClick()
         compose.waitUntil(5000) { fixture.stops == 1 }
@@ -617,6 +695,9 @@ private class VoiceServer {
 
     @Volatile var pending: String? = null
 
+    @Volatile var groupSubmitted = false
+    private var answered = false
+
     var paged = false
     var multipleCalls = false
     var reviewAvailable = false
@@ -629,7 +710,17 @@ private class VoiceServer {
                     ""","approval":{"id":"a1","summary":"Run URL checks.","createdAt":"2026-10-15T12:04:00Z",
                     "tools":[{"name":"code_workspace","summary":"Run tests","detail":"npm test"}]}"""
                 "question" -> ""","question":{"id":"q1","text":"Which cases should I cover?","options":["Both","Local"]}"""
-                else -> return task
+                "group", "groupVoice" -> {
+                    val spoken = pending == "groupVoice"
+                    val first = if (spoken) ""","draft":"Local"""" else ""
+                    val second = if (spoken) ""","draft":"Unit tests"""" else ""
+                    val third = if (spoken) ""","skipped":true""" else ""
+                    ""","question":{"id":"group","text":"Which environment?","items":[
+                      {"id":"environment","text":"Which environment?"$first},
+                      {"id":"tests","text":"What should I run?"$second},
+                      {"id":"docs","text":"Should I update the guide?"$third}]}"""
+                }
+                else -> return if (answered) task.replace("\"version\":2", "\"version\":3") else task
             }
         return task
             .replace("\"review\"", "\"running\"")
@@ -661,7 +752,7 @@ private class VoiceServer {
         val body =
             when (path) {
                 "code/capabilities" ->
-                    """{"enabled":true,"version":1,"canReview":true,"canCreate":true,"questions":true,"toolApprovals":true,
+                    """{"enabled":true,"version":1,"canReview":true,"canCreate":true,"questions":true,"toolApprovals":true,"groupedQuestions":true,
                 "model":"Luna","models":["Luna"],"targets":[{"id":"local","local":true,"name":"Example App",
                 "host":"QA computer","branch":"develop"}]}"""
                 "code/sessions" -> if (creating) """{"sessions":[$task,$created]}""" else """{"sessions":[${current()}]}"""
@@ -672,7 +763,17 @@ private class VoiceServer {
                     current()
                 }
                 "code/sessions/task/answer" -> {
-                    check(requireNotNull(request).getString("answer") == "Both" && pending == "question")
+                    if (pending == "groupVoice") {
+                        check(requireNotNull(request).getString("questionId") == "group")
+                        val answers = request.getJSONArray("answers")
+                        check(answers.getJSONObject(0).getString("answer") == "Local")
+                        check(answers.getJSONObject(1).getString("answer") == "Unit tests")
+                        check(answers.getJSONObject(2).getBoolean("skip"))
+                        groupSubmitted = true
+                    } else {
+                        check(requireNotNull(request).getString("answer") == "Both" && pending == "question")
+                    }
+                    answered = true
                     pending = null
                     current()
                 }

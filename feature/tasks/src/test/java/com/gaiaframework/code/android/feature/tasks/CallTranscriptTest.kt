@@ -37,6 +37,35 @@ class CallTranscriptTest {
         assertEquals(2, listOf(formatted, other).callLines().size)
     }
 
+    @Test fun quotedProviderEchoMatchesInEitherOrderAndPrefersLiteralReceipt() {
+        for (text in listOf("\"Follow-up queued.\"", "“Follow-up queued.”")) {
+            val audio = clip.copy(text = text)
+            for (pair in listOf(listOf(receipt, audio), listOf(audio, receipt))) {
+                val line = pair.callLines().single()
+                assertEquals(audio, line.source)
+                assertEquals(clip.text, line.text)
+            }
+            val regular = receipt.copy(callId = "a")
+            val literal = regular.copy(id = "literal", text = "Code · $text")
+            val recording = audio.copy(callId = "a")
+            val rows = listOf(regular, literal, recording).callLines()
+            assertEquals(listOf(regular, recording), rows.map { it.source })
+            assertEquals(text, rows.last().text)
+        }
+    }
+
+    @Test fun quoteFallbackNeverRewritesReceiptsOrCrossesTurns() {
+        val quoted = clip.copy(text = "“Follow-up queued.”")
+        val malformed = listOf("“Follow-up queued.\"", "“Follow-up” queued.", "“Follow-up not queued.”", "““Follow-up queued.””")
+        for (text in malformed) {
+            assertEquals(2, listOf(receipt, clip.copy(text = text)).callLines().size)
+        }
+        assertEquals(2, listOf(receipt.copy(text = "Code · ${quoted.text}"), clip).callLines().size)
+        assertEquals(2, listOf(receipt, quoted.copy(callId = "other")).callLines().size)
+        val user = VoiceMessage("user", "user", "Again?")
+        assertEquals(3, listOf(receipt, user, quoted).callLines().size)
+    }
+
     @Test fun delayedTranscriptKeepsItsCallAndTiedRowsKeepArrivalOrder() {
         val reply = clip.copy(callId = "current")
         val user = receipt.copy(id = "user", speaker = "user", callId = "current", text = "Please start.")

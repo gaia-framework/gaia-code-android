@@ -52,6 +52,7 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
     ui: WorkbenchState,
     model: TaskActions,
     call: (@Composable () -> Unit)?,
+    liveControls: (@Composable () -> Unit)?,
 ) {
     val stopping = session.state == "stopping" || ui.stopState == StopState.REQUESTED
     val request = ui.proposal?.takeUnless { stopping }
@@ -67,7 +68,7 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
     var later by rememberSaveable(question?.id) { mutableStateOf(false) }
     var reading by rememberSaveable(session.id, question?.id, request?.id) { mutableStateOf(false) }
     if (reading && question != null) {
-        QuestionReader(ui, model, question) { reading = false }
+        QuestionReader(ui, model, question, liveControls) { reading = false }
     }
     val composing =
         when {
@@ -113,7 +114,12 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // Keep the action row reachable with a long prompt, an approval, or the keyboard open.
             Column(
-                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                modifier =
+                    Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(
+                            key(session.id, question?.id, ui.questionDrafts?.index, showApproval) { rememberScrollState() },
+                        ),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (stopping || ui.stopState != null) StopStatus(ui.stopState)
@@ -127,7 +133,7 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
                     }
                 }
                 if (question != null && !showApproval && !shortcut && !reading) {
-                    InlineQuestion(ui, model, question, request != null || !later, expand = { reading = true }) {
+                    InlineQuestion(ui, model, question, request != null || !later, liveControls != null, expand = { reading = true }) {
                         if (request != null) viewingQuestion = false else later = !later
                     }
                 }

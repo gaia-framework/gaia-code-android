@@ -91,13 +91,21 @@ import com.gaiaframework.code.patches
                             available *
                                 when {
                                     available < 230.dp -> 0.82f
+                                    // Leave the call controls and transcript visible, with room to review short groups inline.
+                                    ui.questionDrafts != null -> 0.76f
                                     inCall -> 0.5f
                                     else -> 0.68f
                                 },
                     ).padding(vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                TaskComposer(s, ui, model, if (inCall) null else call)
+                val liveControls: (@Composable () -> Unit)? =
+                    if (audio != null && audio.active) {
+                        { CallBar(audio, speech) }
+                    } else {
+                        null
+                    }
+                TaskComposer(s, ui, model, if (inCall) null else call, liveControls)
             }
         }
     }

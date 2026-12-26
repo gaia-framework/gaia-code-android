@@ -70,6 +70,7 @@ import com.gaiaframework.code.validReply
     val message =
         when {
             request != null -> "Approval needed"
+            question?.items != null -> "Questions pending"
             question != null -> "Question pending"
             else -> return
         }
@@ -116,6 +117,7 @@ import com.gaiaframework.code.validReply
     model: TaskActions,
     question: AgentQuestion,
     open: Boolean,
+    inCall: Boolean,
     expand: () -> Unit,
     toggle: () -> Unit,
 ) {
@@ -132,7 +134,7 @@ import com.gaiaframework.code.validReply
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.AutoMirrored.Outlined.HelpOutline, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("Question", style = MaterialTheme.typography.titleSmall)
+                    Text(if (question.items == null) "Question" else "Questions", style = MaterialTheme.typography.titleSmall)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (open) Tool(Icons.Outlined.Fullscreen, "Open full question", click = expand)
@@ -153,7 +155,7 @@ import com.gaiaframework.code.validReply
                     }
                 }
             }
-            if (open) QuestionContent(ui, model, question)
+            if (open) QuestionContent(ui, model, question, inCall)
         }
     }
 }
@@ -162,18 +164,25 @@ import com.gaiaframework.code.validReply
     ui: WorkbenchState,
     model: TaskActions,
     question: AgentQuestion,
+    inCall: Boolean,
 ) {
-    Text(question.text, style = MaterialTheme.typography.bodyMedium)
+    val group = ui.questionDrafts
+    if (question.items != null && group == null) {
+        Hint("Refresh to load all questions before replying.")
+        return
+    }
+    if (question.items == null) Text(question.text, style = MaterialTheme.typography.bodyMedium)
     when {
         ui.answerPending && ui.busy -> Hint("Submitting…")
         ui.answerPending -> Hint("Refresh to check the response.")
         ui.dirty -> Hint("Save or discard your file edits before replying.")
         ui.shell != null -> Hint("End the shell before replying.")
+        group != null -> GroupQuestions(ui, model, group, inCall)
         else -> ReplyControls(ui, model, question)
     }
 }
 
-@Composable private fun Hint(text: String) {
+@Composable internal fun Hint(text: String) {
     Text(
         text,
         Modifier.padding(vertical = 6.dp),

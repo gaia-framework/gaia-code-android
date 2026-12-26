@@ -17,6 +17,7 @@ import com.gaiaframework.code.android.core.model.DraftTarget
 import com.gaiaframework.code.android.core.model.Grant
 import com.gaiaframework.code.android.core.model.GrantValidity
 import com.gaiaframework.code.android.feature.editor.Files
+import com.gaiaframework.code.android.feature.session.AnswerDraft
 import com.gaiaframework.code.android.feature.session.DraftStorage
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
@@ -42,6 +43,7 @@ class DraftRecoveryUiTest {
     private var revision = "digest"
     private var version = 4
     private var mergeTip = "tip"
+    private var grouped = false
 
     private val factory =
         object : WorkspaceConnections {
@@ -52,13 +54,22 @@ class DraftRecoveryUiTest {
                 grant: Grant?,
             ) = HttpWorkspace { route, body ->
                 if (body != null) writes++
+                val question =
+                    if (grouped) {
+                        """{"id":"group","text":"Please review","items":[{"id":"one","text":"Which target?"},
+                            {"id":"two","text":"Which tests?","draft":"Smoke tests"}]}"""
+                    } else {
+                        "null"
+                    }
                 val task = """{"id":"demo","title":"Draft","repository":"Example","branch":"main","host":"Lab",
+                "question":$question,
                 "model":"sample","state":"review","version":$version,"updatedAt":"now","targetId":"pc","review":{"revision":"r","diff":"ok"}}"""
                 CodeReply(
                     200,
                     when (route) {
                         "code/capabilities" ->
                             """{"version":1,"enabled":true,"interactive":true,"canReview":true,"mergePreview":true,
+                    "questions":$grouped,"groupedQuestions":$grouped,
                     "targets":[{"id":"pc","name":"Example","branch":"main","host":"Lab","interactive":true,"shell":true}]}"""
                         "code/sessions" -> """{"sessions":[$task]}"""
                         "code/sessions/demo" -> task
@@ -148,6 +159,37 @@ class DraftRecoveryUiTest {
         assertEquals(1, writes)
         val vault = GrantStore(preferences)
         assertTrue(runBlocking { vault.readDrafts(target).isEmpty() })
+        vault.forget()
+    }
+
+    @Test fun groupedAnswersSurviveRestartAndAreRemovedWhenResolved() {
+        val phase = InstrumentationRegistry.getArguments().getString("answersPhase")
+        grouped = true
+        val vault = GrantStore(preferences)
+        if (phase != "recover") {
+            connect()
+            val model = resume()
+            compose.runOnUiThread {
+                model.tasks.answerDraft("group", "one", AnswerDraft("Private target"))
+                model.tasks.questionPage("group", 1)
+            }
+            compose.waitUntil(10_000) { runBlocking { vault.readAnswers(target)?.index == 1 } }
+            assertFalse(preferences.all.toString().contains("Private target"))
+            assertEquals(setOf("one"), runBlocking { vault.readAnswers(target)?.edits?.keys })
+            assertNull(runBlocking { vault.readAnswers(target.copy(task = "another")) })
+            if (phase == "seed") return
+        }
+        val restored = resume()
+        val answers = requireNotNull(restored.state.value.questionDrafts)
+        assertEquals(1, answers.index)
+        assertEquals("Private target", answers.answer(answers.items.first()).text)
+        assertEquals("Smoke tests", answers.answer(answers.items.last()).text)
+        assertEquals(0, writes)
+        grouped = false
+        version++
+        compose.runOnUiThread { restored.navigation.refresh() }
+        compose.waitUntil(10_000) { !restored.state.value.busy && restored.state.value.questionDrafts == null }
+        compose.waitUntil(10_000) { runBlocking { vault.readAnswers(target) == null } }
         vault.forget()
     }
 

@@ -66,7 +66,34 @@ class TaskActions internal constructor(
         text: String,
     ) {
         val ui = store.ui
-        if (ui.canAnswer && ui.selected?.question?.id == questionId) store.ui = ui.copy(agentReply = text)
+        val question = ui.selected?.question ?: return
+        if (ui.canAnswer && question.id == questionId && question.items == null) store.ui = ui.copy(agentReply = text)
+    }
+
+    fun questionPage(
+        groupId: String,
+        index: Int,
+    ) {
+        val ui = store.ui
+        val drafts = ui.questionDrafts ?: return
+        if (ui.canAnswer && drafts.groupId == groupId) {
+            store.ui = ui.copy(questionDrafts = drafts.move(index))
+            store.answers.changed()
+        }
+    }
+
+    /** A null edit selects the current spoken answer, while an empty edit deliberately clears the field. */
+    fun answerDraft(
+        groupId: String,
+        itemId: String,
+        draft: AnswerDraft?,
+    ) {
+        val ui = store.ui
+        val drafts = ui.questionDrafts ?: return
+        if (!ui.canAnswer || groupId != drafts.groupId || drafts.current?.id != itemId) return
+        val next = drafts.edit(itemId, draft)
+        store.ui = ui.copy(questionDrafts = if (draft?.skipped == true) next.move(next.index + 1) else next)
+        store.answers.changed()
     }
 
     fun answer(
@@ -77,9 +104,15 @@ class TaskActions internal constructor(
         val session = ui.selected ?: return
         val access = ui.access ?: return
         val service = store.api ?: return
-        if (!ui.canAnswer || session.question?.id != questionId) return
+        val question = session.question ?: return
+        if (!ui.canAnswer || question.id != questionId) return
         val response =
             when {
+                question.items != null -> {
+                    val drafts = ui.questionDrafts ?: return
+                    if (skip || drafts.groupId != questionId || drafts.items != question.items) return
+                    drafts.response() ?: return
+                }
                 skip -> QuestionResponse.Skip
                 validReply(ui.agentReply) -> QuestionResponse.Reply(ui.agentReply)
                 else -> return

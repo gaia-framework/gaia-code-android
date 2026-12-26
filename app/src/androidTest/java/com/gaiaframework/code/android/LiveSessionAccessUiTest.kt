@@ -43,6 +43,52 @@ class LiveSessionAccessUiTest {
     private val grant = SessionPermissions(debug = true, autoApprove = true)
     private val prompt = "Use code_workspace read to read hello.js. Report what it prints. Do not edit or publish."
 
+    /** Disposable read-only task only. The one-use code never enters the instrumentation command line. */
+    @Test fun submitGroupedQuestionsOnTheSelectedTask() {
+        val args = InstrumentationRegistry.getArguments()
+        val id = args.getString("groupedSession")
+        assumeTrue(id != null)
+        val port = requireNotNull(args.getString("groupedPort")).toInt()
+        check(port in 1024..65535 && !id.isNullOrBlank())
+        check(context.packageName == "com.gaiaframework.code.android.qa.pass24" && BuildConfig.DEBUG)
+        val file = File(context.cacheDir, "question-lab")
+        val code =
+            try {
+                file.readText().trim()
+            } finally {
+                file.delete()
+            }
+        compose.runOnUiThread { model.pairing.connect("http://127.0.0.1:$port", code, id) }
+        compose.waitUntil(20_000) { !ui.busy }
+        check(ui.selected?.id == id && ui.canAnswer && ui.proposal == null)
+        val items = requireNotNull(ui.questionDrafts).items
+        check(items.map { it.text } == listOf("Which time zone?", "Which theme?", "Which format?"))
+        compose.setContent {
+            val state = model.state.collectAsState().value
+            AppTheme { Workbench(state, model) {} }
+        }
+        try {
+            compose.onNodeWithText("1 of 3").performScrollTo().assertIsDisplayed()
+            capture("group-live")
+            compose.onNodeWithText("UTC").performScrollTo().performClick()
+            compose.onNodeWithText("Next").performScrollTo().performClick()
+            compose.onNodeWithText("2 of 3").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Light").performScrollTo().performClick()
+            compose.onNodeWithText("Next").performScrollTo().performClick()
+            compose.onNodeWithText("3 of 3").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Brief").performScrollTo().performClick()
+            compose.onNodeWithText("Review answers").performScrollTo().performClick()
+            compose.onNodeWithText("Submit all").performScrollTo().assertIsDisplayed()
+            capture("group-live-review")
+            compose.onNodeWithText("Submit all").performClick()
+            compose.waitUntil(20_000) { !ui.busy }
+            check(ui.error == null && ui.selected?.id == id && ui.selected?.question == null)
+            capture("group-live-sent")
+        } finally {
+            compose.runOnUiThread { model.pairing.disconnect() }
+        }
+    }
+
     @Test fun searchCreateInspectAndRevoke() {
         val port = InstrumentationRegistry.getArguments().getString("sessionAccessPort")?.toIntOrNull()
         assumeTrue(port != null)

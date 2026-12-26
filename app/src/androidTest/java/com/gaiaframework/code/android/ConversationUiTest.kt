@@ -20,6 +20,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
@@ -64,6 +65,9 @@ class ConversationUiTest {
     private var queued = false
     private var stopped = false
     private var answered = false
+    private var grouped = false
+    private var groupWrites = 0
+    private var loseGroupReceipt = false
     private var stopping = false
     private var loseStopReply = false
     private var rich = false
@@ -114,7 +118,12 @@ class ConversationUiTest {
         val reviewMessage = if (finished) ""","message":"Ready for review"""" else ""
         val compact = if (finished) """,{"kind":"compaction","text":"Context automatically compacted","at":"$finishedAt"}""" else ""
         val request =
-            if (question && !stopped && !answered) {
+            if (grouped && !stopped && !answered) {
+                ""","question":{"id":"group","text":"Which environment?","items":[
+                    {"id":"environment","text":"Which environment?","options":["Local","Staging"]},
+                    {"id":"checks","text":"Which checks should run?","options":["Unit tests","All tests"]},
+                    {"id":"docs","text":"Should the examples include screenshots?"}]}"""
+            } else if (question && !stopped && !answered) {
                 ""","question":{"id":"question","text":${JSONObject.quote(questionText)},"options":${JSONArray(options)}}"""
             } else {
                 ""
@@ -176,7 +185,7 @@ class ConversationUiTest {
                     when (path) {
                         "code/capabilities" ->
                             """{"version":1,"enabled":true,"canReview":true,"questions":true,"renameSessions":true,
-                            "toolApprovals":true,"interactive":$rich,"sessionPermissions":$policy,
+                            "toolApprovals":true,"interactive":$rich,"sessionPermissions":$policy,"groupedQuestions":$grouped,
                             "targets":[{"id":"one","name":"Lab","branch":"topic","host":"Lab","interactive":$rich,"agentDebug":true,
                             "autoApproveTools":["workspace_debug_start"]}],
                             "turnModels":true,"models":["Luna","Atlas","Basic"],
@@ -204,10 +213,24 @@ class ConversationUiTest {
                         }
                         "code/sessions/demo/answer" -> {
                             val input = JSONObject(requireNotNull(body))
-                            check(approval && input.getString("questionId") == "question")
-                            check(input.getString("answer") == "Local" && input.length() == 2)
+                            if (grouped) {
+                                check(input.getString("questionId") == "group" && input.length() == 2)
+                                val replies = input.getJSONArray("answers")
+                                check(replies.length() == 3)
+                                check(replies.getJSONObject(0).getString("id") == "environment")
+                                check(replies.getJSONObject(0).getString("answer") == "Staging")
+                                check(replies.getJSONObject(1).getString("id") == "checks")
+                                check(replies.getJSONObject(1).getString("answer") == "Only the smoke tests")
+                                check(replies.getJSONObject(2).getString("id") == "docs")
+                                check(replies.getJSONObject(2).getBoolean("skip") && !replies.getJSONObject(2).has("answer"))
+                                groupWrites++
+                            } else {
+                                check(approval && input.getString("questionId") == "question")
+                                check(input.getString("answer") == "Local" && input.length() == 2)
+                            }
                             answered = true
                             version++
+                            if (loseGroupReceipt) return@HttpWorkspace CodeReply(503, "")
                             task(finished, question)
                         }
                         "code/sessions/demo/approval" -> {
@@ -360,6 +383,83 @@ class ConversationUiTest {
         }
         compose.onNodeWithText("Stopping task…").assertDoesNotExist()
         capture("stopped")
+    }
+
+    @Test fun groupPreservesEachDraftAcrossApprovalNavigationAndSubmitsOnce() {
+        grouped = true
+        approval = true
+        open()
+        compose.onNodeWithText("View question").performScrollTo().performClick()
+        compose.onNodeWithText("1 of 3").assertIsDisplayed()
+        capture("group-inline")
+        compose.onNodeWithText("Local").performScrollTo().performClick()
+        compose.onNodeWithText("Next").performScrollTo().performClick()
+        compose.onNodeWithText("2 of 3").assertIsDisplayed()
+        compose.onNodeWithText("Your reply").performScrollTo().performTextReplacement("Only the smoke tests")
+        compose.onNodeWithText("View approval").performScrollTo().performClick()
+        compose.onNodeWithText("View question").performScrollTo().performClick()
+        compose.onNodeWithText("Only the smoke tests").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Previous question").performScrollTo().performClick()
+        compose.runOnIdle {
+            val draft = requireNotNull(model.state.value.questionDrafts)
+            check(draft.answer(requireNotNull(draft.current)).text == "Local")
+        }
+        compose.onNodeWithContentDescription("Next question").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Next question").performScrollTo().performClick()
+        compose.onNodeWithText("3 of 3").assertIsDisplayed()
+        compose.onNodeWithText("Review answers").performScrollTo().performClick()
+        compose.onNodeWithText("Submit all").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Edit answer 3").performScrollTo().performClick()
+        compose.onNodeWithText("Skip").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Edit answer 1").performScrollTo().performClick()
+        compose.onNodeWithText("Staging").performScrollTo().performClick()
+        compose.onNodeWithText("Review answers").performScrollTo().performClick()
+        compose.onNodeWithText("Submit all").performScrollTo().assertIsDisplayed()
+        capture("group-review")
+        compose.onNodeWithText("Submit all").performClick()
+        compose.waitUntil(5000) {
+            model.state.value.selected
+                ?.question == null
+        }
+        compose.onNodeWithText("Review actions").performScrollTo().assertIsDisplayed()
+        check(approval && decisions.isEmpty() && groupWrites == 1)
+    }
+
+    @Test fun groupSurvivesTaskSwitchAndLostReceiptWithoutResubmitting() {
+        grouped = true
+        loseGroupReceipt = true
+        open(width = 600, height = 330, scale = 1.4f)
+        compose.onNodeWithText("Open question").performClick()
+        compose.onNodeWithText("Staging").performScrollTo().performClick()
+        compose.onNodeWithText("Next").performScrollTo().performClick()
+        compose.onNodeWithText("Your reply").performScrollTo().performTextReplacement("Only the smoke tests")
+        capture("group-reader", dialog = true)
+        compose.onNodeWithContentDescription("Close question").performClick()
+        compose.runOnIdle { model.navigation.selectId(null) }
+        compose.waitUntil(5000) { model.state.value.selected == null && !model.state.value.busy }
+        compose.runOnIdle { model.navigation.selectId("demo") }
+        compose.waitUntil(5000) {
+            model.state.value.selected
+                ?.id == "demo" &&
+                !model.state.value.busy
+        }
+        compose.onNodeWithText("Open question").performClick()
+        compose.onNodeWithText("2 of 3").assertIsDisplayed()
+        compose.onNodeWithText("Only the smoke tests").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Next").performScrollTo().performClick()
+        compose.onNodeWithText("Skip").performScrollTo().performClick()
+        capture("group-full-review", dialog = true)
+        compose.onNodeWithText("Submit all").performScrollTo().performClick()
+        compose.waitUntil(5000) { model.state.value.answerPending && !model.state.value.busy }
+        compose.runOnIdle {
+            model.tasks.answer("group")
+            model.navigation.refresh()
+        }
+        compose.waitUntil(5000) {
+            model.state.value.selected
+                ?.question == null
+        }
+        check(groupWrites == 1 && model.state.value.questionDrafts == null)
     }
 
     @Test fun shortWindowKeepsStopAvailableWhileReadingAQuestion() {

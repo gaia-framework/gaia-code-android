@@ -118,6 +118,7 @@ data class WorkbenchState(
     val newTask: NewTask? = null,
     val question: String = "",
     val agentReply: String = "",
+    val questionDrafts: QuestionDrafts? = null,
     val answerPending: Boolean = false,
     val decisionPending: Boolean = false,
     val stopState: StopState? = null,
@@ -136,7 +137,11 @@ data class WorkbenchState(
     val proposal get() = selected?.approval?.takeIf { access?.toolApprovals == true && selected.state == "running" }
     private val canRespond get() = !busy && !decisionPending && !answerPending && !dirty && shell == null
     val canDecide get() = proposal != null && canRespond
-    val canAnswer get() = access?.questions == true && selected?.question != null && canRespond
+    val canAnswer get() =
+        access?.questions == true &&
+            selected?.question != null &&
+            (selected.question?.items == null || (access.groupedQuestions && questionDrafts?.groupId == selected.question?.id)) &&
+            canRespond
 
     fun canRename(session: CodeSession) = access?.renameSessions == true && !busy && (selected?.id != session.id || !dirty && shell == null)
 
@@ -248,6 +253,7 @@ data class WorkbenchState(
             copy(
                 access = next,
                 agentReply = if (next.questions) agentReply else "",
+                questionDrafts = questionDrafts.takeIf { next.questions && next.groupedQuestions },
                 answerPending = next.questions && answerPending,
                 decisionPending = next.toolApprovals && decisionPending,
                 approvedDebugVersion = approvedDebugVersion.takeIf { access == next },

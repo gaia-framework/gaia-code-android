@@ -148,6 +148,16 @@ closes it. A decision sends only its ID and the explicit choice.
 Conflicts trigger a detail refresh. After an uncertain result, refresh
 before making another choice. No retry path replays the decision.
 
+Grouped clarifications use the same question endpoint and approval boundary.
+The SDK verifies the ordered item IDs and one reply or explicit skip per item.
+The session owns the page and edits so inline, expanded and voice interaction
+share a review step. Server drafts flow through to untouched items. Typed
+edits stay local until submission, including empty edits and explicit skips.
+When the user remembers a pairing, `QuestionRecovery` coalesces writes to
+a separate grant-bound Keystore record per task. It restores only matching
+group and item IDs, clears resolved or replaced groups, and forgets all
+records on disconnect. Voice-only drafts are never copied into that record.
+
 Pairing renewal is opt-in on the server. During the final five minutes
 (or halfway through a shorter remaining lifetime), a resumed workbench
 can renew after recent user input or while showing an active task.

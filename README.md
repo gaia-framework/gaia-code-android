@@ -131,7 +131,7 @@ means expanded. The count belongs to that turn. Long timelines and tool
 groups scroll within the conversation. Choose
 **Inspect run details** from the turn menu to see the model, effort if set, start and finish
 times, and available token counts. The inspector has its own summary
-toggle so inspecting a run keeps your place in the chat. Tap the percentage by the composer for
+toggle so inspecting a run keeps your place in the chat. Tap the circle by the composer for
 the latest request’s context usage. Its denominator is the usable input
 budget after the output reserve. An ≈ marks a server estimate. If compaction
 invalidates the old count, the indicator waits for a fresh measurement.
@@ -149,6 +149,22 @@ On other tabs, **Reply** returns to that question. **Later** keeps your text
 in the open session while work continues. **Skip** closes the question without
 starting work. A reply to a completed review can start a follow-up. After a
 lost confirmation, refresh to reconcile the question before replying again.
+
+For a group of questions, use the arrows beside **1 of 3** to move between
+answers. Each question keeps its own draft. **Skip** marks just that item.
+You can return to it and undo the skip. Choose **Review answers**, tap any
+row to edit it, then **Submit all**. This sends one response only when
+every question has an answer or an explicit skip. Tool approvals stay separate.
+
+In a call, say “Code answer” followed by your reply, or “Code skip question”.
+Use “Code previous question” and “Code next question” to move around.
+Say “Code review answers” to check the spoken drafts. “Code submit answers”
+sends only those voice drafts. Use **Submit all** on screen to include typed
+edits. If the voice draft changes while you're typing, you can keep your
+version or choose **Use voice draft**.
+
+With a remembered connection and an identified target, unsent group edits
+are encrypted on this device. Otherwise they stay in memory for this pairing.
 
 The active task shows context compaction progress and the latest result
 reported by the server. Use **Organize session**

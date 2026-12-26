@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -57,11 +58,12 @@ import kotlinx.coroutines.launch
     ui: WorkbenchState,
     model: TaskActions,
     question: AgentQuestion,
+    callControls: (@Composable () -> Unit)?,
     close: () -> Unit,
 ) {
-    val scroll = rememberScrollState()
+    val scroll = key(question.id, ui.questionDrafts?.index) { rememberScrollState() }
     val scope = rememberCoroutineScope()
-    val moreBelow by remember { derivedStateOf { scroll.canScrollForward } }
+    val moreBelow by remember(scroll) { derivedStateOf { scroll.canScrollForward } }
 
     Dialog(
         onDismissRequest = close,
@@ -72,13 +74,16 @@ import kotlinx.coroutines.launch
                 Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                val showTitle = maxHeight >= 144.dp
+                val showTitle = maxHeight >= if (callControls != null) 212.dp else 144.dp
+                val showCall = maxHeight >= 140.dp
                 val jumpFits = maxWidth >= 240.dp * LocalDensity.current.fontScale
                 Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 16.dp)) {
+                    if (showCall) callControls?.invoke()
                     if (showTitle) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Question", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            if (moreBelow && ui.canAnswer && jumpFits) {
+                            val title = if (question.items != null) "Questions" else "Question"
+                            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            if (moreBelow && ui.canAnswer && jumpFits && ui.questionDrafts?.reviewing != true) {
                                 TextButton({ scope.launch { scroll.animateScrollTo(scroll.maxValue) } }) { Text("Go to reply") }
                             }
                             Tool(Icons.Outlined.Close, "Close question", click = close)
@@ -92,7 +97,7 @@ import kotlinx.coroutines.launch
                             .padding(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        QuestionContent(ui, model, question)
+                        QuestionContent(ui, model, question, callControls != null)
                     }
                 }
             }

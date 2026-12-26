@@ -59,7 +59,7 @@ private fun List<VoiceMessage>.inSpokenOrder(): List<VoiceMessage> {
 internal fun List<VoiceMessage>.callLines(): List<CallLine> =
     buildList {
         val pending = mutableMapOf<String, ArrayDeque<Int>>()
-        for (message in this@callLines.inSpokenOrder()) {
+        messages@ for (message in this@callLines.inSpokenOrder()) {
             val receipt =
                 message.speaker == "assistant" &&
                     (message.kind == "status" || (message.kind == null && !message.clip && message.text.startsWith(RECEIPT)))
@@ -78,18 +78,19 @@ internal fun List<VoiceMessage>.callLines(): List<CallLine> =
                 continue
             }
             if (message.speaker == "assistant" && message.clip) {
-                val candidates = pending[line.spokenText()]
-                var matched = false
-                while (candidates != null && candidates.isNotEmpty()) {
-                    val index = candidates.removeFirst()
-                    val status = get(index)
-                    if (message.callId.isNullOrBlank() && index != lastIndex) continue
-                    if (!status.echoes(line)) continue
-                    set(index, CallLine(status.key, message, true, status.text))
-                    matched = true
-                    break
+                // Prefer a literal match when the receipt itself contains deliberate quotes.
+                val spoken = line.spokenText()
+                for (text in listOfNotNull(spoken, spoken.withoutOuterQuotes())) {
+                    val candidates = pending[text] ?: continue
+                    while (candidates.isNotEmpty()) {
+                        val index = candidates.removeFirst()
+                        val status = get(index)
+                        if (message.callId.isNullOrBlank() && index != lastIndex) continue
+                        if (!status.echoes(line)) continue
+                        set(index, CallLine(status.key, message, true, status.text))
+                        continue@messages
+                    }
                 }
-                if (matched) continue
             }
 
             // A user turn or a distinct voice answer ends the batch. Never pair across it.
@@ -100,12 +101,22 @@ internal fun List<VoiceMessage>.callLines(): List<CallLine> =
 
 private fun CallLine.spokenText() = text.trim().replace(spacing, " ")
 
+/** Some providers quote an entire utterance. Never alter internal punctuation or the displayed receipt. */
+private fun String.withoutOuterQuotes(): String? {
+    if (length < 3) return null
+    val wrapped = first() == '"' && last() == '"' || first() == '“' && last() == '”'
+    return if (wrapped) substring(1, lastIndex).trim().takeIf { it.isNotEmpty() } else null
+}
+
 private fun CallLine.echoes(next: CallLine): Boolean {
     // Each receipt can consume only one echo. A merged pair already owns its recording.
     if (source.callId != next.source.callId || receipt && source.clip) return false
     if (source.speaker != "assistant" || next.source.speaker != "assistant" || (!receipt && !next.receipt)) return false
     // Spoken versions often flatten line breaks. Preserve the server's original formatting.
-    if (source.clip == next.source.clip || spokenText() != next.spokenText()) return false
+    if (source.clip == next.source.clip) return false
+    val spoken = if (source.clip) spokenText() else next.spokenText()
+    val original = if (source.clip) next.spokenText() else spokenText()
+    if (spoken != original && spoken.withoutOuterQuotes() != original) return false
     val first = source.at ?: return false
     val second = next.source.at ?: return false
     return runCatching {

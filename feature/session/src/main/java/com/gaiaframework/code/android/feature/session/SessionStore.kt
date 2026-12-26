@@ -45,15 +45,24 @@ internal class SessionStore(
                 // A call belongs to the task. Only one-off playback belongs to a panel.
                 speech?.stopPlayback()
             }
+            if (v.access?.groupedQuestions != true || !v.access.questions) questionDrafts.clear()
             value.value = v.revealPanel()
+            if (!changedTask && previous.questionDrafts != null && previous.questionDrafts.groupId != v.questionDrafts?.groupId) {
+                previous.draftTarget?.let(answers::remove)
+            }
         }
 
     // Keep unsent follow-ups in this pairing only. Permissions and one-turn overrides never travel with them.
     private val unsent = mutableMapOf<Pair<String, String?>, String>()
+    private val questionDrafts = mutableMapOf<Pair<String, String?>, QuestionDrafts>()
 
     var api: WorkspaceRepository? = null
         set(next) {
-            if (field !== next) unsent.clear()
+            if (field !== next) {
+                unsent.clear()
+                questionDrafts.clear()
+                answers.cancel()
+            }
             field = next
         }
 
@@ -64,6 +73,7 @@ internal class SessionStore(
     var pendingSelection: String? = null
     var generation = 0L
     val drafts = DraftRecovery(this)
+    val answers = QuestionRecovery(this)
     val launches = mutableMapOf<String, DebugLaunch>()
 
     fun clear(message: String? = null) {
@@ -134,6 +144,7 @@ internal class SessionStore(
     private fun rememberPrompt() {
         val selected = ui.selected ?: return
         if (ui.taskDraft.isNotBlank()) unsent[selected.id to selected.targetId] = ui.taskDraft
+        ui.questionDrafts?.let { questionDrafts[selected.id to selected.targetId] = it }
     }
 
     fun clearSelection() {
@@ -192,6 +203,12 @@ internal class SessionStore(
         val current = if (restored == null) ui else ui.copy(taskDraft = restored)
         val updated = current.withSession(next, verification)
         if (ui.selected?.version != next.version) fileRead?.cancel()
-        ui = updated
+        val drafts = if (ui.selected == null) questionDrafts.remove(next.id to next.targetId) else null
+        ui =
+            if (drafts != null && updated.questionDrafts != null && next.question != null) {
+                updated.copy(questionDrafts = drafts.sync(requireNotNull(next.question)))
+            } else {
+                updated
+            }
     }
 }
