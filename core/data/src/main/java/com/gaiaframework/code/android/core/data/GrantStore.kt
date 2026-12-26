@@ -9,6 +9,7 @@ import com.gaiaframework.code.android.core.model.DebugLaunch
 import com.gaiaframework.code.android.core.model.DraftTarget
 import com.gaiaframework.code.android.core.model.EditorDraft
 import com.gaiaframework.code.android.core.model.Grant
+import com.gaiaframework.code.android.core.model.GrantValidity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -22,6 +23,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 private const val KEY = "gaia.code.pairing.v1"
 private const val GRANT = "sealed_grant"
+private const val VALIDITY = "sealed_grant_validity"
 private const val DRAFT = "sealed_editor.v1."
 private const val DRAFT_FILES = "sealed_editor.v2."
 private const val DEBUG = "sealed_debug."
@@ -88,19 +90,59 @@ class GrantStore(
             .edit()
             .putString("server", server)
             .putString(GRANT, value)
+            .remove(VALIDITY)
             .apply()
+    }
+
+    // Draft encryption binds to the original sealed grant. Renew only its authenticated validity metadata.
+    private fun validityBinding(
+        server: String,
+        grant: String,
+    ) = Json.encodeToString(listOf(VALIDITY, server, grant)).encodeToByteArray()
+
+    override suspend fun updateValidity(
+        server: String,
+        validity: GrantValidity,
+    ) {
+        val grant = preferences.getString(GRANT, null) ?: return
+        if (server != this.server) return
+        val encoded =
+            withContext(Dispatchers.IO) {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, cipherKey(false))
+                cipher.updateAAD(validityBinding(server, grant))
+                require(cipher.iv.size == IV_SIZE)
+                Base64.encodeToString(cipher.iv + cipher.doFinal(Json.encodeToString(validity).encodeToByteArray()), Base64.NO_WRAP)
+            }
+        if (server == this.server && preferences.getString(GRANT, null) == grant) {
+            preferences.edit().putString(VALIDITY, encoded).apply()
+        }
     }
 
     override suspend fun restore(server: String): Grant =
         withContext(Dispatchers.IO) {
-            val data = Base64.decode(requireNotNull(preferences.getString(GRANT, null)), Base64.NO_WRAP)
+            val envelope = requireNotNull(preferences.getString(GRANT, null))
+            val data = Base64.decode(envelope, Base64.NO_WRAP)
             require(data.size > IV_SIZE)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, cipherKey(false), GCMParameterSpec(128, data, 0, IV_SIZE))
             cipher.updateAAD(server.encodeToByteArray())
             val plain = cipher.doFinal(data, IV_SIZE, data.size - IV_SIZE)
             try {
-                Json.decodeFromString<Grant>(plain.decodeToString()).also { checkCodeGrant(it) }
+                val grant = Json.decodeFromString<Grant>(plain.decodeToString())
+                val encoded = preferences.getString(VALIDITY, null)
+                val current =
+                    if (encoded != null && grant.renewable) {
+                        val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+                        cipher.init(Cipher.DECRYPT_MODE, cipherKey(false), GCMParameterSpec(128, bytes, 0, IV_SIZE))
+                        cipher.updateAAD(validityBinding(server, envelope))
+                        val info = cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE)
+                        val validity = Json.decodeFromString<GrantValidity>(info.decodeToString())
+                        Grant(grant.token, validity.expiresAt, validity.renewable)
+                    } else {
+                        grant
+                    }
+                current.also { checkCodeGrant(it) }
             } finally {
                 plain.fill(0)
             }
@@ -237,6 +279,7 @@ class GrantStore(
             .forEach(editor::remove)
         editor
             .remove(GRANT)
+            .remove(VALIDITY)
             .remove("selected")
             .apply()
     }

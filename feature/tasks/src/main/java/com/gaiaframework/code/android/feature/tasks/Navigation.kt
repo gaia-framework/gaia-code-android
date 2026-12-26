@@ -50,7 +50,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     val current = catalog?.projects?.find { it.id == filter.projectId }
     val enabled = !ui.busy && !ui.dirty && ui.shell == null
     val groups = filter.groups(ui.sessions, catalog, canArchive)
-    LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (ui.access?.let { it.canCreate && it.targets.isNotEmpty() } == true) {
             item {
                 FilledTonalButton(actions::compose, Modifier.fillMaxWidth(), enabled = enabled) {
@@ -109,18 +109,16 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
                     shape = MaterialTheme.shapes.medium,
                     color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                 ) {
-                    Row(Modifier.padding(start = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                s.repository + " · " + s.branch,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            RepositoryIdentity(s.repository, s.branch, s.host, compact = true)
                             Text(
                                 when {
+                                    s.approval != null && ui.access?.toolApprovals == true -> "Approval needed"
                                     s.question != null && ui.access?.questions == true -> "Question from GAIA"
                                     s.compaction?.state == "compacting" -> "Compacting context…"
                                     else -> s.state.replaceFirstChar { it.uppercase() }

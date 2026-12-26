@@ -11,6 +11,7 @@ import com.gaiaframework.code.android.core.model.Exchange
 import com.gaiaframework.code.android.core.model.FileBrowser
 import com.gaiaframework.code.android.core.model.FilePage
 import com.gaiaframework.code.android.core.model.Grant
+import com.gaiaframework.code.android.core.model.GrantValidity
 import com.gaiaframework.code.android.core.model.Shell
 import com.gaiaframework.code.android.core.model.Source
 import com.gaiaframework.code.android.core.model.TerminalResult
@@ -20,6 +21,8 @@ interface WorkspaceRepository {
     val sessions: CodeSessions
 
     suspend fun pair(code: String): Grant
+
+    suspend fun renew(): GrantValidity
 
     suspend fun revoke()
 
@@ -115,6 +118,11 @@ interface GrantVault {
     )
 
     suspend fun restore(server: String): Grant
+
+    suspend fun updateValidity(
+        server: String,
+        validity: GrantValidity,
+    ) = Unit
 
     suspend fun rememberLaunch(
         task: String,

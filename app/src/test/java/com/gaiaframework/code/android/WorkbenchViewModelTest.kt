@@ -104,7 +104,8 @@ class WorkbenchViewModelTest : WorkbenchFixture() {
                 model.state.value.newTask
                     ?.prompt,
             )
-            assertNotNull(model.state.value.error)
+            assertTrue(model.state.value.reconnecting)
+            assertNull(model.state.value.error)
             status = 401
             model.navigation.poll()
             assertNull(model.state.value.access)

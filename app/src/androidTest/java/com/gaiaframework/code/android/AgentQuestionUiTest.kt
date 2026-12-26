@@ -100,17 +100,15 @@ class AgentQuestionUiTest {
     @Test fun continueWorkingWhileAnsweringThenSkip() {
         launch("demo")
         compose.onNodeWithText("Compacting context…").assertIsDisplayed()
-        compose.onNodeWithText("Reply").performClick()
         compose.onNodeWithText("Teal").performScrollTo().performClick()
         compose.onNodeWithText("Your reply").assertTextContains("Teal")
         compose.onNodeWithText("Later").performClick()
         compose.onNodeWithText("Reply").performClick()
         compose.onNodeWithText("Your reply").assertTextContains("Teal")
-        compose.onNodeWithText("Send reply").performClick()
+        compose.onNodeWithContentDescription("Send reply").performClick()
         compose.onNodeWithText("Context automatically compacted").assertIsDisplayed()
-        compose.onNodeWithText("Reply").performClick()
         compose.onNodeWithText("Skip").performClick()
-        compose.onNodeWithText("Reply").assertDoesNotExist()
+        compose.onNodeWithText("Your reply").assertDoesNotExist()
         compose.runOnIdle {
             val ui = model.state.value
             check(pending == null && ui.selected?.active == true)

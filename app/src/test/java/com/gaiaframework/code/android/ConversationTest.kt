@@ -4,6 +4,9 @@ import com.gaiaframework.code.CodeReply
 import com.gaiaframework.code.android.core.data.HttpConnections
 import com.gaiaframework.code.android.core.data.HttpWorkspace
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,7 +31,7 @@ class ConversationTest : WorkbenchFixture() {
         "question":{"id":"$question","text":"Which color?","options":["Red","Blue"]},
         "compaction":{"state":"$state","at":"2026-11-04T10:00:00Z"}}"""
 
-    private fun workspace(post: (String, String?) -> CodeReply) =
+    private fun workspace(post: suspend (String, String?) -> CodeReply) =
         HttpWorkspace { path, body ->
             when (path) {
                 "code/capabilities" -> CodeReply(200, access)
@@ -36,6 +39,38 @@ class ConversationTest : WorkbenchFixture() {
                 "code/sessions/demo" -> CodeReply(200, current)
                 else -> post(path, body)
             }
+        }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun noStaleActivityReadAfterRunDisappears() =
+        runTest {
+            val id = "9816196c-1e12-4742-ba32-65b9fe1d4e2f"
+            current = current.dropLast(1) + ""","history":[{"prompt":"test","activity":{
+                "id":"run","startedAt":"now","status":"running","entries":[{"id":"$id","kind":"tool",
+                "text":"Ran tests","at":"now","operation":"check","state":"completed","hasDetail":true}]}}]}"""
+            val response = CompletableDeferred<CodeReply>()
+            var reads = 0
+            val service =
+                workspace { path, body ->
+                    check(path == "code/sessions/demo/activity/$id" && body == null)
+                    reads++
+                    response.await()
+                }
+            model.pairing.signIn(service, "local", "demo")
+            val run = requireNotNull(requireNotNull(ui.selected).history.single().activity)
+            val tool = run.entries.single()
+            assertNull(model.tasks.activityDetail("other", tool))
+            val pending = async { model.tasks.activityDetail(run.id, tool) }
+            runCurrent()
+            assertFalse(ui.busy)
+            assertEquals(1, reads)
+            current = running(version = 5)
+            model.navigation.poll()
+            response.complete(CodeReply(200, """{"output":"PASS","truncated":false}"""))
+            assertNull(pending.await())
+            assertNull(model.tasks.activityDetail(run.id, tool))
+            assertEquals(1, reads)
         }
 
     @Test fun pollingPreservesOnlyTheCurrentAnswerAndNeverConfusesSideChat() =
@@ -151,5 +186,31 @@ class ConversationTest : WorkbenchFixture() {
             assertEquals("q2", summary.question?.id)
             assertEquals("failed", summary.compaction?.state)
             assertNull(ui.selected)
+        }
+
+    @Test fun lostQueueConfirmationReconcilesWithoutDuplicatingOrSubstitutingTheAttempt() =
+        runTest {
+            var writes = 0
+            current = running(version = 4).dropLast(1) + ""","attempt":"first"}"""
+            val service =
+                workspace { path, _ ->
+                    check(path == "code/sessions/demo/queue")
+                    writes++
+                    current = running(version = 5).dropLast(1) + ""","attempt":"first","queuedPrompt":"Verify"}"""
+                    throw IOException()
+                }
+            model.pairing.signIn(service, "local", "demo")
+            model.tasks.draft("Verify")
+            model.tasks.queue("different")
+            assertEquals(0, writes)
+            model.tasks.queue("first")
+            assertEquals("Verify", ui.taskDraft)
+            model.navigation.refresh()
+            assertEquals("Verify", ui.selected?.queuedPrompt)
+            assertEquals("", ui.taskDraft)
+            assertNull(ui.attemptedQueue)
+            model.tasks.draft("More")
+            model.tasks.queue("first")
+            assertEquals(1, writes)
         }
 }

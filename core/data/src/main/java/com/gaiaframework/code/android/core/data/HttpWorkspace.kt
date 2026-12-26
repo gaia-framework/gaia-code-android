@@ -12,6 +12,7 @@ import com.gaiaframework.code.android.core.model.FILE_QUERY_LIMIT
 import com.gaiaframework.code.android.core.model.FileBrowser
 import com.gaiaframework.code.android.core.model.FilePage
 import com.gaiaframework.code.android.core.model.Grant
+import com.gaiaframework.code.android.core.model.GrantValidity
 import com.gaiaframework.code.android.core.model.PAGE_SIZE
 import com.gaiaframework.code.android.core.model.Shell
 import com.gaiaframework.code.android.core.model.Source
@@ -52,6 +53,8 @@ class HttpWorkspace(
         fetch<Grant>("exchange", buildJsonObject { put("code", code.trim()) }).also {
             require(Instant.parse(it.expiresAt) > Instant.now())
         }
+
+    override suspend fun renew(): GrantValidity = fetch("renew", buildJsonObject {})
 
     override suspend fun revoke() {
         if (transport.exchange("code/logout", "{}").status !in setOf(200, 204, 401)) throw IOException()

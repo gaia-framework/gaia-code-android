@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gaiaframework.code.CodeReply
 import com.gaiaframework.code.CodeReview
@@ -289,8 +291,16 @@ diff --git a/both.md b/both.md
         compose.onNodeWithText("Local Agent offline", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Model · one").performScrollTo().performClick()
         compose.onNodeWithText("two").performClick()
-        compose.onNodeWithText("Follow-up instructions").performTextInput("Review")
-        compose.onNodeWithText("Send follow-up").performScrollTo().performClick()
+        compose.onNodeWithText("Follow-up instructions").performTextReplacement("Review")
+        compose
+            .onNodeWithContentDescription("Send follow-up")
+            .performScrollTo()
+            .assertIsEnabled()
+            .performClick()
+        compose.waitUntil(5_000) {
+            val state = studio.state.value
+            !state.busy && state.selected?.model == "two" && state.taskDraft.isEmpty()
+        }
         compose.onNodeWithText("Model · two").assertExists()
         assertEquals("two", submitted)
     }
@@ -345,7 +355,7 @@ diff --git a/both.md b/both.md
     }
 
     @Test fun explicitRetryRetainsDraftAndUsesSameStartRequest() {
-        val caps = """{"version":1,"enabled":true,"canCreate":true,
+        val caps = """{"version":1,"enabled":true,"canCreate":true,"models":["sample"],"reasoningEfforts":{"sample":["high"]},
             "targets":[{"id":"one","name":"Calendar","host":"Managed","branch":"main"}]}"""
         val response = """{"id":"demo","title":"Task","repository":"Example","branch":"topic","host":"Lab",
             "model":"sample","state":"running","version":1,"updatedAt":"now","targetId":"one"}"""
@@ -369,7 +379,9 @@ diff --git a/both.md b/both.md
             val ui = studio.state.collectAsState().value
             AppTheme { ui.newTask?.let { Start(requireNotNull(ui.access), studio.tasks, it, ui.busy, ui.error) } }
         }
-        compose.onNodeWithText("Instructions").performTextInput("Review my changes")
+        compose.onNodeWithContentDescription("Model, sample").performScrollTo().performClick()
+        compose.onNodeWithText("High").performClick()
+        compose.onNodeWithText("Instructions").performScrollTo().performTextInput("Review my changes")
         compose.onNodeWithText("Start").performClick()
         compose.onNodeWithText("Review my changes").assertExists()
         compose.onNodeWithText("Retry uses the same request ID.").assertExists()
@@ -380,6 +392,7 @@ diff --git a/both.md b/both.md
         compose.runOnIdle {
             assertEquals(2, posts.size)
             assertEquals(posts.first(), posts.last())
+            assertEquals("high", org.json.JSONObject(posts.first()).getString("reasoningEffort"))
             assertEquals(
                 "demo",
                 studio.state.value.selected
@@ -409,7 +422,7 @@ diff --git a/both.md b/both.md
             val ui = studio.state.collectAsState().value
             AppTheme { Start(requireNotNull(ui.access), studio.tasks, requireNotNull(ui.newTask)) }
         }
-        val local = hasText("Calendar") and hasText("develop · Local Agent · Laptop")
+        val local = hasText("Calendar") and hasText("develop") and hasText("Local Agent · Laptop")
         compose.onNode(local).performScrollTo().performClick()
         compose.onNode(local).assertIsSelected()
         compose.onNodeWithText("Model · first").performClick()

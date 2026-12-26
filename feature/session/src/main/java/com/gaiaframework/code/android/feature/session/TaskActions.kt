@@ -1,16 +1,58 @@
 package com.gaiaframework.code.android.feature.session
 
+import com.gaiaframework.code.ActivityDetail
 import com.gaiaframework.code.CodeCommand
+import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeRoutine
 import com.gaiaframework.code.QuestionResponse
+import com.gaiaframework.code.ReasoningChoice
+import com.gaiaframework.code.RunEntry
+import com.gaiaframework.code.ToolApproval
+import com.gaiaframework.code.ToolDecision
 import com.gaiaframework.code.canInspectCi
 import com.gaiaframework.code.validReply
 
 class TaskActions internal constructor(
     private val store: SessionStore,
     private val navigation: NavigationActions,
+    private val editor: EditorActions,
 ) {
     val workflows = WorkflowActions(store, navigation)
+
+    /** A composition owns this cancellable read. Unrelated updates may advance the session version. */
+    suspend fun activityDetail(
+        runId: String,
+        entry: RunEntry,
+    ): ActivityDetail? {
+        val service = store.api ?: return null
+        val session = store.ui.selected ?: return null
+        val owner = store.generation
+
+        fun current(): Boolean {
+            val selected = store.ui.selected ?: return false
+            return owner == store.generation &&
+                store.api === service &&
+                store.ui.access?.canReview == true &&
+                selected.id == session.id &&
+                selected.targetId == session.targetId &&
+                selected.history.any { it.activity?.let { run -> run.id == runId && entry in run.entries } == true }
+        }
+        if (!entry.hasDetail || entry.kind != "tool" || entry.id == null || !current()) return null
+        return try {
+            service.sessions.activityDetail(session, entry).takeIf { current() }
+        } catch (failure: CodeFailure) {
+            if (store.api === service && owner == store.generation && failure.status in setOf(401, 403)) store.handle(failure)
+            if (failure.status == 404) null else throw failure
+        }
+    }
+
+    fun openActivityFile(entry: RunEntry) {
+        val ui = store.ui
+        val path = entry.path ?: return
+        if (!ui.interactive || ui.busy || !ui.verified || ui.shell != null || entry.kind != "tool") return
+        if (ui.selected?.history?.none { it.activity?.entries?.contains(entry) == true } != false) return
+        if (path == ui.opened?.path) editor.panel(Panel.FILES) else editor.open(path)
+    }
 
     fun reply(
         questionId: String,
@@ -43,17 +85,45 @@ class TaskActions internal constructor(
         }
     }
 
-    fun chooseModel(name: String) {
-        if (!store.ui.busy && store.ui.selected?.resumable == true) {
-            store.ui =
-                store.ui.copy(
-                    approvedDebugVersion = null,
-                    turnModel =
-                        store.ui.access
-                            ?.turnModel(name)
-                            ?.takeUnless { it == store.ui.selected?.model },
-                )
+    fun decide(
+        proposal: ToolApproval,
+        decision: ToolDecision,
+    ) {
+        val service = store.api ?: return
+        val ui = store.ui
+        val session = ui.selected ?: return
+        val access = ui.access ?: return
+        if (!ui.canDecide || ui.proposal != proposal || proposal.id.isBlank()) return
+        if (decision == ToolDecision.APPROVE && !proposal.reviewable) return
+        store.once {
+            // Unknown delivery must be reconciled by a fresh read. The decision itself is never retried.
+            store.ui = store.ui.copy(decisionPending = true)
+            val next =
+                try {
+                    service.sessions.decide(session, access, proposal, decision)
+                } catch (failure: CodeFailure) {
+                    if (!failure.conflict) throw failure
+                    service.sessions.detail(session.id)
+                }
+            if (store.api === service) store.update(next)
         }
+    }
+
+    fun chooseModel(name: String) {
+        val ui = store.ui
+        val session = ui.selected ?: return
+        val next = ui.access?.turnModel(name) ?: return
+        if (ui.busy || !session.resumable && !session.canQueue || next == ui.composerModel) return
+        store.ui = ui.copy(approvedDebugVersion = null, turnModel = next.takeUnless { it == session.model }, reasoningChoice = null)
+    }
+
+    fun chooseReasoning(effort: String?) {
+        val ui = store.ui
+        val session = ui.selected ?: return
+        val model = ui.composerModel ?: return
+        if (ui.busy || !session.resumable && !session.canQueue) return
+        if (effort != null && effort !in ui.access?.effortsFor(model).orEmpty()) return
+        store.ui = ui.copy(reasoningChoice = ReasoningChoice(model, effort))
     }
 
     fun approveDebug(approved: Boolean) {
@@ -75,11 +145,16 @@ class TaskActions internal constructor(
         val access = store.ui.access ?: return
         if (!access.canCreate || store.ui.dirty || store.ui.busy || store.ui.shell != null) return
         val first = access.targets.firstOrNull() ?: return
-        store.ui = store.ui.copy(newTask = NewTask(first.id, access.model?.takeIf { it in access.models }))
+        val model = access.model?.takeIf { it in access.models } ?: access.models.singleOrNull()
+        store.ui = store.ui.copy(newTask = NewTask(first.id, model))
     }
 
     fun draft(task: NewTask?) {
-        if (!store.ui.busy) store.ui = store.ui.copy(newTask = task)
+        val ui = store.ui
+        if (ui.busy) return
+        val supported = ui.access?.effortsFor(task?.model ?: ui.access.model ?: ui.access.models.singleOrNull()).orEmpty()
+        val effort = task?.reasoningEffort?.takeIf { task.model == ui.newTask?.model && it in supported }
+        store.ui = ui.copy(newTask = task?.copy(reasoningEffort = effort))
     }
 
     fun catalog(open: Boolean) {
@@ -140,10 +215,38 @@ class TaskActions internal constructor(
         if (draft.prompt.isBlank() || draft.model != null && draft.model !in access.models) return
         if (draft.allowDebug && access.targets.none { it.id == draft.targetId && it.agentDebug && !it.local }) return
         store.once {
-            val command = draft.retry ?: CodeCommand.Start(draft.targetId, draft.prompt.trim(), draft.model, draft.allowDebug)
+            val command =
+                draft.retry ?: CodeCommand.Start(draft.targetId, draft.prompt.trim(), draft.model, draft.allowDebug, draft.reasoningEffort)
             store.ui = store.ui.copy(newTask = draft.copy(attempted = command))
             val result = service.sessions.submit(command)
             if (store.api === service) store.select(result)
+        }
+    }
+
+    fun queue(attempt: String) {
+        val ui = store.ui
+        if (ui.proposal != null) return
+        val session = ui.selected ?: return
+        val service = store.api ?: return
+        val text = ui.taskDraft.trim()
+        if (ui.dirty || ui.shell != null || !session.canQueue || session.attempt != attempt || text.length !in 1..4000) return
+        val model = ui.access?.turnModel(ui.turnModel)
+        val command =
+            ui.attemptedQueue?.takeIf {
+                it.session.id == session.id &&
+                    it.session.attempt == attempt &&
+                    it.prompt == text &&
+                    it.model == model &&
+                    it.reasoningEffort == ui.turnEffort
+            } ?: CodeCommand.Queue(session, text, model, ui.turnEffort)
+        store.once {
+            store.ui = store.ui.copy(attemptedQueue = command)
+            val result = service.sessions.submit(command)
+            if (store.api !== service) return@once
+            store.update(result)
+            if (store.ui.taskDraft.trim() == text) {
+                store.ui = store.ui.copy(taskDraft = "", turnModel = null, reasoningChoice = null, attemptedQueue = null)
+            }
         }
     }
 
@@ -151,10 +254,11 @@ class TaskActions internal constructor(
         val service = store.api ?: return
         val s = store.ui.selected ?: return
         if (stop && !s.stoppable) return
-        if (!stop && s.question != null && store.ui.access?.questions == true) return
+        if (!stop && (store.ui.proposal != null || s.question != null && store.ui.access?.questions == true)) return
         if (!stop && (!s.resumable || store.ui.dirty || store.ui.shell != null || store.ui.taskDraft.isBlank())) return
         val prompt = store.ui.taskDraft.trim()
         val model = store.ui.access?.turnModel(store.ui.turnModel)
+        val effort = store.ui.turnEffort
         val allowDebug = store.ui.allowDebug
         val retry =
             store.ui.attemptedTurn?.takeIf {
@@ -162,16 +266,24 @@ class TaskActions internal constructor(
                     it.session.version == s.version &&
                     it.prompt == prompt &&
                     it.model == model &&
+                    it.reasoningEffort == effort &&
                     it.allowDebug == allowDebug
             }
-        val c = if (stop) CodeCommand.Stop(s) else retry ?: CodeCommand.Turn(s, prompt, model, allowDebug)
+        val c = if (stop) CodeCommand.Stop(s) else retry ?: CodeCommand.Turn(s, prompt, model, allowDebug, effort)
         store.once {
             if (c is CodeCommand.Turn) store.ui = store.ui.copy(attemptedTurn = c)
             store.update(service.sessions.submit(c))
             if (!stop &&
                 store.ui.taskDraft.trim() == prompt
             ) {
-                store.ui = store.ui.copy(taskDraft = "", turnModel = null, attemptedTurn = null, approvedDebugVersion = null)
+                store.ui =
+                    store.ui.copy(
+                        taskDraft = "",
+                        turnModel = null,
+                        reasoningChoice = null,
+                        attemptedTurn = null,
+                        approvedDebugVersion = null,
+                    )
             }
         }
     }

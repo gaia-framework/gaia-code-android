@@ -71,6 +71,9 @@ import com.gaiaframework.code.android.feature.tasks.Start
 import com.gaiaframework.code.android.feature.tasks.Task
 import com.gaiaframework.code.android.feature.tasks.WorkflowDialog
 import kotlinx.coroutines.delay
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 @Composable fun Workbench(
     ui: WorkbenchState,
@@ -91,6 +94,7 @@ import kotlinx.coroutines.delay
     // Each gesture returns a new frame. Avoid re-downloading a stationary JPEG every second.
     val pollDelay =
         when {
+            ui.reconnecting -> 5_000L
             automatic != null -> 4_000L
             ui.panel == Panel.LIVE && visible?.idleTimeoutSeconds != null && visible.debug?.state != "starting" ->
                 (requireNotNull(visible.idleTimeoutSeconds) * 500L).coerceIn(1_000L, 60_000L)
@@ -103,6 +107,7 @@ import kotlinx.coroutines.delay
     LaunchedEffect(selected?.id, pollDelay, automatic?.sequence, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
+                model.pairing.visible()
                 delay(pollDelay)
                 if (automatic == null) {
                     model.navigation.poll()
@@ -151,6 +156,23 @@ import kotlinx.coroutines.delay
             if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         CheckoutNotice(ui.checkout)
+        if (ui.reconnecting && ui.error == null) {
+            Text(
+                "Reconnecting… Showing the last update.",
+                Modifier.padding(horizontal = 14.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        ui.pairingEnds?.let { end ->
+            val format = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
+            Text(
+                "Pair again after ${format.format(end)}. Server tasks keep running. Save any local edits.",
+                Modifier.padding(horizontal = 14.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         if (ui.recovered.isNotEmpty() && ui.interactive && ui.panel != Panel.FILES) {
             androidx.compose.material3.TextButton(
                 onClick = { model.editor.reviewDraft(ui.recovered.first().path) },
@@ -179,7 +201,10 @@ import kotlinx.coroutines.delay
                 if (wide || selected == null) {
                     val navigation = if (wide) Modifier.width(300.dp) else Modifier.weight(1f)
                     Column(
-                        navigation.fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(12.dp),
+                        navigation
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
                         Navigation(ui, model.navigation, navigationState, model.tasks, wide)
                     }
@@ -188,7 +213,7 @@ import kotlinx.coroutines.delay
                     key(selected.id) {
                         Column(Modifier.weight(1f)) {
                             WorkspaceTabs(ui, model.editor::panel)
-                            SessionActivity(ui, model.tasks)
+                            SessionActivity(ui) { model.editor.panel(Panel.TASK) }
                             val reading = ui.panel == Panel.TASK || ui.panel == Panel.SIDE
                             val inset = if (reading) Modifier.widthIn(max = 760.dp) else Modifier
                             Box(

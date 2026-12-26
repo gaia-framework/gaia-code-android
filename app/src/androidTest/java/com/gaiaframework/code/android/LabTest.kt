@@ -156,8 +156,9 @@ class LabTest {
         val access = requireNotNull(model.state.value.access)
         if (access.canChooseTurnModel && session.resumable) {
             val alternate = access.models.first { it != session.model }
-            compose.onNodeWithText("Model · " + session.model).performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Model, " + session.model).performScrollTo().performClick()
             compose.onNodeWithText(alternate).performClick()
+            if (access.effortsFor(alternate).isNotEmpty()) compose.onNodeWithText("Done").performClick()
             step { tasks.draft("Private draft for resize test") }
             step { navigation.refresh() }
             cycle()
@@ -168,7 +169,7 @@ class LabTest {
                 model.state.value.selected
                     ?.model,
             )
-            compose.onNodeWithText("Model · " + alternate).assertExists()
+            compose.onNodeWithContentDescription("Model, " + alternate).assertExists()
             step { tasks.draft("") }
         }
         Assert.assertTrue(session.review?.checks?.isNotEmpty() == true)
@@ -304,7 +305,7 @@ class LabTest {
         if (model.state.value.selected != null) step { navigation.selectId(null) }
         compose.onNodeWithText("New task").performClick()
         compose.onNodeWithText("Example App · Terminal lab").performClick()
-        compose.onNodeWithText("Model · openai/gpt-6-luna").assertExists()
+        compose.onNodeWithContentDescription("Model, openai/gpt-6-luna").assertExists()
         compose
             .onNodeWithText(
                 "Instructions",

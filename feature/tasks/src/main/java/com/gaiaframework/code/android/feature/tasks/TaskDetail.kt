@@ -1,30 +1,30 @@
 package com.gaiaframework.code.android.feature.tasks
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +70,68 @@ import com.gaiaframework.code.patches
             dismissButton = { TextButton(review::cancelRestore) { Text("Cancel") } },
         )
     }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val available = maxHeight
+        Column {
+            TaskTranscript(s, ui, model, navigation, review, onPanel, Modifier.weight(1f))
+            Column(
+                Modifier
+                    .heightIn(max = available * 0.68f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TaskComposer(s, ui, model)
+            }
+        }
+    }
+}
+
+@Composable private fun TaskTranscript(
+    s: CodeSession,
+    ui: WorkbenchState,
+    model: TaskActions,
+    navigation: NavigationActions,
+    review: ReviewActions,
+    onPanel: (Panel) -> Unit,
+    modifier: Modifier,
+) {
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = if (s.history.size > 1) s.history.size else 0)
+    var turns by remember(s.id) { mutableIntStateOf(s.history.size) }
+    LaunchedEffect(s.history.size) {
+        val visible = state.layoutInfo.visibleItemsInfo
+        val lastVisible = visible.lastOrNull()?.index ?: 0
+        if (s.history.size > turns && lastVisible >= turns) state.scrollToItem(s.history.size)
+        turns = s.history.size
+    }
+    LazyColumn(
+        modifier.fillMaxWidth(),
+        state = state,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(vertical = 4.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    RepositoryIdentity(s.repository, s.branch, s.host)
+                }
+                if (s.state in setOf("failed", "stopped", "stopping", "queued")) {
+                    Caption(s.state.replaceFirstChar { it.uppercase() })
+                }
+                Organize(ui, s, navigation)
+            }
+        }
+        itemsIndexed(s.history, key = { index, _ -> "turn-$index" }) { index, turn ->
+            ConversationTurn(
+                turn,
+                working = s.active && index == s.history.lastIndex,
+                model,
+                canOpenFile = ui.interactive && ui.verified && !ui.busy && ui.shell == null,
+            )
+        }
+        val latest = s.history.lastOrNull()
+        val current = s.message?.takeIf { it.isNotBlank() && it != latest?.summary }
+        if (current != null && (!s.active || latest?.activity == null)) item { Text(current) }
         if (s.state == "blocked") {
             item {
                 Text("Interrupted task", style = MaterialTheme.typography.titleMedium)
@@ -87,64 +148,17 @@ import com.gaiaframework.code.patches
                 }
             }
         }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(s.repository, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                Organize(ui, s, navigation)
-            }
-            Text(s.branch + " · " + s.state.replaceFirstChar { it.uppercase() })
-            Caption(listOf(s.host, s.model).filter { it.isNotBlank() }.joinToString(" · "))
-        }
         if (s.review != null && s.state == "review") item { CheckStatusCard(ui, s, review) }
         if (s.canInspectCi(ui.access)) {
             item {
                 OutlinedButton({ model.inspectCi(true) }, enabled = !ui.busy) { Text("GitHub checks") }
             }
         }
-        items(s.history) { turn ->
-            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Text(turn.prompt, Modifier.padding(12.dp))
-            }
-            turn.model?.let { Caption(it) }
-            turn.clarifications.forEach { reply ->
-                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(reply.question, style = MaterialTheme.typography.titleSmall)
-                    val answer = reply.answer
-                    if (answer == null) {
-                        Caption("Skipped")
-                    } else {
-                        SelectionContainer { Text(answer) }
-                    }
-                }
-            }
-            if (turn.summary.isNotBlank()) SelectionContainer { Text(turn.summary, Modifier.padding(top = 8.dp)) }
-        }
-        s.message?.takeIf { it != s.history.lastOrNull()?.summary }?.let { message -> item { Text(message) } }
         items(s.debugEvidence) { evidence ->
             Column {
                 Text(evidence.label, style = MaterialTheme.typography.titleSmall)
                 Caption("Browser snapshot · " + evidence.revision.take(12))
                 CaptureImage(evidence.jpeg, evidence.label)
-            }
-        }
-        if (s.stoppable) item { OutlinedButton({ model.task(stop = true) }, enabled = !ui.busy) { Text("Stop task") } }
-        if (s.resumable && (s.question == null || ui.access?.questions != true)) {
-            item {
-                if (ui.access?.canChooseTurnModel == true) {
-                    ModelPicker(requireNotNull(ui.access).models, ui.turnModel ?: s.model, !ui.busy, model::chooseModel)
-                }
-                OutlinedTextField(ui.taskDraft, model::draft, Modifier.fillMaxWidth(), enabled = !ui.busy, label = {
-                    Text("Follow-up instructions")
-                }, maxLines = 6)
-                if (ui.canApproveDebug) DebugApproval(ui.allowDebug, !ui.busy, model::approveDebug)
-                Button(
-                    { model.task() },
-                    Modifier.padding(top = 8.dp),
-                    enabled = !ui.busy && ui.taskDraft.isNotBlank() && !ui.dirty && ui.shell == null,
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.Send, null, Modifier.size(18.dp))
-                    Text("Send follow-up", Modifier.padding(start = 8.dp))
-                }
             }
         }
         if (s.checkpoints.isNotEmpty()) {

@@ -13,6 +13,13 @@ import com.gaiaframework.code.android.feature.auth.PairingViewModel
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 
 class MainActivity : ComponentActivity() {
+    private var interaction: (() -> Unit)? = null
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        interaction?.invoke()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
@@ -20,6 +27,7 @@ class MainActivity : ComponentActivity() {
         val vault = GrantStore(getSharedPreferences("navigation", MODE_PRIVATE))
         setContent {
             val workbench = viewModel { WorkbenchViewModel(HttpConnections) }
+            interaction = workbench.pairing::interaction
             val pairing = viewModel { PairingViewModel(vault, HttpConnections) }
             AppTheme { CodeApp(workbench, pairing) }
         }

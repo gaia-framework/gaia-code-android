@@ -26,6 +26,8 @@ data class HandoffDraft(
     val destination: String,
     val prompt: String,
     val model: String,
+    val reasoningEffort: String? = null,
+    val allowDebug: Boolean = false,
 )
 
 enum class LinkResult {
@@ -51,6 +53,7 @@ data class LinkedTask(
             result != LinkResult.ACCEPTED &&
             retry == null &&
             task.state == "review" &&
+            task.approval == null &&
             !task.review?.revision.isNullOrBlank() &&
             task.queuedPrompt.isNullOrEmpty() &&
             access.targets.singleOrNull { it.id == task.targetId } != null &&
@@ -68,6 +71,11 @@ data class LinkedTask(
             ui.access?.canCreate == true &&
             session?.routine == null &&
             session?.interruptedBase == null
+
+    fun canApproveDebug(ui: WorkbenchState): Boolean {
+        val target = ui.access?.targets?.singleOrNull { it.id == session?.targetId } ?: return false
+        return target.agentDebug && !target.local && canReceive(ui)
+    }
 
     fun models(access: CodeCapabilities): List<String> {
         val current = session?.model ?: return emptyList()
@@ -124,6 +132,7 @@ data class LinkedTasks(
         val access = ui.access ?: return false
         return !uncertain &&
             target.canReceive(ui) &&
+            (!handoff.allowDebug || target.canApproveDebug(ui)) &&
             peer(handoff.destination) != null &&
             handoff.prompt.isNotBlank() &&
             handoff.prompt.length <= HANDOFF_LIMIT &&

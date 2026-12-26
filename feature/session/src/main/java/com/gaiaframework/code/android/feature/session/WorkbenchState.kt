@@ -9,6 +9,7 @@ import com.gaiaframework.code.CodeRoutine
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.HostedCi
 import com.gaiaframework.code.MergePreview
+import com.gaiaframework.code.ReasoningChoice
 import com.gaiaframework.code.ReviewScope
 import com.gaiaframework.code.RevisionRange
 import com.gaiaframework.code.SessionBrowser
@@ -19,6 +20,7 @@ import com.gaiaframework.code.android.core.model.Shell
 import com.gaiaframework.code.android.core.model.Source
 import com.gaiaframework.code.extensions
 import com.gaiaframework.code.managed
+import java.time.Instant
 
 enum class Panel(
     val title: String,
@@ -43,11 +45,13 @@ data class NewTask(
     val prompt: String = "",
     val attempted: CodeCommand.Start? = null,
     val allowDebug: Boolean = false,
+    val reasoningEffort: String? = null,
 ) {
     val retry get() =
         attempted?.takeIf {
             it.targetId == targetId &&
                 it.model == model &&
+                it.reasoningEffort == reasoningEffort &&
                 it.prompt == prompt.trim() &&
                 it.allowDebug == allowDebug
         }
@@ -60,6 +64,7 @@ data class WorkbenchState(
     val hosted: HostedCi? = null,
     val access: CodeCapabilities? = null,
     val server: String = "",
+    val pairingEnds: Instant? = null,
     val sessions: List<CodeSession> = emptyList(),
     val projects: CodeProjects? = null,
     val selected: CodeSession? = null,
@@ -92,24 +97,32 @@ data class WorkbenchState(
     val taskDraft: String = "",
     val approvedDebugVersion: Long? = null,
     val attemptedTurn: CodeCommand.Turn? = null,
+    val attemptedQueue: CodeCommand.Queue? = null,
     val turnModel: String? = null,
+    val reasoningChoice: ReasoningChoice? = null,
     val checkout: Checkout = Checkout.CURRENT,
     val browser: SessionBrowser = SessionBrowser(),
     val newTask: NewTask? = null,
     val question: String = "",
     val agentReply: String = "",
     val answerPending: Boolean = false,
+    val decisionPending: Boolean = false,
     val line: String = "",
     val reconnect: Boolean = false,
     val canRetryPairing: Boolean = false,
+    val reconnecting: Boolean = false,
 ) {
+    val composerModel get() = access?.turnModel(turnModel) ?: selected?.model
+    val turnEffort get() = access?.reasoningFor(composerModel, reasoningChoice, selected)
     val pendingDraft get() = if (reviewingDraft) recovered.firstOrNull() else null
     val files get() = fileBrowser.files
     val verified get() = checkout == Checkout.CURRENT
     val activeDirty get() = opened != null && buffer != opened.content
     val dirty get() = activeDirty || parked.isNotEmpty()
+    val proposal get() = selected?.approval?.takeIf { access?.toolApprovals == true && selected.state == "running" }
+    val canDecide get() = proposal != null && !busy && !decisionPending && !dirty && shell == null
     val canAnswer get() =
-        access?.questions == true && selected?.question != null && !busy && !answerPending && !dirty && shell == null
+        access?.questions == true && selected?.question != null && proposal == null && !busy && !answerPending && !dirty && shell == null
 
     fun canRename(session: CodeSession) = access?.renameSessions == true && !busy && (selected?.id != session.id || !dirty && shell == null)
 
@@ -210,8 +223,16 @@ data class WorkbenchState(
                 access = next,
                 agentReply = if (next.questions) agentReply else "",
                 answerPending = next.questions && answerPending,
+                decisionPending = next.toolApprovals && decisionPending,
                 approvedDebugVersion = approvedDebugVersion.takeIf { access == next },
-                newTask = if (access == next) newTask else newTask?.copy(allowDebug = false),
+                newTask =
+                    newTask?.copy(
+                        allowDebug = newTask.allowDebug && access == next,
+                        reasoningEffort =
+                            newTask.reasoningEffort?.takeIf {
+                                it in next.effortsFor(newTask.model ?: next.model ?: next.models.singleOrNull())
+                            },
+                    ),
                 rebase = rebase.takeIf { access == next },
                 guest = guest.takeIf { access == next },
                 range = range?.takeIf { selected != null && it.available(selected, next) && retainScope },
@@ -220,6 +241,11 @@ data class WorkbenchState(
                 workflow = workflow.takeIf { access == next && next.workflows },
                 linked = linked.takeIf { next.canReview && next.projects && next.supported && next.targets == access?.targets },
                 turnModel = next.turnModel(turnModel),
+                reasoningChoice =
+                    reasoningChoice?.takeIf {
+                        it.model == (next.turnModel(turnModel) ?: selected?.model) &&
+                            (it.effort == null || it.effort in next.effortsFor(it.model))
+                    },
                 diff = diff.takeIf { retainScope },
                 scope = if (retainScope) scope else ReviewScope.BRANCH,
                 missingLast = retainScope && missingLast,

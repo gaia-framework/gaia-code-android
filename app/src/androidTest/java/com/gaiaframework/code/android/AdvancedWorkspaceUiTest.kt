@@ -423,9 +423,11 @@ class AdvancedWorkspaceUiTest {
         }
         compose.onNodeWithContentDescription("Before").performScrollTo().performClick()
         tap("Close capture")
-        press("Allow isolated debugging this turn")
+        compose.onNodeWithContentDescription("Permissions").performScrollTo().performClick()
+        tap("Allow this turn")
         assertTrue(model.state.value.allowDebug)
-        press("Allow isolated debugging this turn")
+        press("Debug on")
+        tap("Turn off")
         assertTrue(!model.state.value.allowDebug)
         assertTrue(writes.isEmpty())
     }

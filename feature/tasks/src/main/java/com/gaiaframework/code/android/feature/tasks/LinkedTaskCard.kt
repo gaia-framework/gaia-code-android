@@ -72,8 +72,7 @@ internal fun LinkedTaskCard(
                 )
             }
             if (task == null) return@Column
-            Text(task.repository, style = MaterialTheme.typography.titleMedium)
-            Caption(task.host + " · " + task.branch)
+            RepositoryIdentity(task.repository, task.branch, task.host)
             Text(task.title, style = MaterialTheme.typography.titleSmall)
             Caption(task.model + " · " + task.state.replaceFirstChar { it.uppercase() })
             task.message?.takeIf { it.isNotBlank() }?.let { Text(it) }
@@ -176,7 +175,18 @@ private fun Handoff(
         TextButton(actions::insertSummary, enabled = !ui.busy && draft.prompt.isEmpty()) { Text("Insert other task’s summary") }
     }
     val models = item.models(access)
-    ModelPicker(models, draft.model, !ui.busy && (models.size > 1 || draft.model !in models), actions::selectModel)
+    GenerationControls(
+        models,
+        draft.model,
+        !ui.busy,
+        access,
+        draft.reasoningEffort,
+        actions::selectModel,
+        actions::selectReasoning,
+    )
+    if (item.canApproveDebug(ui)) {
+        DebugApproval(draft.allowDebug, !ui.busy, onChange = actions::approveDebug)
+    }
     Caption("Review for private details. This starts a new turn that can edit the destination and run checks.")
     Button(actions::sendHandoff, Modifier.fillMaxWidth(), enabled = !ui.busy && pair.canSend(ui)) { Text("Send handoff") }
     TextButton(actions::cancel, enabled = !ui.busy) { Text("Cancel handoff") }

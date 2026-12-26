@@ -15,6 +15,7 @@ import com.gaiaframework.code.android.core.designsystem.AppTheme
 import com.gaiaframework.code.android.core.domain.WorkspaceConnections
 import com.gaiaframework.code.android.core.model.DraftTarget
 import com.gaiaframework.code.android.core.model.Grant
+import com.gaiaframework.code.android.core.model.GrantValidity
 import com.gaiaframework.code.android.feature.editor.Files
 import com.gaiaframework.code.android.feature.session.DraftStorage
 import com.gaiaframework.code.android.feature.session.Panel
@@ -94,7 +95,7 @@ class DraftRecoveryUiTest {
     private fun connect() {
         val vault = GrantStore(preferences)
         vault.forget()
-        runBlocking { vault.remember(server, Grant("gc_" + "d".repeat(43), Instant.now().plusSeconds(600).toString())) }
+        runBlocking { vault.remember(server, Grant("gc_" + "d".repeat(43), Instant.now().plusSeconds(600).toString(), true)) }
     }
 
     private fun seed(merge: Boolean = false) {
@@ -283,6 +284,24 @@ class DraftRecoveryUiTest {
         val vault = GrantStore(preferences)
         assertTrue(runBlocking { vault.readDrafts(target).isEmpty() })
         vault.forget()
+    }
+
+    @Test fun renewedDeadlineSurvivesReopenWithoutRebindingLocalDrafts() {
+        seed()
+        val vault = GrantStore(preferences)
+        runBlocking {
+            val expiry = Instant.now().plusSeconds(3600).toString()
+            vault.updateValidity(server, GrantValidity(expiry, false))
+            val reopened = GrantStore(preferences)
+            val result = reopened.restore(server)
+            assertEquals(expiry, result.expiresAt)
+            assertFalse(result.renewable)
+            assertFalse(preferences.all.toString().contains(expiry))
+            assertEquals(edited, reopened.readDrafts(target).single().text)
+            assertTrue(runCatching { reopened.restore("https://other.invalid") }.isFailure)
+        }
+        vault.forget()
+        assertFalse(preferences.all.keys.any { it.startsWith("sealed_") })
     }
 
     @Test fun staleTaskAndDifferentIdentityCannotRestore() {

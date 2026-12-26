@@ -27,6 +27,17 @@ class DiffPresentationTest {
 +after""",
         ).patches().single()
 
+    @Test fun activityCapturesKeepHunkNumbersAndUnknownHeaders() {
+        val body = "@@ -2 +2 @@\n-old\n+new"
+        val header = "=".repeat(67) + "\n--- a/item.kt\n+++ b/item.kt\n"
+        val file = activityPatches(header + body, "item.kt").single()
+        assertEquals(listOf("@@ -2 +2 @@", "-old", "+new"), file.lines.map { it.text })
+        assertEquals(2, file.lines[1].old)
+        assertEquals(2, file.lines[2].new)
+        val other = activityPatches(header + body, "different.kt").single()
+        assertEquals("+++ b/item.kt", other.lines[2].text)
+    }
+
     @Test fun pairedRowsKeepNativeNumbersAndHeaderBoundaries() {
         val view = patch.present(DiffOptions(split = true))
         assertTrue(view.split)

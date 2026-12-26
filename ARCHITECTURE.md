@@ -2,6 +2,54 @@
 
 The [module catalog](README.md#architecture) lists the eleven Gradle modules and their owners. Keep the two application entry points narrow. `MainActivity` supplies implementation dependencies and `CodeApp` collects state with the activity lifecycle. The handoff activity checks the source before routing a request.
 
+## Conversation
+
+The session detail is the source of truth for turn activity. The transcript
+shows progress and tool descriptions separately from optional public summaries.
+The composer uses only the last turn’s request snapshot. Run totals have
+their own labels in the inspector. The active
+turn’s clock uses the server start time and pauses UI updates offscreen.
+Completed turns use the recorded finish time.
+
+Only consecutive structured tool entries form a group. Details load on
+expansion, independently of task writes. The view verifies the current
+connection, checkout, run and entry before accepting a capture. Collapsing
+the row discards its text. The inline patch shares the review renderer
+without enabling review mutations. File links use the editor’s existing
+checkout validation.
+
+The combined model and reasoning picker uses the same SDK capability list on new
+tasks, follow-ups, queued requests and linked handoffs. A draft choice is
+bound to its model. Switching models drops it. The previous turn’s effort
+applies only to that model and only while advertised. An explicit Auto
+choice overrides that inheritance. Inspect run reads the recorded value
+from the selected turn.
+
+Isolated debugging is an explicit, per-turn permission. Linked handoffs
+check the receiving target, and the queue accepts no debug consent.
+Pending tool approvals are independent of permissions and questions.
+The dialog belongs to a specific task and proposal. A changed proposal
+closes it. A decision sends only its ID and the explicit choice.
+Conflicts trigger a detail refresh. After an uncertain result, refresh
+before making another choice. No retry path replays the decision.
+
+Pairing renewal is opt-in on the server. During the final five minutes
+(or halfway through a shorter remaining lifetime), a resumed workbench
+can renew after recent user input or while showing an active task.
+The first interaction after idle checks immediately. Only one renewal can
+be in flight. After a transient network error, HTTP 408 or a server error,
+the next three eligible attempts wait at least 10, 30 and 60 seconds.
+The original deadline stays in force until the server confirms renewal.
+HTTP 401 and 403 immediately clear access. Remembered pairings store the confirmed
+expiry in a separate encrypted record bound to the server and original
+grant envelope. This preserves the draft encryption binding across renewal.
+
+Queue and stop operations carry the observed attempt ID. A pending queue
+command keeps its request ID for an explicit retry. A refreshed snapshot with
+the same attempt, queued text, model and effort clears the submitted draft.
+A changed draft stays intact. Transient read failures keep the last snapshot
+visible while polling reconnects. Polling never sends instructions.
+
 ## Editor tabs and recovery
 
 `WorkbenchState` separates the active file from inactive edits. `FileEdit`

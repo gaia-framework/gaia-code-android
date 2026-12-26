@@ -7,11 +7,9 @@ import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.core.model.Grant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
-import java.time.Duration
 import java.time.Instant
 
 class PairingActions internal constructor(
@@ -67,7 +65,7 @@ class PairingActions internal constructor(
                 }
                 val message =
                     when (status) {
-                        401, 403 -> "Pairing expired or revoked. Get a new code to resume."
+                        401, 403 -> RECONNECT
                         else -> "Couldn’t verify the saved pairing. Connect with a new code."
                     }
                 store.clear(message)
@@ -75,13 +73,13 @@ class PairingActions internal constructor(
         }
     }
 
+    fun interaction() = store.lifetime.interaction()
+
+    fun visible() = store.lifetime.visible()
+
     fun foreground() {
-        if (store.ui.access == null || store.expiresAt == null) return
-        if (store.expiresAt?.isAfter(Instant.now()) != true) {
-            store.clear("Pairing expired. Connect again to resume.")
-        } else if (!store.ui.busy) {
-            navigation.refresh()
-        }
+        visible()
+        if (store.ui.access != null && !store.ui.busy) navigation.reconcile(null, foreground = true)
     }
 
     fun connect(
@@ -116,21 +114,11 @@ class PairingActions internal constructor(
         grant: Grant,
         resume: String?,
     ) {
-        val end = Instant.parse(grant.expiresAt)
-        val remaining = Duration.between(Instant.now(), end).toMillis()
-        if (remaining <= 0) throw CodeFailure(401)
-        store.expiresAt = end
-        store.expiry?.cancel()
-        store.expiry =
-            store.scope.launch {
-                delay(remaining)
-                store.clear("Pairing expired. Connect again to resume.")
-            }
+        store.lifetime.arm(Instant.parse(grant.expiresAt), grant.renewable)
         try {
             signIn(connections.open(root, grant), root, resume)
         } catch (e: Exception) {
-            store.expiry?.cancel()
-            store.expiresAt = null
+            store.lifetime.cancel()
             store.api = null
             throw e
         }

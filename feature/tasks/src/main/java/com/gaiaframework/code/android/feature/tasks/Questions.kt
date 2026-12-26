@@ -10,7 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -47,7 +47,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
         OutlinedTextField(ui.question, model::ask, Modifier.fillMaxWidth(), enabled = !ui.busy, maxLines = 4, label = {
             Text("Ask a side question")
         }, trailingIcon = {
-            Tool(Icons.AutoMirrored.Outlined.Send, "Ask", ui.question.isNotBlank() && !ui.busy) {
+            Tool(Icons.Outlined.ArrowUpward, "Ask", ui.question.isNotBlank() && !ui.busy) {
                 focus.clearFocus()
                 model.discuss()
             }

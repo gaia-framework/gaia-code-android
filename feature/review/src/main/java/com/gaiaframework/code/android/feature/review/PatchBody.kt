@@ -3,12 +3,17 @@ package com.gaiaframework.code.android.feature.review
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,8 +33,49 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.gaiaframework.code.CodeReview
 import com.gaiaframework.code.FilePatch
 import com.gaiaframework.code.android.core.designsystem.Caption
+import com.gaiaframework.code.patches
+
+internal fun activityPatches(
+    diff: String,
+    path: String?,
+): List<FilePatch> =
+    CodeReview("", diff).patches().map { patch ->
+        // The single-file capture may have a unified header without Git's diff --git line.
+        val lines = patch.displayLines()
+        val redundant =
+            path != null &&
+                lines.size > 3 &&
+                lines[0].text == "=".repeat(67) &&
+                lines[1].text in setOf("--- a/$path", "--- /dev/null") &&
+                lines[2].text == "+++ b/$path" &&
+                lines[3].text.startsWith("@@ ")
+        patch.copy(lines = if (redundant) lines.drop(3) else lines)
+    }
+
+/** Read-only tool capture. Bound text layout work for very long diffs without losing original line numbers. */
+@Composable fun InlinePatch(
+    diff: String,
+    path: String?,
+) {
+    val patches = remember(diff, path) { activityPatches(diff, path) }
+    val viewer = Modifier.heightIn(max = 344.dp)
+    val options = DiffOptions(wrap = true)
+    val small = patches.singleOrNull()?.takeIf { it.lines.size <= 160 }
+    if (small != null) {
+        Column(viewer.verticalScroll(rememberScrollState())) { PatchBody(small, options) }
+    } else {
+        val chunks = remember(patches) { patches.map { patch -> patch.lines.chunked(160).map { patch.copy(lines = it) } } }
+        LazyColumn(viewer) {
+            chunks.forEachIndexed { index, parts ->
+                if (patches.size > 1) item { Caption(patches[index].header) }
+                items(parts) { PatchBody(it, options) }
+            }
+        }
+    }
+}
 
 private data class Half(
     val cells: List<DiffCell?>,

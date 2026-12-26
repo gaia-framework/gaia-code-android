@@ -8,11 +8,17 @@ import kotlinx.serialization.Serializable
 @Serializable class Grant(
     val token: String,
     val expiresAt: String,
+    val renewable: Boolean = false,
 ) {
     init {
         require(token.matches(Regex("gc_[A-Za-z0-9_-]{43}")))
     }
 }
+
+@Serializable class GrantValidity(
+    val expiresAt: String,
+    val renewable: Boolean,
+)
 
 @Serializable data class Source(
     val path: String,

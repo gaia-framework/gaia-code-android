@@ -17,6 +17,7 @@ import java.time.Instant
 /** Main-thread owner of the authenticated workspace and its one mutation at a time. */
 internal class SessionStore(
     val scope: CoroutineScope,
+    now: () -> Instant = Instant::now,
 ) {
     private val value = MutableStateFlow(WorkbenchState())
     val state = value.asStateFlow()
@@ -28,8 +29,7 @@ internal class SessionStore(
     var api: WorkspaceRepository? = null
     private var operation: Job? = null
     var fileRead: Job? = null
-    var expiry: Job? = null
-    var expiresAt: Instant? = null
+    val lifetime = PairingLifetime(this, now)
     var vault: GrantVault? = null
     var pendingSelection: String? = null
     var generation = 0L
@@ -42,15 +42,17 @@ internal class SessionStore(
         launches.clear()
         pendingSelection = null
         vault?.forget()
-        expiresAt = null
-        expiry?.cancel()
+        lifetime.cancel()
         operation?.cancel()
         fileRead?.cancel()
         api = null
         ui = WorkbenchState(error = message)
     }
 
-    fun once(block: suspend () -> Unit) {
+    fun once(
+        onFailure: (Exception) -> Unit = ::handle,
+        block: suspend () -> Unit,
+    ) {
         if (ui.busy) return
         val owner = generation
         ui = ui.copy(busy = true, error = null)
@@ -61,7 +63,7 @@ internal class SessionStore(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (owner == generation) handle(e)
+                    if (owner == generation) onFailure(e)
                 } finally {
                     if (owner == generation) ui = ui.copy(busy = false)
                 }
@@ -75,7 +77,7 @@ internal class SessionStore(
                 if (ui.access == null) {
                     "That code is invalid or expired. Request a new code."
                 } else {
-                    "Pairing is no longer valid. Connect again."
+                    RECONNECT
                 },
             )
             return
@@ -103,6 +105,7 @@ internal class SessionStore(
         ui =
             WorkbenchState(
                 access = ui.access,
+                pairingEnds = ui.pairingEnds,
                 server = ui.server,
                 sessions = ui.sessions,
                 projects = ui.projects,

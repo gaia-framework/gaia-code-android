@@ -30,14 +30,27 @@ internal fun WorkbenchState.withSession(
     val summary = visible.asSummary()
     val status = hosted?.takeIf { visible.canInspectCi(access) && it.sha == visible.pushed }
     val sameQuestion = access?.questions == true && next.question != null && previous?.question?.id == next.question?.id
+    val queueConfirmed =
+        attemptedQueue != null &&
+            attemptedQueue.session.attempt == next.attempt &&
+            (attemptedQueue.model ?: attemptedQueue.session.model) == (next.queuedModel ?: next.model) &&
+            attemptedQueue.reasoningEffort == next.queuedReasoningEffort &&
+            attemptedQueue.prompt == next.queuedPrompt &&
+            attemptedQueue.prompt == taskDraft.trim()
     val updated =
         copy(
             hosted = status,
             selected = visible,
+            reconnecting = false,
             checkout = verification,
             sessions = sessions.withSnapshot(summary),
             agentReply = if (sameQuestion) agentReply else "",
             answerPending = false,
+            decisionPending = false,
+            taskDraft = if (queueConfirmed) "" else taskDraft,
+            attemptedQueue = attemptedQueue?.takeIf { !queueConfirmed && it.session.attempt == next.attempt },
+            turnModel = if (queueConfirmed) null else turnModel,
+            reasoningChoice = reasoningChoice?.takeIf { !queueConfirmed && it.model == (turnModel ?: next.model) },
         )
     if (previous?.version == next.version) return updated
     return updated.copy(
@@ -66,5 +79,8 @@ internal fun CodeSession.asSummary() =
         checkpoints = emptyList(),
         message = null,
         queuedPrompt = null,
+        queuedModel = null,
+        queuedReasoningEffort = null,
+        attempt = null,
         debugEvidence = emptyList(),
     )

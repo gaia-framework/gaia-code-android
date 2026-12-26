@@ -44,8 +44,9 @@ class LinkedTasksUiTest {
     private fun compare(saved: Boolean = false) {
         val model = WorkbenchViewModel(HttpConnections)
         val access = """{"enabled":true,"version":1,"canReview":true,"canCreate":true,"projects":true,"actions":["rerun"],
-            "turnModels":true,"models":["first","second"],"linkedChecks":$saved,
-            "targets":[{"id":"a","name":"A","host":"Lab","branch":"topic"},{"id":"b","name":"B","host":"Lab","branch":"topic"}]}"""
+            "turnModels":true,"models":["first","second"],"linkedChecks":$saved,"reasoningEfforts":{"second":["high"]},
+            "targets":[{"id":"a","name":"A","host":"Lab","branch":"topic","agentDebug":true},
+            {"id":"b","name":"B","host":"Lab","branch":"topic"}]}"""
         val pair = """{"version":2,"projects":[],"items":[],"linkedChecks":[
             {"sessionId":"a","revision":"previous","version":1,"requestId":"original-a"},
             {"sessionId":"b","revision":"rev-b","version":1,"requestId":"original-b"}]}"""
@@ -114,7 +115,11 @@ class LinkedTasksUiTest {
         linked("summary b").performScrollTo().performTextReplacement("approved text")
         tap("Model · first")
         compose.onNodeWithText("second").performClick()
-        linked("Model · second").assertExists()
+        compose.onNodeWithText("High").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Model, second").assertExists()
+        tap("Permissions")
+        compose.onNodeWithText("Allow this turn").performClick()
+        linked("Debug on").performScrollTo().assertIsDisplayed()
         linked("Send handoff")
             .performScrollTo()
             .assertIsDisplayed()
@@ -123,6 +128,8 @@ class LinkedTasksUiTest {
         awaitAcceptance()
         val (path, body) = writes.single()
         assertEquals("code/sessions/a/turns", path)
+        assertEquals("high", org.json.JSONObject(body).getString("reasoningEffort"))
+        assertTrue(org.json.JSONObject(body).getBoolean("allowDebug"))
         assertTrue(body.contains("approved text") && body.contains("second"))
         assertFalse(body.contains("private") || body.contains("summary"))
     }

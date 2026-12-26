@@ -10,6 +10,7 @@ import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.validSessionTitle
 import com.gaiaframework.code.withSnapshot
 import kotlinx.coroutines.CancellationException
+import java.io.IOException
 
 class NavigationActions internal constructor(
     private val store: SessionStore,
@@ -36,7 +37,7 @@ class NavigationActions internal constructor(
                     task == null || row.targetId == task.targetId
                 }
             }
-        store.ui = updated.copy(linked = linked)
+        store.ui = updated.copy(linked = linked, reconnecting = false)
     }
 
     fun openHandoff(route: CodeHandoff) {
@@ -60,9 +61,12 @@ class NavigationActions internal constructor(
 
     fun refresh() = reconcile(null)
 
-    internal fun reconcile(requested: String?) {
+    internal fun reconcile(
+        requested: String?,
+        foreground: Boolean = false,
+    ) {
         val service = store.api ?: return
-        store.once {
+        store.once(onFailure = if (foreground) ::readFailed else store::handle) {
             val access = service.sessions.capabilities()
             if (!access.supported) throw CodeFailure(401)
             if (store.ui.access?.interactive == true && !access.interactive || store.ui.access?.canReview == true && !access.canReview) {
@@ -169,25 +173,26 @@ class NavigationActions internal constructor(
         val s = store.ui.selected
         if (store.ui.busy) return
         // Even the task list, a completed task or an open error can outlive a revoked pairing.
-        if (s == null || store.ui.error != null || !s.active && s.question == null && s.state !in setOf("review", "blocked")) {
+        if (s == null || store.ui.error != null || !s.needsDetail()) {
             try {
                 val before = store.ui
                 val access = service.sessions.capabilities()
                 if (store.api === service && !access.supported) {
-                    store.clear("Pairing is no longer valid. Connect again.")
-                } else if (s == null &&
-                    before.error == null &&
-                    before === store.ui &&
-                    before.sessions.any { it.active || it.question != null }
-                ) {
-                    val list = service.sessions.sessions()
-                    if (store.api === service && before === store.ui) store.ui = before.copy(sessions = list)
+                    store.clear(RECONNECT)
+                } else if (store.api === service && before === store.ui) {
+                    val needsList = before.reconnecting || before.sessions.any { it.active || it.question != null || it.approval != null }
+                    if (s == null && before.error == null && needsList) {
+                        val list = service.sessions.sessions()
+                        if (store.api === service && before === store.ui) store.ui = before.copy(sessions = list, reconnecting = false)
+                    } else if (before.reconnecting) {
+                        store.ui = before.copy(reconnecting = false)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val revoked = (e as? CodeFailure)?.status in setOf(401, 403)
-                if (store.api === service && (revoked || store.ui.error == null && !store.ui.busy)) store.handle(e)
+                if (store.api === service && (revoked || store.ui.error == null && !store.ui.busy)) readFailed(e)
             }
             return
         }
@@ -198,13 +203,14 @@ class NavigationActions internal constructor(
             epoch == store.generation &&
                 !store.ui.busy &&
                 !store.ui.answerPending &&
+                !store.ui.decisionPending &&
                 s == store.ui.selected &&
                 lease == store.ui.visibleShell
         try {
             if (lease != null) {
                 val next = service.shell(s, "read", lease)
                 if (valid()) store.ui = store.ui.copy(shell = next)
-            } else if (s.active || s.question != null || s.state == "review" || s.state == "blocked") {
+            } else {
                 val next = service.sessions.detail(s.id)
                 val verification = service.sessions.checkout(next, store.ui.access)
                 if (valid() && next.version >= s.version) {
@@ -222,9 +228,25 @@ class NavigationActions internal constructor(
             throw e
         } catch (e: Exception) {
             if (valid()) {
-                if (lease != null) store.ui = store.ui.copy(shell = null, reconnect = true)
-                store.handle(e)
+                if (lease != null) {
+                    store.ui = store.ui.copy(shell = null, reconnect = true)
+                    store.handle(e)
+                } else {
+                    readFailed(e)
+                }
             }
+        }
+    }
+
+    private fun CodeSession.needsDetail() = active || question != null || approval != null || state == "review" || state == "blocked"
+
+    // A transient read failure must leave snapshot polling alive. Never replay a mutation here.
+    private fun readFailed(error: Exception) {
+        val status = (error as? CodeFailure)?.status
+        if (error is IOException && (status == null || status >= 500 || status == 408)) {
+            store.ui = store.ui.copy(reconnecting = true)
+        } else {
+            store.handle(error)
         }
     }
 }

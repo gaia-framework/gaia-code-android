@@ -144,7 +144,8 @@ class LinkedActions internal constructor(
         val target = pair.details[id] ?: return
         if (pair.locked || pair.peer(id) == null || !target.canReceive(ui)) return
         val destination = target.session ?: return
-        store.ui = ui.copy(linked = pair.copy(draft = HandoffDraft(id, "", destination.model)))
+        val effort = ui.access?.reasoningFor(destination.model, null, destination)
+        store.ui = ui.copy(linked = pair.copy(draft = HandoffDraft(id, "", destination.model, effort)))
     }
 
     fun edit(prompt: String) {
@@ -164,7 +165,25 @@ class LinkedActions internal constructor(
         val draft = pair.draft ?: return
         val access = ui.access ?: return
         if (name !in pair.details.getValue(draft.destination).models(access)) return
-        store.ui = ui.copy(linked = pair.copy(draft = draft.copy(model = name)))
+        if (draft.model == name) return
+        val target = pair.details.getValue(draft.destination).session
+        val effort = access.reasoningFor(name, null, target)
+        store.ui = ui.copy(linked = pair.copy(draft = draft.copy(model = name, reasoningEffort = effort, allowDebug = false)))
+    }
+
+    fun selectReasoning(effort: String?) {
+        val pair = current ?: return
+        val draft = pair.draft ?: return
+        val access = ui.access ?: return
+        if (effort != null && effort !in access.effortsFor(draft.model)) return
+        store.ui = ui.copy(linked = pair.copy(draft = draft.copy(reasoningEffort = effort)))
+    }
+
+    fun approveDebug(approved: Boolean) {
+        val pair = current ?: return
+        val draft = pair.draft ?: return
+        if (approved && pair.details[draft.destination]?.canApproveDebug(ui) != true) return
+        store.ui = ui.copy(linked = pair.copy(draft = draft.copy(allowDebug = approved)))
     }
 
     fun cancel() {
@@ -177,7 +196,9 @@ class LinkedActions internal constructor(
         val draft = pair.draft ?: return
         if (!pair.canSend(ui)) return
         val task = pair.details.getValue(draft.destination).session ?: return
-        send(pair, mapOf(task.id to CodeCommand.Turn(task, draft.prompt.trim(), draft.model)))
+        val effort = draft.reasoningEffort?.takeIf { it in ui.access?.effortsFor(draft.model).orEmpty() }
+        val command = CodeCommand.Turn(task, draft.prompt.trim(), draft.model, draft.allowDebug, effort)
+        send(pair, mapOf(task.id to command))
     }
 
     fun retry(id: String) {
@@ -186,10 +207,11 @@ class LinkedActions internal constructor(
         val command = item.retry ?: return
         val eligibility = item.copy(retry = null)
         if (pair.draft != null || command is CodeCommand.Review && !eligibility.canCheck(ui)) return
-        if (command is CodeCommand.Turn &&
-            (!eligibility.canReceive(ui) || command.model !in eligibility.models(ui.access ?: return))
-        ) {
-            return
+        if (command is CodeCommand.Turn) {
+            val access = ui.access ?: return
+            if (!eligibility.canReceive(ui) || command.model !in eligibility.models(access)) return
+            if (command.allowDebug && !eligibility.canApproveDebug(ui)) return
+            if (command.reasoningEffort != null && command.reasoningEffort !in access.effortsFor(command.model)) return
         }
         send(pair, mapOf(id to command))
     }

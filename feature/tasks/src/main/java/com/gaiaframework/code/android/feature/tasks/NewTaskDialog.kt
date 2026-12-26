@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
@@ -53,13 +52,16 @@ import com.gaiaframework.code.android.feature.session.TaskActions
             if (!busy && draft.attempted != null) {
                 Caption(if (draft.retry != null) "Retry uses the same request ID." else "These changes start a separate task.")
             }
-            if (access.models.size > 1 || draft.model != null && draft.model !in access.models) {
-                ModelPicker(access.models, draft.model ?: access.model ?: "Default", !busy) {
-                    model.draft(draft.copy(model = it, allowDebug = false))
-                }
-            } else {
-                Caption("Model · ${access.model ?: access.models.singleOrNull() ?: "Default"}")
-            }
+            val current = draft.model ?: access.model ?: access.models.singleOrNull()
+            GenerationControls(
+                models = access.models,
+                selected = current ?: "Default",
+                enabled = !busy,
+                access = access,
+                effort = draft.reasoningEffort,
+                chooseModel = { model.draft(draft.copy(model = it, allowDebug = false)) },
+                chooseEffort = { model.draft(draft.copy(reasoningEffort = it)) },
+            )
             Text("Repository and host", style = MaterialTheme.typography.labelLarge)
             Column(Modifier.selectableGroup()) {
                 access.targets.forEach { t ->
@@ -76,8 +78,7 @@ import com.gaiaframework.code.android.feature.session.TaskActions
                     ) {
                         RadioButton(selected, null)
                         Column(Modifier.padding(start = 12.dp)) {
-                            Text(t.name, style = MaterialTheme.typography.titleSmall)
-                            Caption(t.branch + " · " + t.host)
+                            RepositoryIdentity(t.name, t.branch, t.host)
                             if (t.local) Caption("Uses an approved local checkout. Only configured checks can run.")
                         }
                     }

@@ -43,16 +43,48 @@ unrelated revisions and keeps unsaved text attached to its original revision.
 The feature modules depend on the domain contracts through the session
 module. Only the app assembles the concrete HTTP and storage adapters.
 
-### Questions and session organization
+### Conversation and session organization
 
-When GAIA asks a question, the session list shows a prompt. Tap **Reply** on
-any task tab to choose an option or write an answer. **Later** keeps your text
+Tap **Working for** or **Worked for** to expand a turn’s progress updates.
+The latest group of tools stays visible. Expand a group to see files, line
+counts, commands and their status. Tap an edit to see its captured patch or
+a command to see its captured output. Copy the patch, command or output separately.
+In a verified interactive review, the open-file arrow goes to the current
+checkout. It can differ from the changes recorded in the conversation.
+
+Tap the model on a new task, follow-up, queued request or linked handoff.
+The same picker shows **Reasoning effort** only for supported models.
+**Auto** uses the model’s default. Changing models resets the level. Your
+selection affects the next request and leaves running work unchanged.
+
+Open **Permissions** to allow isolated debugging for one turn on a supported
+target. When enabled, the shield changes to **Debug on**. Queued
+follow-ups never carry this permission.
+
+When a task asks for approval, choose **Review actions** to inspect every
+proposed action and its details. **Approve once** applies to the whole list.
+**Reject** declines the request. Closing the dialog leaves it pending.
+Answering an ordinary question never grants approval.
+
+**Show reasoning** appears when the server provides public summaries. Choose
+**Inspect run details** from the turn menu to see the model, effort if set, start and finish
+times, and available token counts. Tap the percentage by the composer for
+the latest request’s context usage. Its denominator is the usable input
+budget after the output reserve. An ≈ marks a server estimate. Run totals
+appear separately. Older sessions can lack this information.
+
+While a task runs, type to reveal the clock-and-send button. It queues one
+follow-up. **Up next** displays the accepted instructions and model. The
+square stop button interrupts the task.
+
+When GAIA asks a question, choose an option or write an answer in the task.
+On other tabs, **Reply** returns to that question. **Later** keeps your text
 in the open session while work continues. **Skip** closes the question without
 starting work. A reply to a completed review can start a follow-up. After a
 lost confirmation, refresh to reconcile the question before replying again.
 
 The active task shows context compaction progress and the latest result
-reported by the server. No token usage is estimated. Use **Organize session**
+reported by the server. Use **Organize session**
 in the session list or task header to rename a session or move it to a project.
 To rename a project, choose the project and open its menu again.
 
@@ -219,7 +251,13 @@ sessions before reopening the selected session. A temporary server outage
 offers **Retry saved connection** or **Forget saved connection** without
 displaying previous work. Expiry, revocation and disconnect forget the grant.
 Explicit disconnect also requests server revocation and forgets the selection.
-Pair with a new code to resume after expiry.
+Servers can allow an active pairing to renew near its expiry. The app checks
+while visible, after recent interaction or with an active task open. After a
+brief connection loss it retries reads without resending your instructions.
+The pairing deadline limits device access. Tasks keep running on the server.
+Server limits and revocation still apply. When you see the expiry notice,
+save local edits before the deadline. If the pairing ends, use a new code
+to return to your task history on the server.
 
 With **Stay connected** enabled, each modified file gets its own encrypted
 draft on this device. Wait for **Encrypted draft saved on this device**
