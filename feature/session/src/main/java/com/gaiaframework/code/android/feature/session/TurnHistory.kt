@@ -62,6 +62,23 @@ data class TurnWindow internal constructor(
 
 private fun pageStart(index: Int) = index / PAGE_SIZE * PAGE_SIZE
 
+/** Visible pages take priority, followed by one look-ahead on each side. */
+internal fun pagesNear(
+    first: Int,
+    last: Int,
+    historyStart: Int,
+): Set<Int> =
+    buildSet {
+        if (first < 0 || last < first || historyStart <= 0) return@buildSet
+        val edge = historyStart - 1
+        for (offset in pageStart(first)..minOf(last, edge) step PAGE_SIZE) {
+            if (first <= edge) add(offset)
+        }
+        if (last < edge) add(pageStart(last + minOf(PREFETCH, edge - last)))
+        val previous = (first - PREFETCH).coerceAtLeast(0)
+        if (previous <= edge) add(pageStart(previous))
+    }
+
 /** A read-only viewport. No work is queued behind mutations or a running agent. */
 class TurnHistory internal constructor(
     private val store: SessionStore,
@@ -82,6 +99,7 @@ class TurnHistory internal constructor(
 
     suspend fun load(
         first: Int,
+        last: Int = first,
         retry: Boolean = false,
     ) {
         val api = store.api ?: return
@@ -96,11 +114,7 @@ class TurnHistory internal constructor(
                 store.ui.access?.canReview == true
 
         val anchor = pageStart(first)
-        val requests =
-            listOf(first, first + PREFETCH, first - PREFETCH)
-                .filter { it in 0 until session.historyStart }
-                .map(::pageStart)
-                .distinct()
+        val requests = pagesNear(first, last, session.historyStart)
         for (offset in requests) {
             val required = minOf(PAGE_SIZE, session.historyStart - offset)
             if (cache.value.pages[offset]
@@ -128,7 +142,7 @@ class TurnHistory internal constructor(
                     store.handle(error)
                     return
                 }
-                cache.value = cache.value.copy(failed = cache.value.failed.intersect(requests.toSet()) + offset)
+                cache.value = cache.value.copy(failed = cache.value.failed.intersect(requests) + offset)
             }
         }
     }

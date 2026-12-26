@@ -13,24 +13,27 @@ identity clear incompatible selection state. At standard text scale, tools can o
 wide if there is at least 312 dp of usable height. Enlarged text increases
 the minimum width. Users can expand the workspace. In compact windows the
 selected tab occupies the available width. A short window, including one
-resized for a keyboard, prioritizes the composer and hides history shortcuts
-while continuing to load visible turns.
+resized for a keyboard, prioritizes the composer while continuing to load
+visible turns.
 
 ### Long histories
 
 The transcript is a lazy list keyed by absolute turn number. Starting near
 the latest turn keeps the first frame independent of total session length.
-Readers can scroll in both directions or jump directly by number. The
-newest turns stay in the live task response. The viewer fetches older turns
-near the viewport in pages of 40 and retains at most four historical pages.
+Readers can scroll in both directions. The newest turns stay in the live
+task response. The viewer loads visible turns first, then prefetches nearby
+turns on both sides in pages of 40 and retains at most four historical pages.
+During a fling, the current request can finish while the latest viewport
+replaces intermediate scroll positions. Loading does not reposition the list.
 Only finalized turns enter this cache. Switching tasks or losing access
 invalidates the cache and outstanding reads. Failed page loads offer a
 retry in place. Older servers that return full histories still work with
 the lazy list, but need the paged API for bounded transfers.
 
-Recorded calls use a separate 80-message window. Older and newer cursors
-replace this window. Previous calls collapse into one disclosure so the last
-call stays reachable without scrolling through prior call headers.
+Recorded calls use a separate 80-message window under one collapsed
+**Call history** control. Its paging controls stay inside the disclosure.
+The active call transcript remains visible independently and folds into
+the history when the call ends.
 
 ### Speech, voice calls and delegation
 
@@ -135,6 +138,11 @@ entire run. In narrow windows or with enlarged text the model selector
 can move above the primary actions.
 
 Pending tool approvals are independent of permissions and questions.
+If both are pending, a single card initially displays the approval. Switching
+cards does not send anything. The same question ID keeps its unsent reply
+when a refreshed task adds or removes an approval. The two requests have
+distinct IDs and endpoints. While either decision is unconfirmed the app
+blocks both submissions until a fresh snapshot arrives.
 The dialog belongs to a specific task and proposal. A changed proposal
 closes it. A decision sends only its ID and the explicit choice.
 Conflicts trigger a detail refresh. After an uncertain result, refresh

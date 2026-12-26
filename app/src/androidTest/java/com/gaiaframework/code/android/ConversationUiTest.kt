@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -35,7 +36,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -46,6 +49,7 @@ import com.gaiaframework.code.android.core.designsystem.AppTheme
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.workbench.Workbench
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Rule
 import org.junit.Test
@@ -59,6 +63,7 @@ class ConversationUiTest {
     private var version = 4
     private var queued = false
     private var stopped = false
+    private var answered = false
     private var stopping = false
     private var loseStopReply = false
     private var rich = false
@@ -66,6 +71,8 @@ class ConversationUiTest {
     private var longHistory = false
     private var sized = false
     private var approval = false
+    private var questionText = "Which examples should the URL guide cover?"
+    private var options = listOf("Both", "Local", "Hosted")
     private var policy = false
     private var granted = false
     private var revoked = 0
@@ -104,10 +111,11 @@ class ConversationUiTest {
         val attempt = if (state == "running") ""","attempt":"attempt-1"""" else ""
         val usage = if (finished) ""","finishedAt":"$finishedAt","inputTokens":5407,"outputTokens":516""" else ""
         val result = if (finished) ""","summary":"$summary"""" else ""
+        val reviewMessage = if (finished) ""","message":"Ready for review"""" else ""
         val compact = if (finished) """,{"kind":"compaction","text":"Context automatically compacted","at":"$finishedAt"}""" else ""
         val request =
-            if (question && !stopped) {
-                ""","question":{"id":"question","text":"Which examples should the URL guide cover?","options":["Both","Local","Hosted"]}"""
+            if (question && !stopped && !answered) {
+                ""","question":{"id":"question","text":${JSONObject.quote(questionText)},"options":${JSONArray(options)}}"""
             } else {
                 ""
             }
@@ -151,7 +159,7 @@ class ConversationUiTest {
             "model":"Luna","reasoningEffort":"low","activity":{"id":"run-1","status":"$status","startedAt":"$start"$usage,
             "context":{"inputTokens":4200,"windowTokens":16000,"reservedOutputTokens":4000,"usableTokens":12000,
             "accuracy":"$accuracy","at":"${start.plusSeconds(if (finished) 92 else 50)}"},"entries":[$progress$compact]}$result}]
-            $request$followUp$proposal$grant$review}"""
+            $request$followUp$proposal$grant$review$reviewMessage}"""
     }
 
     private fun open(
@@ -191,6 +199,14 @@ class ConversationUiTest {
                             check(!grant.getBoolean("debug") && !grant.getBoolean("autoApprove"))
                             granted = false
                             revoked++
+                            version++
+                            task(finished, question)
+                        }
+                        "code/sessions/demo/answer" -> {
+                            val input = JSONObject(requireNotNull(body))
+                            check(approval && input.getString("questionId") == "question")
+                            check(input.getString("answer") == "Local" && input.length() == 2)
+                            answered = true
                             version++
                             task(finished, question)
                         }
@@ -351,8 +367,77 @@ class ConversationUiTest {
         val stop = compose.onNodeWithContentDescription("Stop task")
         stop.assertIsDisplayed()
         capture("short-question")
+        compose.onNodeWithText("Open question").assertIsDisplayed().performClick()
+        compose.onNodeWithText(questionText).assertIsDisplayed()
+        compose.onNodeWithText("Both").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Send reply").performScrollTo().assertIsDisplayed()
+        capture("short-open", dialog = true)
+        compose.onNodeWithContentDescription("Close question").performClick()
+        compose.runOnIdle { check(model.state.value.agentReply == "Both") }
         stop.performClick()
         compose.runOnIdle { check(stopped) }
+    }
+
+    @Test fun shortWindowCanReadBothTheApprovalAndTheQuestion() {
+        approval = true
+        open(question = true, width = 600, height = 330, scale = 1.4f)
+        val review = compose.onNodeWithContentDescription("Review actions")
+        review.assertIsDisplayed()
+        compose.onNodeWithContentDescription("Stop task").assertIsDisplayed()
+        capture("short-both")
+        compose.onNodeWithText("Open question").assertIsDisplayed().performClick()
+        compose.onNodeWithText(questionText).assertIsDisplayed()
+        compose.onNodeWithText("Local").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Close question").performClick()
+        review.performClick()
+        compose.onNodeWithText("Approve once").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Review later").performClick()
+        compose.runOnIdle {
+            check(model.state.value.agentReply == "Local")
+            check(approval && !answered && decisions.isEmpty())
+        }
+    }
+
+    @Test fun longQuestionAndOptionsWrapWithApprovalAndLargeText() {
+        approval = true
+        questionText = "What test data should we use?\n\n" +
+            "The following fixture comes from our test branch. ".repeat(12) +
+            "\n" + "unbroken".repeat(18) + "\nInclude the final record?"
+        options = listOf("Only the local records", "Include this test ID:\n" + "ExampleLongID".repeat(7))
+        open(question = true, width = 320, height = 810, scale = 1.5f)
+        compose.onNodeWithText("View question").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Open full question").performScrollTo().performClick()
+
+        fun assertWrapped(text: String) {
+            compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                check(getLayout(layouts))
+                check(layouts.single().lineCount >= 3 && !layouts.single().hasVisualOverflow)
+            }
+        }
+
+        assertWrapped(questionText)
+        assertWrapped(options.last())
+        capture("reader-text", dialog = true)
+        compose
+            .onNodeWithText(options.last())
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        capture("reader-choice", dialog = true)
+        compose
+            .onNodeWithText("Your reply")
+            .performScrollTo()
+            .performClick()
+            .performTextReplacement("Include both sets")
+        compose.onNodeWithContentDescription("Send reply").performScrollTo().assertIsDisplayed()
+        capture("reader-ime", dialog = true)
+        compose.onNodeWithContentDescription("Close question").performClick()
+        compose.onNodeWithText("View approval").performScrollTo().performClick()
+        compose.runOnIdle {
+            check(model.state.value.agentReply == "Include both sets")
+            check(model.state.value.proposal != null)
+        }
     }
 
     @Test fun compactReasoningKeepsTheSameLabelAndShowsNumberedSummaries() {
@@ -620,6 +705,64 @@ class ConversationUiTest {
         compose.onNodeWithText("Both").performClick()
         compose.onNodeWithContentDescription("Send reply").assertIsDisplayed()
         capture("question")
+    }
+
+    @Test fun questionKeepsItsReplyWhenAnApprovalTemporarilyTakesPriority() {
+        open(question = true)
+        val question = compose.onNodeWithText("Which examples should the URL guide cover?")
+        question.assertIsDisplayed()
+        compose.runOnIdle { model.tasks.reply("question", "Only local examples") }
+        compose.onNodeWithText("Only local examples").assertIsDisplayed()
+        compose.runOnIdle {
+            model.tasks.draft("Keep the draft")
+            approval = true
+            version++
+            runBlocking { model.navigation.poll() }
+        }
+        question.assertDoesNotExist()
+        compose.onNodeWithText("View question").performScrollTo().performClick()
+        compose.onNodeWithText("Only local examples").assertIsDisplayed()
+        compose.onNodeWithText("View approval").performClick()
+        question.assertDoesNotExist()
+        compose
+            .onNodeWithText("Review actions")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        compose.onNodeWithText("Reject").assertIsDisplayed().performClick()
+        question.assertIsDisplayed()
+        compose.onNodeWithText("Only local examples").assertIsDisplayed()
+        compose.onNodeWithText("Later").performClick()
+        compose.onNodeWithText("Keep the draft").assertIsDisplayed()
+        compose.onNodeWithText("Reply").performClick()
+        compose.onNodeWithText("Only local examples").assertIsDisplayed()
+        capture("restored-reply")
+    }
+
+    @Test fun answeringWhileAnApprovalIsPendingDoesNotDecideIt() {
+        approval = true
+        open(question = true)
+        compose.onNodeWithText("View question").assertIsDisplayed()
+        capture("view-question")
+        compose.onNodeWithText("View question").performClick()
+        compose.onNodeWithText("Review actions").assertDoesNotExist()
+        compose.onNodeWithText("Local").performClick()
+        capture("view-approval")
+        compose.onNodeWithContentDescription("Send reply").performClick()
+        compose.onNodeWithText("Review actions").assertIsDisplayed()
+        compose.onNodeWithText("View question").assertDoesNotExist()
+        compose.runOnIdle { check(approval && answered && decisions.isEmpty()) }
+    }
+
+    @Test fun reviewQuestionUsesTheWholeReplyWidthAtLargeText() {
+        open(finished = true, question = true, width = 320, height = 810, scale = 1.5f)
+        compose.onNodeWithText("Ready for review").assertDoesNotExist()
+        compose.onNodeWithText("Which examples should the URL guide cover?").performScrollTo().assertIsDisplayed()
+        capture("review-question-start")
+        compose.onNodeWithText("Both").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Send reply").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Your reply").assertIsDisplayed()
+        capture("review-question")
     }
 
     @Test fun groupTogglesInlinePatchAndOutputAndSurvivesRefresh() {

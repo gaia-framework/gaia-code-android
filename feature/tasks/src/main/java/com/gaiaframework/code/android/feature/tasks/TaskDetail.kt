@@ -82,7 +82,7 @@ import com.gaiaframework.code.patches
         val inCall = audio?.active == true
         val available = maxHeight
         Column {
-            HistoryNavigation(s, model.turns, transcript, showControls = available >= 230.dp)
+            ObserveTranscript(s, model.turns, transcript)
             TaskTranscript(s, ui, model, navigation, review, onPanel, speech, audio, transcript, Modifier.weight(1f))
             Column(
                 Modifier
@@ -122,36 +122,29 @@ import com.gaiaframework.code.patches
         remember(messages, audio?.firstLiveId) {
             messages.liveStart(audio?.firstLiveId)
         }
-    val saved = remember(messages, start) { messages.take(start).callGroups() }
-    val recent = remember(messages, start) { messages.drop(start).callLines() }
-    var showPrevious by remember(s.id) { mutableStateOf(false) }
-    var expandedCalls by remember(s.id, audio?.before, audio?.after) { mutableStateOf(emptySet<String>()) }
-    val grouped = saved.size > 1 || (saved.isNotEmpty() && (audio?.active == true || recent.isNotEmpty()))
-    val visibleCalls =
-        when {
-            !grouped || showPrevious -> saved
-            audio?.active == true || recent.isNotEmpty() -> emptyList()
-            else -> saved.takeLast(1)
-        }
-    var showRecent by remember(s.id, audio?.firstLiveId) { mutableStateOf(true) }
-    LaunchedEffect(audio?.active, recent.lastOrNull()?.key) {
-        if (audio?.active == true) {
-            val headers = visibleCalls.sumOf { 1 + if (it.key in expandedCalls) it.lines.size else 0 }
-            val first = s.turnCount + 1 + headers + if (grouped) 1 else 0
+    val live = audio?.active == true
+    val saved = remember(messages, start, live) { if (live) messages.take(start) else messages }
+    val recent = remember(messages, start, live) { if (live) messages.drop(start).callLines() else emptyList() }
+    val hasHistory = saved.isNotEmpty() || audio?.before != null || audio?.after != null
+    var showHistory by remember(s.id, live) { mutableStateOf(false) }
+    val calls = remember(saved, showHistory) { if (showHistory) saved.callGroups() else emptyList() }
+    var expandedCalls by remember(s.id, audio?.before, audio?.after, live) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(live, recent.lastOrNull()?.key) {
+        if (live && !showHistory && !state.isScrollInProgress) {
+            val first = s.turnCount + 1 + if (hasHistory) 1 else 0
             val last =
                 state.layoutInfo.visibleItemsInfo
                     .lastOrNull()
                     ?.index ?: 0
             // Follow live speech only while the listener is near the current call.
-            if (last >= first + recent.lastIndex - 1 && !state.isScrollInProgress) {
-                state.scrollToItem(first + recent.lastIndex.coerceAtLeast(0))
-            }
+            if (last >= first + recent.lastIndex - 1) state.scrollToItem(first + recent.lastIndex.coerceAtLeast(0))
         }
     }
     LaunchedEffect(s.turnCount) {
-        val visible = state.layoutInfo.visibleItemsInfo
-        val lastVisible = visible.lastOrNull()?.index ?: 0
-        if (s.turnCount > turns && lastVisible >= turns && !state.isScrollInProgress && audio?.active != true) {
+        val layout = state.layoutInfo
+        val previous = layout.visibleItemsInfo.firstOrNull { it.index == turns }
+        val following = previous != null && previous.offset + previous.size <= layout.viewportEndOffset
+        if (s.turnCount > turns && following && !state.isScrollInProgress && !live && !showHistory) {
             state.scrollToItem(s.turnCount)
         }
         turns = s.turnCount
@@ -196,50 +189,45 @@ import com.gaiaframework.code.patches
                 } else {
                     null
                 }
-            if (grouped) {
-                item(key = "previous-calls") {
-                    CallDisclosure("Previous calls", showPrevious) { showPrevious = !showPrevious }
-                }
-            }
-            if (!audio.active && (!grouped || showPrevious) && (audio.before != null || audio.after != null)) {
-                item(key = "call-pages") { CallHistoryNavigation(audio, speech) }
-            }
-            val showLast = grouped && recent.isEmpty() && !audio.active && audio.after == null
-            for (group in visibleCalls) {
-                val expanded = group.key in expandedCalls
-                item(key = group.key) {
-                    CallDisclosure(
-                        when {
-                            group.callId == null -> "Call history"
-                            showLast && group === saved.last() -> "Last voice call"
-                            grouped ->
-                                group.lines
-                                    .firstOrNull { it.source.speaker == "user" }
-                                    ?.text
-                                    ?.takeIf(String::isNotBlank)
-                                    ?: "Voice call"
-                            else -> "Voice call"
-                        },
-                        expanded,
-                        group.startedAt,
-                    ) {
-                        expandedCalls = if (expanded) expandedCalls - group.key else expandedCalls + group.key
+            if (hasHistory) {
+                item(key = "saved-voice-call-history") {
+                    CallDisclosure(showHistory) {
+                        if (showHistory) speech.stopHiddenReplay { clip -> saved.any { it.id == clip } }
+                        showHistory = !showHistory
                     }
                 }
-                if (expanded) callRows(group.lines, audio, speech, draft)
             }
-            if (audio.active && recent.isEmpty()) {
-                item(key = "voice-ready") { Caption("Say “Code status” for progress or “Code answer, …” to reply.") }
+            if (showHistory && !live && (audio.before != null || audio.after != null)) {
+                item(key = "saved-voice-page-controls") { CallHistoryNavigation(audio, speech) }
             }
-            if (!audio.active && recent.isNotEmpty()) {
-                item(key = "recent-call") {
-                    CallDisclosure("Voice call", showRecent, recent.firstNotNullOfOrNull { it.source.at }) { showRecent = !showRecent }
+            if (calls.size == 1) {
+                callRows(calls.single().lines, audio, speech, draft)
+            } else {
+                for (group in calls) {
+                    val expanded = group.key in expandedCalls
+                    item(key = group.key) {
+                        CallDisclosure(expanded, group) {
+                            if (expanded) speech.stopHiddenReplay { clip -> group.lines.any { it.source.id == clip } }
+                            expandedCalls = if (expanded) expandedCalls - group.key else expandedCalls + group.key
+                        }
+                    }
+                    if (expanded) callRows(group.lines, audio, speech, draft)
                 }
             }
-            if (audio.active || showRecent) callRows(recent, audio, speech, draft)
+            if (live && recent.isEmpty()) {
+                item(key = "voice-ready") { Caption("Say “Code status” for progress or “Code answer, …” to reply.") }
+            }
+            if (live) callRows(recent, audio, speech, draft)
         }
-        val current = s.message?.takeIf { it.isNotBlank() && it != latest?.summary }
-        if (current != null && (!s.active || latest?.activity == null)) item { Text(current) }
+        val current = s.message?.trim()
+        val status = current?.removeSuffix(".")
+        val duplicateStatus =
+            status.equals(s.state, ignoreCase = true) ||
+                s.state == "review" &&
+                status.equals("Ready for review", ignoreCase = true)
+        if (!current.isNullOrBlank() && !duplicateStatus && current != latest?.summary?.trim() && (!s.active || latest?.activity == null)) {
+            item { Text(current) }
+        }
         if (s.state == "blocked") {
             item {
                 Text("Interrupted task", style = MaterialTheme.typography.titleMedium)

@@ -134,9 +134,9 @@ data class WorkbenchState(
     val activeDirty get() = opened != null && buffer != opened.content
     val dirty get() = activeDirty || parked.isNotEmpty()
     val proposal get() = selected?.approval?.takeIf { access?.toolApprovals == true && selected.state == "running" }
-    val canDecide get() = proposal != null && !busy && !decisionPending && !dirty && shell == null
-    val canAnswer get() =
-        access?.questions == true && selected?.question != null && proposal == null && !busy && !answerPending && !dirty && shell == null
+    private val canRespond get() = !busy && !decisionPending && !answerPending && !dirty && shell == null
+    val canDecide get() = proposal != null && canRespond
+    val canAnswer get() = access?.questions == true && selected?.question != null && canRespond
 
     fun canRename(session: CodeSession) = access?.renameSessions == true && !busy && (selected?.id != session.id || !dirty && shell == null)
 

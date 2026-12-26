@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.ToolApproval
 import com.gaiaframework.code.ToolDecision
+import com.gaiaframework.code.android.core.designsystem.Tool
 import com.gaiaframework.code.android.feature.session.TaskActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 
@@ -43,25 +45,44 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     request: ToolApproval,
     ui: WorkbenchState,
     actions: TaskActions,
+    viewQuestion: (() -> Unit)? = null,
+    compact: Boolean = false,
+    showLabel: Boolean = false,
 ) {
     // Dismiss on replacement or loss of access so a decision can only target what was reviewed.
     var expanded by remember(request, ui.selected?.id, ui.decisionPending) { mutableStateOf(false) }
     val count = if (request.tools.size == 1) "1 action" else "${request.tools.size} actions"
-    Surface(
-        Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        shape = MaterialTheme.shapes.large,
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Outlined.Shield, null)
-                Text("Approval needed · $count", style = MaterialTheme.typography.titleSmall)
+    if (compact) {
+        if (showLabel) {
+            TextButton({ expanded = true }, enabled = !ui.busy) {
+                Icon(Icons.Outlined.Shield, "Review actions")
+                Text("Review", Modifier.padding(start = 8.dp))
             }
-            Text(request.summary, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (ui.decisionPending) {
-                Text(if (ui.busy) "Sending your decision…" else "Refresh the task to confirm the result.")
-            } else {
-                Button({ expanded = true }, enabled = !ui.busy) { Text("Review actions") }
+        } else {
+            Tool(Icons.Outlined.Shield, "Review actions", !ui.busy) { expanded = true }
+        }
+    } else {
+        Surface(
+            Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            shape = MaterialTheme.shapes.large,
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.Shield, null)
+                    Text("Approval needed · $count", style = MaterialTheme.typography.titleSmall)
+                }
+                Text(request.summary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (ui.decisionPending) {
+                    Text(if (ui.busy) "Sending your decision…" else "Refresh the task to confirm the result.")
+                } else {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                        Button({ expanded = true }, enabled = !ui.busy) { Text("Review actions") }
+                        if (viewQuestion != null) {
+                            TextButton(viewQuestion, enabled = !ui.busy) { Text("View question") }
+                        }
+                    }
+                }
             }
         }
     }

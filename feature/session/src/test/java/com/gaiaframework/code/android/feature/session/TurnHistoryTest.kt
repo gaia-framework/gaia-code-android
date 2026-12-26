@@ -27,6 +27,15 @@ class TurnHistoryTest {
             historyTotal = 100000,
         )
 
+    @Test fun visiblePagesArePrioritizedBeforePrefetchOnEitherSide() {
+        assertEquals(emptySet<Int>(), pagesNear(99994, 99999, 99960))
+        assertEquals(setOf(99920), pagesNear(99969, 99978, 99960))
+        assertEquals(listOf(40, 80, 0), pagesNear(41, 81, 125).toList())
+        assertEquals(setOf(0, 40), pagesNear(3, 36, 125))
+        assertEquals(setOf(80, 120), pagesNear(118, 138, 125))
+        assertEquals(emptySet<Int>(), pagesNear(0, 2, 0))
+    }
+
     @Test fun readsEveryTurnInBothDirectionsWithBoundedMemory() {
         var window = TurnWindow()
         val offsets = 0 until task.historyStart step 40

@@ -20,6 +20,12 @@ internal data class CallGroup(
 ) {
     val key: String get() = callId?.let { "call-$it" } ?: "legacy-calls"
     val startedAt: String? get() = lines.firstNotNullOfOrNull { it.source.at }
+    val preview: String? =
+        lines
+            .firstOrNull { it.source.speaker == "user" && it.text.isNotBlank() }
+            ?.text
+            ?.trim()
+            ?.replace(spacing, " ")
 }
 
 // Legacy servers did not report call boundaries. Never guess from pauses or message counts.

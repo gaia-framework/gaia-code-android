@@ -69,15 +69,20 @@ The original typed instructions stay in your draft. Existing calls
 use the task’s saved permissions. A one-turn debugging choice belongs to a
 typed request and cannot be granted to a call.
 
-Expand **Voice call** beside its date and time to review a transcript.
-**Call history** groups older messages saved without a call identifier.
+The active transcript appears while you talk. When you hang up, open
+**Call history** to review it. A single transcript opens directly. When
+there are several calls, choose a **Voice call** by its time and preview.
+**Earlier messages** and **Later messages** page through long conversations.
+A single long call can span multiple pages.
 **Task status** is a receipt from the coding server, such as a queued
 follow-up. **Voice assistant** identifies a spoken answer. When both say
 the same thing they share one row with the original recording.
 
 The speaker beneath a voice response plays the saved audio. Tap the same
 control to stop, or use the stop icon in the toolbar if the recording has
-scrolled out of view. **Copy** copies the original text. The pencil adds
+scrolled out of view. Collapsing a transcript stops its recording. Reading
+a written answer and live calls continue when you collapse saved calls.
+**Copy** copies the original text. The pencil adds
 text to your draft without submitting it. Unsent follow-ups survive switching
 tasks while connected. Disconnecting or closing the app clears those drafts.
 
@@ -114,9 +119,13 @@ approval requests still need a separate decision.
 When a task asks for approval, choose **Review actions** to inspect every
 proposed action and its details. **Approve once** applies to the whole list.
 **Reject** declines the request. Closing the dialog leaves it pending.
-Answering an ordinary question never grants approval.
+If a question also needs a reply, use **View question** and **View approval**
+to switch between them. Short windows place the shield for reviewing actions
+and the question mark for reading the question beside the Stop control.
+Your unsent reply stays with that question.
+Answering a question never grants approval.
 
-**Show reasoning** reveals each public summary where it happened between
+**Reasoning** reveals each public summary where it happened between
 updates and commands. A right chevron means collapsed, a down chevron
 means expanded. The count belongs to that turn. Long timelines and tool
 groups scroll within the conversation. Choose
@@ -133,6 +142,9 @@ follow-up. **Up next** displays the accepted instructions and model. The
 square stop button interrupts the task.
 
 When GAIA asks a question, choose an option or write an answer in the task.
+Use the expand icon to read a long question and all its choices in one scrollable
+view. In a short window, **Open question** goes straight to this view. Closing
+it leaves your draft intact and makes no approval decision.
 On other tabs, **Reply** returns to that question. **Later** keeps your text
 in the open session while work continues. **Skip** closes the question without
 starting work. A reply to a completed review can start a follow-up. After a

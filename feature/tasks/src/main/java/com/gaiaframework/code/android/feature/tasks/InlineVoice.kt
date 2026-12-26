@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CallEnd
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Headphones
@@ -134,7 +136,7 @@ internal fun LazyListScope.callRows(
         val whenSpoken = message.at?.let { spokenAt(it, withDate = false) }
         Box(Modifier.fillMaxWidth(), contentAlignment = if (self) Alignment.TopEnd else Alignment.TopStart) {
             Surface(
-                modifier = if (self) Modifier.padding(start = 28.dp) else Modifier,
+                modifier = if (self) Modifier.padding(start = 32.dp) else Modifier,
                 shape = if (self) MaterialTheme.shapes.large else RectangleShape,
                 color = if (self) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
             ) {
@@ -144,7 +146,7 @@ internal fun LazyListScope.callRows(
                 ) {
                     val speaker =
                         if (self) {
-                            "You · Voice"
+                            "You"
                         } else if (line.receipt) {
                             "Task status"
                         } else {
@@ -199,24 +201,51 @@ private fun spokenAt(
 
 @Composable
 internal fun CallDisclosure(
-    label: String,
     expanded: Boolean,
-    startedAt: String? = null,
+    call: CallGroup? = null,
     toggle: () -> Unit,
 ) {
+    val nested = call != null
+    val title =
+        when {
+            call == null -> "Call history"
+            call.callId == null -> "Earlier transcripts"
+            else -> "Voice call"
+        }
+    val time = call?.startedAt?.let { spokenAt(it) }
+    val timedCall = call?.callId != null && time != null
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(start = if (nested) 32.dp else 0.dp)
             .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = toggle)
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+            .clickable(
+                role = Role.Button,
+                onClickLabel = if (expanded) "Collapse $title" else "Expand $title",
+                onClick = toggle,
+            ).semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(Icons.Outlined.Headphones, null)
+        if (!nested) {
+            Icon(Icons.Outlined.Headphones, null)
+        } else if (timedCall) {
+            Icon(Icons.Outlined.Call, title, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            startedAt?.let { spokenAt(it) }?.let { Caption(it) }
+            Text(
+                if (timedCall) time.orEmpty() else title,
+                style = if (nested) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
+            )
+            if (!expanded && call?.preview != null) {
+                Text(
+                    call.preview,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Icon(if (expanded) Icons.Outlined.KeyboardArrowDown else Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
     }

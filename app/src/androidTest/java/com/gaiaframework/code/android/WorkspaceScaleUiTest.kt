@@ -7,8 +7,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,7 +20,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -30,6 +31,7 @@ import com.gaiaframework.code.android.core.designsystem.AppTheme
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.workbench.Workbench
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -41,11 +43,13 @@ class WorkspaceScaleUiTest {
     private val target = InstrumentationRegistry.getInstrumentation().targetContext
     private val model = WorkbenchViewModel(HttpConnections)
     private val requests = CopyOnWriteArrayList<Int>()
+    private val received = CompletableDeferred<Unit>()
+    private var gate: CompletableDeferred<Unit>? = null
 
     private fun page(start: Int): String {
         val entries =
             (start until start + 40).joinToString { index ->
-                """{"prompt":"Review item ${index + 1}","summary":"Checked the URL and matching test."}"""
+                """{"prompt":"Check sample ${index + 1}","summary":"Checked the URL and matching test."}"""
             }
         return """"historyStart":$start,"historyTotal":100000,"history":[$entries]"""
     }
@@ -70,6 +74,10 @@ class WorkspaceScaleUiTest {
                             check(route.startsWith("code/sessions/long/history?start="))
                             val start = route.substringAfterLast('=').toInt()
                             requests.add(start)
+                            if (start == 99920) {
+                                gate?.await()
+                                received.complete(Unit)
+                            }
                             "{${page(start)}}"
                         }
                     }
@@ -101,39 +109,84 @@ class WorkspaceScaleUiTest {
     }
 
     private fun visible(turn: Int) {
-        val label = "Review item $turn"
+        val label = "Check sample $turn"
         compose.waitUntil(6000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(label).assertIsDisplayed()
     }
 
-    @Test fun opensLatestJumpsAndCanScrollAcrossPageBoundaries() {
+    private fun displayedSamples(): List<Int> =
+        compose
+            .onAllNodes(hasText("Check sample ", substring = true))
+            .fetchSemanticsNodes()
+            .mapNotNull { row ->
+                if (row.boundsInRoot.isEmpty) return@mapNotNull null
+                row.config[SemanticsProperties.Text]
+                    .first()
+                    .text
+                    .substringAfterLast(" ")
+                    .toIntOrNull()
+            }
+
+    @Test fun swipesThroughHistoryInBothDirectionsWithoutNavigationControls() {
         open()
         visible(100000)
         check(requests.isEmpty())
+        compose.onNodeWithContentDescription("Jump to turn").assertDoesNotExist()
+        compose.onNodeWithContentDescription("First turn").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Latest turn").assertDoesNotExist()
+        compose.runOnIdle { model.tasks.draft("Keep this draft") }
         capture("latest")
-        compose.onNodeWithContentDescription("Jump to turn").performClick()
-        compose.onNodeWithText("Turn number").performTextReplacement("50000")
-        compose.onNodeWithText("Go").performClick()
-        visible(50000)
-        check(49960 in requests)
-        capture("middle")
+
+        val list = compose.onNodeWithTag("conversation-turns")
+        var swipes = 0
+        while (displayedSamples().none { it < 99960 } && swipes++ < 30) {
+            list.performTouchInput { swipeDown() }
+            compose.waitForIdle()
+        }
+        check(99920 in requests)
+        val previous = displayedSamples()
+        check(previous.any { it < 99960 }) { "Expected an older page after $swipes swipes, saw $previous" }
+        capture("earlier")
         compose.onNodeWithText("Changes").performClick()
         compose.onNodeWithText("Task").performClick()
-        visible(50000)
-        compose.onNodeWithTag("conversation-turns").performTouchInput { swipeUp() }
-        compose.waitForIdle()
-        compose.onNodeWithTag("conversation-turns").performTouchInput { swipeDown() }
-        compose.waitForIdle()
-        for (row in listOf(49990, 50001, 50016, 50040, 50042, 49939, 100, 50000)) {
-            compose.onNodeWithTag("conversation-turns").performScrollToIndex(row)
-            visible(row)
+        check(previous == displayedSamples())
+
+        var forwards = 0
+        while (100000 !in displayedSamples() && forwards++ < 35) {
+            list.performTouchInput { swipeUp() }
+            compose.waitForIdle()
         }
-        compose.onNodeWithContentDescription("First turn").performClick()
-        visible(1)
-        capture("first")
-        compose.onNodeWithContentDescription("Latest turn").performClick()
         visible(100000)
-        check(requests.size < 32 && requests.all { it in 0 until 99960 })
+        compose.runOnIdle { check(model.state.value.taskDraft == "Keep this draft") }
+        capture("returned")
+        check(requests.count { it == 99920 } == 1)
+    }
+
+    @Test fun delayedPageDoesNotMoveVisibleContentAndEvictedPagesReload() {
+        gate = CompletableDeferred()
+        open()
+        val list = compose.onNodeWithTag("conversation-turns")
+        list.performScrollToIndex(99967)
+        visible(99967)
+        compose.waitUntil(6000) { 99920 in requests }
+        val anchor = compose.onNodeWithText("Check sample 99967")
+        val top = anchor.fetchSemanticsNode().boundsInRoot.top
+        gate?.complete(Unit)
+        compose.waitUntil(6000) { received.isCompleted }
+        compose.waitUntil(6000) {
+            model.tasks.turns.window.value
+                .turn(requireNotNull(model.state.value.selected), 99920) != null
+        }
+        check(top == anchor.fetchSemanticsNode().boundsInRoot.top)
+
+        for (row in listOf(50000, 50042, 50108, 51200, 300, 1, 50000, 100000)) {
+            list.performScrollToIndex(row)
+            visible(row)
+            if (row == 1) capture("first")
+            if (row == 50000) capture("middle")
+        }
+        check(requests.count { it == 49960 } == 2)
+        check(requests.size < 24 && requests.all { it in 0 until 99960 })
     }
 
     @Test fun checksCanBeAddedClosedAndOpenedAgain() {

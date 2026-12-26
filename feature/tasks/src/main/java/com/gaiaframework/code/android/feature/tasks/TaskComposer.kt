@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -53,7 +55,9 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
 ) {
     val stopping = session.state == "stopping" || ui.stopState == StopState.REQUESTED
     val request = ui.proposal?.takeUnless { stopping }
-    val question = session.question?.takeIf { !stopping && ui.access?.questions == true && request == null }
+    val question = session.question?.takeIf { !stopping && ui.access?.questions == true }
+    var viewingQuestion by remember(session.id, request?.id, question?.id) { mutableStateOf(false) }
+    val showApproval = request != null && (question == null || !viewingQuestion)
     val queued = session.queuedPrompt?.takeUnless { stopping }
     val latest = session.history.lastOrNull()
     val context =
@@ -61,6 +65,10 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
             if (session.compaction?.state == "compacting") null else latest?.activity?.currentContext
         }
     var later by rememberSaveable(question?.id) { mutableStateOf(false) }
+    var reading by rememberSaveable(session.id, question?.id, request?.id) { mutableStateOf(false) }
+    if (reading && question != null) {
+        QuestionReader(ui, model, question) { reading = false }
+    }
     val composing =
         when {
             stopping || request != null || queued != null -> false
@@ -71,8 +79,14 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
     val length = ui.taskDraft.trim().length
     val submit = ready && length in 1..4000
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val compactQuestion = maxHeight < 185.dp
-        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val density = LocalDensity.current
+        val scale = density.fontScale.coerceAtLeast(1f)
+        // An IME resize must not remove the field while the user is typing.
+        val keyboard = with(density) { WindowInsets.ime.getBottom(this).toDp() }
+        val short = maxHeight + keyboard < 185.dp * scale.coerceAtMost(1.4f)
+        val shortcut = short && question != null && (!later || request != null)
+        val approvalShortcut = short && request != null && !ui.decisionPending
+        val approvalLabel = maxWidth >= 280.dp * scale + 144.dp
         val minimumModel = 124.dp * scale
         val controls =
             (if (ui.manualPermissions) 80.dp * scale else 0.dp) +
@@ -103,13 +117,20 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (stopping || ui.stopState != null) StopStatus(ui.stopState)
-                if (request != null) ToolApprovalCard(request, ui, model)
+                if (showApproval && !reading && !approvalShortcut) {
+                    val viewQuestion: (() -> Unit)? = question?.let { { viewingQuestion = true } }
+                    ToolApprovalCard(request, ui, model, viewQuestion)
+                }
                 ui.savedPermissions?.let { grant ->
                     key(session.id, session.version) {
                         SavedPermissions(grant, !ui.busy) { model.revokePermissions(session.id, session.version) }
                     }
                 }
-                if (question != null) InlineQuestion(ui, model, question, !later, compactQuestion) { later = !later }
+                if (question != null && !showApproval && !shortcut && !reading) {
+                    InlineQuestion(ui, model, question, request != null || !later, expand = { reading = true }) {
+                        if (request != null) viewingQuestion = false else later = !later
+                    }
+                }
                 if (queued != null) {
                     Surface(
                         shape = MaterialTheme.shapes.large,
@@ -139,9 +160,16 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
                 }
                 if (stacked) picker()
             }
-            if (composing || session.stoppable || stopping || context != null || call != null) {
+            if (shortcut || approvalShortcut || composing || session.stoppable || stopping || context != null || call != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (!stacked) Box(Modifier.weight(1f)) { picker() }
+                    if (approvalShortcut) {
+                        ToolApprovalCard(request, ui, model, compact = true, showLabel = approvalLabel)
+                    }
+                    if (shortcut) {
+                        Box(Modifier.weight(1f)) { OpenQuestionButton { reading = true } }
+                    } else if (!stacked) {
+                        Box(Modifier.weight(1f)) { picker() }
+                    }
                     if (composing && ui.manualPermissions) {
                         key(session.id, session.version) {
                             SessionAccess(ui.permissionOptions, ui.nextPermissions, ui.allowDebug, !ui.busy, true, model::permissions)

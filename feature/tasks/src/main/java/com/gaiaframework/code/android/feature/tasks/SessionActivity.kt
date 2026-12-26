@@ -1,6 +1,7 @@
 package com.gaiaframework.code.android.feature.tasks
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
@@ -26,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -33,6 +36,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.AgentQuestion
+import com.gaiaframework.code.android.core.designsystem.Tool
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.TaskActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
@@ -63,7 +67,12 @@ import com.gaiaframework.code.validReply
     if (ui.panel == Panel.TASK || conversationVisible) return
     val request = ui.proposal
     val question = session.question?.takeIf { ui.access?.questions == true }
-    val message = if (request != null) "Approval needed" else question?.text ?: return
+    val message =
+        when {
+            request != null -> "Approval needed"
+            question != null -> "Question pending"
+            else -> return
+        }
     Row(
         Modifier.padding(horizontal = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
@@ -107,7 +116,7 @@ import com.gaiaframework.code.validReply
     model: TaskActions,
     question: AgentQuestion,
     open: Boolean,
-    compact: Boolean,
+    expand: () -> Unit,
     toggle: () -> Unit,
 ) {
     Surface(
@@ -116,34 +125,51 @@ import com.gaiaframework.code.validReply
         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.AutoMirrored.Outlined.HelpOutline, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    if (open && !compact) "Question" else question.text,
-                    Modifier.weight(1f),
-                    maxLines = if (compact && open) Int.MAX_VALUE else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                TextButton(
-                    toggle,
-                    modifier = Modifier.semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
-                ) {
-                    Text(if (open) "Later" else "Reply")
-                    DisclosureArrow(open)
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.AutoMirrored.Outlined.HelpOutline, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("Question", style = MaterialTheme.typography.titleSmall)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (open) Tool(Icons.Outlined.Fullscreen, "Open full question", click = expand)
+                    TextButton(
+                        toggle,
+                        enabled = !ui.busy,
+                        modifier =
+                            Modifier.semantics {
+                                if (ui.proposal == null) stateDescription = if (open) "Expanded" else "Collapsed"
+                            },
+                    ) {
+                        if (ui.proposal != null) {
+                            Text("View approval")
+                        } else {
+                            Text(if (open) "Later" else "Reply")
+                            DisclosureArrow(open)
+                        }
+                    }
                 }
             }
-            if (open) {
-                if (!compact) Text(question.text, style = MaterialTheme.typography.bodyLarge)
-                when {
-                    ui.answerPending && ui.busy -> Hint("Submitting…")
-                    ui.answerPending -> Hint("Refresh to check the response.")
-                    ui.dirty -> Hint("Save or discard your file edits before replying.")
-                    ui.shell != null -> Hint("End the shell before replying.")
-                    else -> ReplyControls(ui, model, question)
-                }
-            }
+            if (open) QuestionContent(ui, model, question)
         }
+    }
+}
+
+@Composable internal fun QuestionContent(
+    ui: WorkbenchState,
+    model: TaskActions,
+    question: AgentQuestion,
+) {
+    Text(question.text, style = MaterialTheme.typography.bodyMedium)
+    when {
+        ui.answerPending && ui.busy -> Hint("Submitting…")
+        ui.answerPending -> Hint("Refresh to check the response.")
+        ui.dirty -> Hint("Save or discard your file edits before replying.")
+        ui.shell != null -> Hint("End the shell before replying.")
+        else -> ReplyControls(ui, model, question)
     }
 }
 
@@ -161,35 +187,52 @@ import com.gaiaframework.code.validReply
     model: TaskActions,
     question: AgentQuestion,
 ) {
-    if (ui.selected?.state == "review") Hint("Replying starts a follow-up. Skipping closes the question.")
+    if (ui.proposal != null) {
+        Hint("Answering won’t approve the action.")
+    } else if (ui.selected?.state == "review") {
+        Hint("A reply starts a follow-up.")
+    }
     if (question.options.isNotEmpty()) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             question.options.forEach { option ->
                 FilterChip(
                     selected = ui.agentReply == option,
                     onClick = { model.reply(question.id, option) },
                     modifier = Modifier.heightIn(min = 48.dp),
                     enabled = ui.canAnswer,
-                    label = { Text(option) },
+                    label = { Text(option, Modifier.padding(vertical = 6.dp)) },
                 )
             }
         }
     }
     val tooLong = ui.agentReply.trim().length > 4000
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(
-            ui.agentReply,
-            { model.reply(question.id, it) },
-            Modifier.weight(1f),
-            enabled = ui.canAnswer,
-            label = { Text("Your reply") },
-            isError = tooLong,
-            maxLines = 3,
-            shape = MaterialTheme.shapes.medium,
-        )
-        TextButton({ model.answer(question.id, skip = true) }, enabled = ui.canAnswer) { Text("Skip") }
-        FilledIconButton({ model.answer(question.id) }, enabled = ui.canAnswer && validReply(ui.agentReply)) {
-            Icon(Icons.Outlined.ArrowUpward, "Send reply", Modifier.size(24.dp))
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < 280.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val field: @Composable (Modifier) -> Unit = { modifier ->
+            OutlinedTextField(
+                ui.agentReply,
+                { model.reply(question.id, it) },
+                modifier,
+                enabled = ui.canAnswer,
+                label = { Text("Your reply") },
+                isError = tooLong,
+                maxLines = 3,
+                shape = MaterialTheme.shapes.medium,
+            )
+        }
+        Column {
+            if (stacked) field(Modifier.fillMaxWidth())
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+            ) {
+                if (!stacked) field(Modifier.weight(1f))
+                TextButton({ model.answer(question.id, skip = true) }, enabled = ui.canAnswer) { Text("Skip") }
+                FilledIconButton({ model.answer(question.id) }, enabled = ui.canAnswer && validReply(ui.agentReply)) {
+                    Icon(Icons.Outlined.ArrowUpward, "Send reply", Modifier.size(24.dp))
+                }
+            }
         }
     }
     if (tooLong) Text("Use up to 4,000 characters.", color = MaterialTheme.colorScheme.error)

@@ -185,17 +185,23 @@ class SpeechActions internal constructor(
         ui = ui.copy(reading = null, replaying = null)
     }
 
+    /** Collapsing a transcript should only interrupt its own recording. */
+    fun stopHiddenReplay(hidden: (String) -> Boolean) {
+        val clip = ui.replaying ?: return
+        if (hidden(clip)) stopPlayback()
+    }
+
     fun loadHistory(automatic: Boolean = false) = loadPage(automatic = automatic)
 
     fun previousCalls() {
         val cursor = ui.before ?: return
-        stopPlayback()
+        if (ui.replaying != null) stopPlayback()
         loadPage(before = cursor)
     }
 
     fun nextCalls() {
         val cursor = ui.after ?: return
-        stopPlayback()
+        if (ui.replaying != null) stopPlayback()
         loadPage(after = cursor)
     }
 

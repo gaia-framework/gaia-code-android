@@ -7,18 +7,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -92,14 +97,18 @@ class SpeechUiTest {
         fixture.paged = true
         open()
         compose.waitUntil(5000) { actions.state.value.before == "new" }
-        compose.onNodeWithText("Older calls").performScrollTo().performClick()
+        compose.onNodeWithText("Earlier messages").assertDoesNotExist()
+        compose.onNodeWithText("Recent update").assertDoesNotExist()
+        compose.onNodeWithText("Call history").performScrollTo().performClick()
+        compose.onNodeWithText("Recent update").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Earlier messages").performScrollTo().performClick()
         compose.waitUntil(5000) { actions.state.value.after == "old" }
         check(
             actions.state.value.messages
                 .single()
                 .text == "Previous update",
         )
-        compose.onNodeWithText("Newer calls").performScrollTo().performClick()
+        compose.onNodeWithText("Later messages").performScrollTo().performClick()
         compose.waitUntil(5000) { actions.state.value.before == "new" }
         check(
             actions.state.value.messages
@@ -108,6 +117,29 @@ class SpeechUiTest {
         )
         check(actions.state.value.after == null)
         capture("saved-pages")
+    }
+
+    @Test fun callHistoryKeepsSeparateTranscriptsBehindOneDisclosure() {
+        fixture.multipleCalls = true
+        open()
+        compose.waitUntil(5000) { actions.state.value.messages.size == 4 }
+        compose.onNodeWithText("Review the change").assertDoesNotExist()
+        compose.onNodeWithText("Call history").performScrollTo().performClick()
+        compose.onNodeWithText("Review the change").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Check the tests").performScrollTo().assertIsDisplayed()
+        check(compose.onAllNodes(hasContentDescription("Voice call")).fetchSemanticsNodes().size == 2)
+        compose.onNodeWithText("Your reply").assertDoesNotExist()
+        capture("two-calls")
+        compose.onNodeWithText("Check the tests").performClick()
+        val transcript = compose.onNodeWithTag("conversation-turns")
+        transcript.performScrollToNode(hasText("Both checks passed."))
+        compose.onNodeWithText("Both checks passed.").assertIsDisplayed()
+        compose.onNodeWithText("Check the tests").assertIsDisplayed()
+        compose.onNodeWithText("Updated the helper.").assertDoesNotExist()
+        capture("selected-call")
+        transcript.performScrollToNode(hasText("Call history"))
+        compose.onNodeWithText("Call history").performScrollTo().performClick()
+        compose.onNodeWithText("Both checks passed.").assertDoesNotExist()
     }
 
     @Test fun readStopThemeAndAccountScopedVoices() {
@@ -283,10 +315,10 @@ class SpeechUiTest {
             if (cycle == 0) {
                 capture("saved-calls")
                 compose.onNodeWithText("Code · The API prefix stays in place.").assertDoesNotExist()
-                compose.onNodeWithText("The API prefix stays in place.").assertIsDisplayed()
-                compose.onNodeWithText("Voice call").performClick()
                 compose.onNodeWithContentDescription("Play original voice reply").assertDoesNotExist()
-                compose.onNodeWithText("Voice call").performClick()
+                compose.onNodeWithText("Call history").performScrollTo().performClick()
+                compose.onNodeWithText("The API prefix stays in place.").performScrollTo().assertIsDisplayed()
+                capture("expanded-call")
                 compose.onNodeWithContentDescription("Play original voice reply").performScrollTo().performClick()
                 compose.waitUntil(5000) { media.finished.get() == 1 && actions.state.value.replaying == null }
                 check(fixture.replayed == 1 && fixture.parts.isEmpty())
@@ -334,8 +366,9 @@ class SpeechUiTest {
         compose.waitUntil(5000) { media.players.get() == 1 }
         compose.onNodeWithText("Call history").performClick()
         stop.assertDoesNotExist()
-        compose.onNodeWithContentDescription("Stop audio").performClick()
         compose.waitUntil(5000) { media.players.get() == 0 && media.focus.get() == 0 }
+        compose.onNodeWithContentDescription("Stop audio").assertDoesNotExist()
+        check(actions.state.value.replaying == null)
         compose.onNodeWithText("Call history").performClick()
         play.performScrollTo().performClick()
         compose.waitUntil(5000) { media.players.get() == 1 }
@@ -347,6 +380,64 @@ class SpeechUiTest {
                     .isEmpty(),
         )
         check(fixture.replayed == 3 && fixture.parts.isEmpty() && fixture.starts == 0)
+    }
+
+    @Test fun closingOneTranscriptOnlyStopsItsOwnRecording() {
+        fixture.multipleCalls = true
+        media.holdPlayback = true
+        open()
+        compose.waitUntil(5000) { actions.state.value.messages.size == 4 }
+        compose.onNodeWithText("Call history").performScrollTo().performClick()
+        val transcript = compose.onNodeWithTag("conversation-turns")
+
+        fun heading(preview: String): String =
+            compose
+                .onNodeWithText(preview)
+                .performScrollTo()
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.Text]
+                .first()
+                .text
+
+        val first = heading("Review the change")
+        val second = heading("Check the tests")
+        compose.onNodeWithText(second).performClick()
+        transcript.performScrollToNode(
+            androidx.compose.ui.test
+                .hasContentDescription("Play original voice reply"),
+        )
+        compose.onNodeWithContentDescription("Play original voice reply").performScrollTo().performClick()
+        compose.waitUntil(5000) { media.players.get() == 1 }
+        transcript.performScrollToNode(hasText(first))
+        compose.onNodeWithText(first).performScrollTo().performClick()
+        compose.onNodeWithText(first).performClick()
+        compose.runOnIdle { check(media.players.get() == 1 && actions.state.value.replaying == "reply") }
+        compose.onNodeWithText(second).performScrollTo().performClick()
+        compose.waitUntil(5000) { media.players.get() == 0 && media.focus.get() == 0 }
+        check(actions.state.value.replaying == null && fixture.replayed == 1)
+    }
+
+    @Test fun collapsingSavedCallsDoesNotInterruptReadingOrTheLiveCall() {
+        fixture.paged = true
+        media.holdPlayback = true
+        open()
+        compose.waitUntil(5000) { actions.state.value.messages.size == 1 }
+        val history = compose.onNodeWithText("Call history")
+        history.performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Read aloud").performScrollTo().performClick()
+        compose.waitUntil(5000) { media.players.get() == 1 }
+        history.performScrollTo().performClick()
+        compose.runOnIdle { check(media.players.get() == 1 && actions.state.value.reading == 0) }
+        compose.onNodeWithContentDescription("Stop reading").performScrollTo().performClick()
+        compose.waitUntil(5000) { media.players.get() == 0 }
+        compose.runOnIdle { actions.start() }
+        compose.waitUntil(6000) { actions.state.value.status == CallStatus.LIVE && media.samples.get() > 0 }
+        compose.onNodeWithTag("conversation-turns").performScrollToNode(hasText("Call history"))
+        history.performScrollTo().performClick()
+        history.performScrollTo().performClick()
+        compose.runOnIdle { check(actions.state.value.active && fixture.stops == 0 && media.focus.get() == 1) }
+        compose.onNodeWithContentDescription("End call").performClick()
+        compose.waitUntil(5000) { fixture.stops == 1 && media.focus.get() == 0 }
     }
 
     @Test fun providerCloseDeliversTheLastAudioInFull() {
@@ -362,7 +453,7 @@ class SpeechUiTest {
     @Test fun inCallCodingApprovalAndAnswerAreSeparateActions() {
         fixture.pending = "approval"
         open()
-        compose.onNodeWithContentDescription("Voice calls").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Voice calls").assertIsDisplayed().performClick()
         compose.waitUntil(5000) { !actions.state.value.loadingHistory }
         compose.runOnIdle { actions.start() }
         compose.waitUntil(5000) { actions.state.value.status == CallStatus.LIVE && media.samples.get() > 0 }
@@ -527,6 +618,7 @@ private class VoiceServer {
     @Volatile var pending: String? = null
 
     var paged = false
+    var multipleCalls = false
     var reviewAvailable = false
 
     private fun current(): String {
@@ -605,6 +697,13 @@ private class VoiceServer {
                 "code/voice/history?sessionId=created&limit=80",
                 ->
                     when {
+                        multipleCalls ->
+                            """{"messages":[
+                              {"id":"a","callId":"one","speaker":"user","text":"Review the change","at":"2026-10-15T12:05:02Z"},
+                              {"id":"b","callId":"one","speaker":"assistant","text":"Updated the helper."},
+                              {"id":"c","callId":"two","speaker":"user","text":"Check the tests","at":"2026-10-15T12:11:05Z"},
+                              {"id":"reply","callId":"two","speaker":"assistant","text":"Both checks passed.","clip":true}
+                            ]}"""
                         paged -> """{"messages":[{"id":"new","speaker":"assistant","text":"Recent update"}],"before":"new"}"""
                         !saved && stops == 0 -> """{"messages":[]}"""
                         else -> """{"messages":[$messages]}"""
