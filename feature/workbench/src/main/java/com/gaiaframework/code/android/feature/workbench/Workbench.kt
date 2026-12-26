@@ -29,10 +29,9 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,7 +46,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -63,6 +61,7 @@ import com.gaiaframework.code.android.feature.editor.Files
 import com.gaiaframework.code.android.feature.editor.LiveApp
 import com.gaiaframework.code.android.feature.editor.Terminal
 import com.gaiaframework.code.android.feature.review.Changes
+import com.gaiaframework.code.android.feature.review.CheckStatusCard
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
@@ -78,6 +77,7 @@ import com.gaiaframework.code.android.feature.tasks.SessionActivity
 import com.gaiaframework.code.android.feature.tasks.Start
 import com.gaiaframework.code.android.feature.tasks.Task
 import com.gaiaframework.code.android.feature.tasks.WorkflowDialog
+import com.gaiaframework.code.canInspectCi
 import kotlinx.coroutines.delay
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -113,6 +113,11 @@ import java.time.format.FormatStyle
     val navigationState = rememberLazyListState()
     var exit by remember { mutableStateOf(false) }
     var closeShell by remember(selected?.id, ui.shell?.id) { mutableStateOf(false) }
+    var closingTab by remember(selected?.id, ui.shell?.id) { mutableStateOf(false) }
+    var expanded by remember(selected?.id) { mutableStateOf(false) }
+    if (ui.panel == Panel.TASK) {
+        LaunchedEffect(Unit) { expanded = false }
+    }
     var discard by remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val waiting = ui.newTask != null && audio?.active == true
@@ -278,10 +283,16 @@ import java.time.format.FormatStyle
                 NewTaskConversation(target?.name ?: "New task", audio, speech)
                 return@BoxWithConstraints
             }
-            val wide = maxWidth >= 800.dp
+            val tool = selected != null && ui.panel != Panel.TASK
+            val extra = (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
+            val canSplit = maxWidth >= 840.dp + 160.dp * extra && maxHeight >= 312.dp
+            val split = canSplit && tool && !expanded
+            val wide =
+                maxHeight >= 312.dp &&
+                    if (tool) canSplit && maxWidth >= 1220.dp + 180.dp * extra && !expanded else maxWidth >= 800.dp + 80.dp * extra
             Row(Modifier.fillMaxSize()) {
                 if (wide || selected == null) {
-                    val navigation = if (wide) Modifier.width(300.dp) else Modifier.weight(1f)
+                    val navigation = if (wide) Modifier.width(300.dp + 36.dp * extra) else Modifier.weight(1f)
                     Column(
                         navigation
                             .fillMaxHeight()
@@ -293,8 +304,25 @@ import java.time.format.FormatStyle
                 }
                 if (selected != null) {
                     key(selected.id) {
+                        val transcript = rememberLazyListState(if (selected.turnCount > 1) selected.turnCount else 0)
+                        val tabs: @Composable () -> Unit = {
+                            WorkspaceTabs(
+                                ui,
+                                model.editor::panel,
+                                close = {
+                                    if (ui.shell != null && ui.panel in setOf(Panel.TERMINAL, Panel.LIVE)) {
+                                        closingTab = true
+                                        closeShell = true
+                                    } else {
+                                        model.editor.closePanel()
+                                    }
+                                },
+                                expanded = expanded,
+                                toggle = if (canSplit) ({ expanded = !expanded }) else null,
+                            )
+                        }
                         Column(Modifier.weight(1f)) {
-                            WorkspaceTabs(ui, model.editor::panel)
+                            if (!split) tabs()
                             if (audio?.active == true) {
                                 Box(
                                     Modifier
@@ -306,33 +334,57 @@ import java.time.format.FormatStyle
                                     CallBar(audio, speech)
                                 }
                             }
-                            SessionActivity(ui) { model.editor.panel(Panel.TASK) }
-                            val reading = ui.panel == Panel.TASK || ui.panel == Panel.SIDE
-                            val inset = if (reading) Modifier.widthIn(max = 760.dp) else Modifier
-                            Box(
-                                Modifier
-                                    .align(Alignment.CenterHorizontally)
-                                    .then(inset)
-                                    .fillMaxSize()
-                                    .padding(horizontal = if (reading) 16.dp else 12.dp),
-                            ) {
-                                when (ui.panel) {
-                                    Panel.TASK ->
-                                        Task(
-                                            ui,
-                                            model.tasks,
-                                            model.review,
-                                            model.editor::panel,
-                                            selected,
-                                            model.navigation,
-                                            speech,
-                                            call,
-                                        )
-                                    Panel.CHANGES -> Changes(ui, model.review, selected)
-                                    Panel.FILES -> Files(ui, model.editor)
-                                    Panel.TERMINAL -> Terminal(ui, model.editor)
-                                    Panel.LIVE -> LiveApp(ui, model.editor, refresh)
-                                    Panel.SIDE -> Questions(ui, model.tasks)
+                            SessionActivity(ui, conversationVisible = split) { model.editor.panel(Panel.TASK) }
+                            Row(Modifier.weight(1f)) {
+                                if (!tool || split) {
+                                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                                        Box(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 16.dp)) {
+                                            Task(
+                                                ui,
+                                                model.tasks,
+                                                model.review,
+                                                model.editor::panel,
+                                                selected,
+                                                model.navigation,
+                                                speech,
+                                                call,
+                                                transcript,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (split) VerticalDivider()
+                                if (tool) {
+                                    Column(Modifier.weight(1.1f).fillMaxHeight()) {
+                                        if (split) tabs()
+                                        val side = ui.panel == Panel.SIDE
+                                        Box(
+                                            Modifier
+                                                .align(Alignment.CenterHorizontally)
+                                                .then(if (side) Modifier.widthIn(max = 760.dp) else Modifier)
+                                                .fillMaxSize()
+                                                .padding(horizontal = if (side) 16.dp else 12.dp, vertical = 6.dp),
+                                        ) {
+                                            when (ui.panel) {
+                                                Panel.TASK -> Unit
+                                                Panel.CHANGES -> Changes(ui, model.review, selected)
+                                                Panel.CHECKS -> {
+                                                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                                                        CheckStatusCard(ui, selected, model.review, showOutput = true)
+                                                        if (selected.canInspectCi(ui.access)) {
+                                                            TextButton({ model.tasks.inspectCi(true) }, enabled = !ui.busy) {
+                                                                Text("GitHub checks")
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Panel.FILES -> Files(ui, model.editor)
+                                                Panel.TERMINAL -> Terminal(ui, model.editor)
+                                                Panel.LIVE -> LiveApp(ui, model.editor, refresh)
+                                                Panel.SIDE -> Questions(ui, model.tasks)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -407,59 +459,20 @@ import java.time.format.FormatStyle
             title,
             "The isolated copy and its changes will be discarded. Any active debugger will stop.",
             "Close and return",
-            { closeShell = false },
+            {
+                closeShell = false
+                closingTab = false
+            },
         ) {
             closeShell = false
-            model.editor.terminal("close", returnToTask = true)
+            model.editor.terminal("close", returnToTask = !closingTab, closePanel = closingTab)
+            closingTab = false
         }
     }
     if (discard) {
         Confirm("Discard file edits?", ui.opened?.path.orEmpty(), "Discard", { discard = false }) {
             model.editor.discard()
             discard = false
-        }
-    }
-}
-
-@Composable
-private fun WorkspaceTabs(
-    ui: WorkbenchState,
-    select: (Panel) -> Unit,
-) {
-    val panels = ui.panels
-    if (panels.size < 2) return
-    val selected = panels.indexOf(ui.panel).coerceAtLeast(0)
-    val buttons: @Composable () -> Unit = {
-        panels.forEach { panel ->
-            Tab(
-                selected = ui.panel == panel,
-                onClick = { select(panel) },
-                enabled = !ui.busy,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(
-                    if (panel == Panel.TERMINAL && ui.debugOnly) "Debug" else panel.title,
-                    style = MaterialTheme.typography.labelLarge,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val tabWidth = 72.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-        if (maxWidth < tabWidth * panels.size) {
-            // Rest at a whole tab at either edge instead of clipping the first or last label.
-            val space = (maxWidth - 24.dp).coerceAtLeast(tabWidth)
-            val count = (space / tabWidth).toInt().coerceAtLeast(1)
-            PrimaryScrollableTabRow(
-                selectedTabIndex = selected,
-                edgePadding = 12.dp,
-                minTabWidth = space / count,
-                tabs = buttons,
-            )
-        } else {
-            PrimaryTabRow(selectedTabIndex = selected, tabs = buttons)
         }
     }
 }

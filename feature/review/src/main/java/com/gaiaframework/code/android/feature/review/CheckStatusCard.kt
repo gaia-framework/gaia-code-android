@@ -38,6 +38,7 @@ import com.gaiaframework.code.android.feature.session.resultLabel
     ui: WorkbenchState,
     task: CodeSession,
     actions: ReviewActions,
+    showOutput: Boolean = false,
 ) {
     val review = task.review ?: return
     val access = ui.access ?: return
@@ -46,7 +47,7 @@ import com.gaiaframework.code.android.feature.session.resultLabel
     val branch = ui.scope == ReviewScope.BRANCH && ui.range == null
     val permitted = CodeAction.RERUN.available(task, access)
     val enabled = !ui.busy && !ui.dirty && ui.shell == null && ui.error == null
-    var expanded by remember(task.id, review.revision) { mutableStateOf(false) }
+    var expanded by remember(task.id, review.revision, showOutput) { mutableStateOf(showOutput) }
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val colors = MaterialTheme.colorScheme

@@ -35,6 +35,13 @@ class EditorActions internal constructor(
         if (panel == Panel.SIDE) store.once { store.ui = store.ui.copy(messages = service.discuss(s)) }
     }
 
+    /** Closing a tool hides its view. Drafts stay attached to the task. */
+    fun closePanel() {
+        val ui = store.ui
+        if (ui.busy || ui.shell != null && ui.panel in setOf(Panel.LIVE, Panel.TERMINAL)) return
+        store.ui = ui.closingPanel()
+    }
+
     fun searchFiles(value: String) {
         if (value == store.ui.fileBrowser.query || value.length > FILE_QUERY_LIMIT) return
         requestFiles(store.ui.fileBrowser.search(value), debounce = value.isNotEmpty())
@@ -335,6 +342,7 @@ class EditorActions internal constructor(
     fun terminal(
         op: String,
         returnToTask: Boolean = false,
+        closePanel: Boolean = false,
     ) {
         val service = store.api ?: return
         val s = store.ui.selected ?: return
@@ -358,12 +366,13 @@ class EditorActions internal constructor(
                     "close" -> {
                         service.close(s, requireNotNull(lease))
                         store.ui =
-                            store.ui.copy(
-                                shell = null,
-                                line = "",
-                                reconnect = false,
-                                panel = if (returnToTask) Panel.TASK else store.ui.panel,
-                            )
+                            store.ui
+                                .copy(
+                                    shell = null,
+                                    line = "",
+                                    reconnect = false,
+                                    panel = if (returnToTask) Panel.TASK else store.ui.panel,
+                                ).let { if (closePanel) it.closingPanel() else it }
                     }
                     "open", "line", "interrupt" -> {
                         val next = service.shell(s, op, if (op == "open") null else lease, text, debugOnly = browserSnapshot)

@@ -74,7 +74,13 @@ internal fun effortName(level: String?) =
     val label = effortName(current).takeIf { levels.isNotEmpty() }
     val selectable = options.size > 1 || options.isNotEmpty() && selected !in options
     if (!selectable && label == null) {
-        Text(selected, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            selected,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
         return
     }
 

@@ -41,6 +41,7 @@ import com.gaiaframework.code.validReply
 /** Other panels show a compact link. The in-place editor lives with the conversation. */
 @Composable fun SessionActivity(
     ui: WorkbenchState,
+    conversationVisible: Boolean = false,
     openTask: () -> Unit,
 ) {
     val session = ui.selected ?: return
@@ -59,7 +60,7 @@ import com.gaiaframework.code.validReply
             }
         }
     }
-    if (ui.panel == Panel.TASK) return
+    if (ui.panel == Panel.TASK || conversationVisible) return
     val request = ui.proposal
     val question = session.question?.takeIf { ui.access?.questions == true }
     val message = if (request != null) "Approval needed" else question?.text ?: return

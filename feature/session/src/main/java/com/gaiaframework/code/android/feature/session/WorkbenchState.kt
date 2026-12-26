@@ -28,6 +28,7 @@ enum class Panel(
 ) {
     TASK("Task"),
     CHANGES("Changes"),
+    CHECKS("Checks"),
     FILES("Files"),
     TERMINAL("Terminal"),
     SIDE("Side chat"),
@@ -72,6 +73,7 @@ data class WorkbenchState(
     val projects: CodeProjects? = null,
     val selected: CodeSession? = null,
     val panel: Panel = Panel.TASK,
+    val tabs: List<Panel> = listOf(Panel.CHANGES, Panel.FILES, Panel.TERMINAL),
     val busy: Boolean = false,
     val error: String? = null,
     val scope: ReviewScope = ReviewScope.BRANCH,
@@ -213,12 +215,24 @@ data class WorkbenchState(
     val panels get() =
         buildList {
             add(Panel.TASK)
-            if (access?.canReview == true && selected?.review != null) add(Panel.CHANGES)
+            if (access?.canReview == true && selected?.review != null) {
+                add(Panel.CHANGES)
+                if (selected.state == "review") add(Panel.CHECKS)
+            }
             if (interactive || dirty) add(Panel.FILES)
             if (canTerminal) add(Panel.TERMINAL)
             if (access?.sideChat == true && selected?.state == "review") add(Panel.SIDE)
             if (canShell) add(Panel.LIVE)
         }
+
+    val openTabs get() = tabs.filter { it in panels }
+
+    internal fun revealPanel() = if (panel == Panel.TASK || panel in tabs) this else copy(tabs = tabs + panel)
+
+    internal fun closingPanel(): WorkbenchState {
+        if (panel == Panel.TASK) return this
+        return copy(tabs = tabs - panel, panel = Panel.TASK)
+    }
 
     fun withAccess(next: CodeCapabilities): WorkbenchState {
         val retainScope = next.canReview && next.reviewScopes

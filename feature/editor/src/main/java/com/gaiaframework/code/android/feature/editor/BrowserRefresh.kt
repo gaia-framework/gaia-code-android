@@ -1,9 +1,12 @@
 package com.gaiaframework.code.android.feature.editor
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +34,7 @@ class BrowserRefresh {
 @Composable
 internal fun RefreshToggle(updates: BrowserRefresh) {
     Row(
-        Modifier.fillMaxWidth().toggleable(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
             value = updates.enabled,
             role = Role.Switch,
             onValueChange = { updates.enabled = it },
@@ -39,8 +42,8 @@ internal fun RefreshToggle(updates: BrowserRefresh) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Live refresh")
-        Row(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f)) {
+            Text("Live refresh", style = MaterialTheme.typography.titleSmall)
             Caption(if (updates.enabled && updates.composing) "Paused while typing" else "Every 4s while idle")
         }
         Switch(checked = updates.enabled, onCheckedChange = null)

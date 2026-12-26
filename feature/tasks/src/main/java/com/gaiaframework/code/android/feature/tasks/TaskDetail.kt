@@ -9,9 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -30,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.android.core.designsystem.Caption
@@ -55,6 +55,7 @@ import com.gaiaframework.code.patches
     navigation: NavigationActions,
     speech: SpeechActions?,
     call: (@Composable () -> Unit)?,
+    transcript: LazyListState,
 ) {
     ui.restore?.takeIf { ui.canRestore }?.let { decision ->
         val stale = decision.task != s
@@ -81,11 +82,19 @@ import com.gaiaframework.code.patches
         val inCall = audio?.active == true
         val available = maxHeight
         Column {
-            TaskTranscript(s, ui, model, navigation, review, onPanel, speech, audio, Modifier.weight(1f))
+            HistoryNavigation(s, model.turns, transcript, showControls = available >= 230.dp)
+            TaskTranscript(s, ui, model, navigation, review, onPanel, speech, audio, transcript, Modifier.weight(1f))
             Column(
                 Modifier
-                    .heightIn(max = available * if (inCall) 0.5f else 0.68f)
-                    .verticalScroll(rememberScrollState())
+                    .heightIn(
+                        max =
+                            available *
+                                when {
+                                    available < 230.dp -> 0.82f
+                                    inCall -> 0.5f
+                                    else -> 0.68f
+                                },
+                    ).verticalScroll(rememberScrollState())
                     .padding(vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -104,10 +113,11 @@ import com.gaiaframework.code.patches
     onPanel: (Panel) -> Unit,
     speech: SpeechActions?,
     audio: SpeechState?,
+    state: LazyListState,
     modifier: Modifier,
 ) {
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = if (s.history.size > 1) s.history.size else 0)
-    var turns by remember(s.id) { mutableIntStateOf(s.history.size) }
+    val window by model.turns.window.collectAsState()
+    var turns by remember(s.id) { mutableIntStateOf(s.turnCount) }
     val messages = audio?.messages.orEmpty()
     val start =
         remember(messages, audio?.firstLiveId) {
@@ -115,22 +125,40 @@ import com.gaiaframework.code.patches
         }
     val saved = remember(messages, start) { messages.take(start).callGroups() }
     val recent = remember(messages, start) { messages.drop(start).callLines() }
-    var expandedCalls by remember(s.id) { mutableStateOf(emptySet<String>()) }
+    var showPrevious by remember(s.id) { mutableStateOf(false) }
+    var expandedCalls by remember(s.id, audio?.before, audio?.after) { mutableStateOf(emptySet<String>()) }
+    val grouped = saved.size > 1 || (saved.isNotEmpty() && (audio?.active == true || recent.isNotEmpty()))
+    val visibleCalls =
+        when {
+            !grouped || showPrevious -> saved
+            audio?.active == true || recent.isNotEmpty() -> emptyList()
+            else -> saved.takeLast(1)
+        }
     var showRecent by remember(s.id, audio?.firstLiveId) { mutableStateOf(true) }
     LaunchedEffect(audio?.active, recent.lastOrNull()?.key) {
         if (audio?.active == true) {
-            val header = saved.sumOf { 1 + if (it.key in expandedCalls) it.lines.size else 0 }
-            state.scrollToItem(s.history.size + 1 + header + recent.lastIndex.coerceAtLeast(0))
+            val headers = visibleCalls.sumOf { 1 + if (it.key in expandedCalls) it.lines.size else 0 }
+            val first = s.turnCount + 1 + headers + if (grouped) 1 else 0
+            val last =
+                state.layoutInfo.visibleItemsInfo
+                    .lastOrNull()
+                    ?.index ?: 0
+            // Follow live speech only while the listener is near the current call.
+            if (last >= first + recent.lastIndex - 1 && !state.isScrollInProgress) {
+                state.scrollToItem(first + recent.lastIndex.coerceAtLeast(0))
+            }
         }
     }
-    LaunchedEffect(s.history.size) {
+    LaunchedEffect(s.turnCount) {
         val visible = state.layoutInfo.visibleItemsInfo
         val lastVisible = visible.lastOrNull()?.index ?: 0
-        if (s.history.size > turns && lastVisible >= turns) state.scrollToItem(s.history.size)
-        turns = s.history.size
+        if (s.turnCount > turns && lastVisible >= turns && !state.isScrollInProgress && audio?.active != true) {
+            state.scrollToItem(s.turnCount)
+        }
+        turns = s.turnCount
     }
     LazyColumn(
-        modifier.fillMaxWidth(),
+        modifier.fillMaxWidth().testTag("conversation-turns"),
         state = state,
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(top = if (audio?.active == true) 10.dp else 4.dp, bottom = 4.dp),
@@ -146,15 +174,20 @@ import com.gaiaframework.code.patches
                 Organize(ui, s, navigation)
             }
         }
-        itemsIndexed(s.history, key = { index, _ -> "turn-$index" }) { index, turn ->
-            ConversationTurn(
-                turn,
-                working = s.active && index == s.history.lastIndex,
-                model,
-                canOpenFile = ui.interactive && ui.verified && !ui.busy && ui.shell == null,
-                index = index,
-                speech = speech,
-            )
+        items(s.turnCount, key = { "turn-$it" }, contentType = { "turn" }) { index ->
+            val turn = window.turn(s, index)
+            if (turn == null) {
+                HistoryPlaceholder(index, window.unavailable(index), model.turns)
+            } else {
+                ConversationTurn(
+                    turn,
+                    working = s.active && index == s.turnCount - 1,
+                    model,
+                    canOpenFile = ui.interactive && ui.verified && !ui.busy && ui.shell == null,
+                    index = index,
+                    speech = speech,
+                )
+            }
         }
         val latest = s.history.lastOrNull()
         if (speech != null && audio != null) {
@@ -164,11 +197,30 @@ import com.gaiaframework.code.patches
                 } else {
                     null
                 }
-            for (group in saved) {
+            if (grouped) {
+                item(key = "previous-calls") {
+                    CallDisclosure("Previous calls", showPrevious) { showPrevious = !showPrevious }
+                }
+            }
+            if (!audio.active && (!grouped || showPrevious) && (audio.before != null || audio.after != null)) {
+                item(key = "call-pages") { CallHistoryNavigation(audio, speech) }
+            }
+            val showLast = grouped && recent.isEmpty() && !audio.active && audio.after == null
+            for (group in visibleCalls) {
                 val expanded = group.key in expandedCalls
                 item(key = group.key) {
                     CallDisclosure(
-                        if (group.callId == null) "Call history" else "Voice call",
+                        when {
+                            group.callId == null -> "Call history"
+                            showLast && group === saved.last() -> "Last voice call"
+                            grouped ->
+                                group.lines
+                                    .firstOrNull { it.source.speaker == "user" }
+                                    ?.text
+                                    ?.takeIf(String::isNotBlank)
+                                    ?: "Voice call"
+                            else -> "Voice call"
+                        },
                         expanded,
                         group.startedAt,
                     ) {
@@ -205,8 +257,10 @@ import com.gaiaframework.code.patches
                 }
             }
         }
-        if (s.review != null && s.state == "review") item { CheckStatusCard(ui, s, review) }
-        if (s.canInspectCi(ui.access)) {
+        if (s.review != null && s.state == "review" && ui.panel != Panel.CHECKS && ui.panel != Panel.CHANGES) {
+            item { CheckStatusCard(ui, s, review) }
+        }
+        if (s.canInspectCi(ui.access) && ui.panel != Panel.CHECKS) {
             item {
                 OutlinedButton({ model.inspectCi(true) }, enabled = !ui.busy) { Text("GitHub checks") }
             }

@@ -29,6 +29,8 @@ data class SpeechState(
     val preferences: SpeechPreferences = SpeechPreferences(),
     val loading: Boolean = false,
     val loadingHistory: Boolean = false,
+    val before: String? = null,
+    val after: String? = null,
     val reading: Int? = null,
     val replaying: String? = null,
     val status: CallStatus = CallStatus.IDLE,
@@ -124,9 +126,11 @@ class SpeechActions internal constructor(
     fun read(index: Int) {
         if (ui.loading) return
         val session = store.ui.selected ?: return
-        val turn = session.history.getOrNull(index) ?: return
+        val turn =
+            store.turns.window.value
+                .turn(session, index) ?: return
         val voice = ui.readingChoice ?: return
-        if (turn.summary.isBlank() || session.active && index == session.history.lastIndex) return
+        if (turn.summary.isBlank() || session.active && index == session.turnCount - 1) return
         play(index, null) { api ->
             val first = withContext(Dispatchers.IO) { api.read(session.id, index, voice, 0) }
             playClip(first)
@@ -181,8 +185,27 @@ class SpeechActions internal constructor(
         ui = ui.copy(reading = null, replaying = null)
     }
 
-    fun loadHistory(automatic: Boolean = false) {
-        val api = store.api?.speech ?: return
+    fun loadHistory(automatic: Boolean = false) = loadPage(automatic = automatic)
+
+    fun previousCalls() {
+        val cursor = ui.before ?: return
+        stopPlayback()
+        loadPage(before = cursor)
+    }
+
+    fun nextCalls() {
+        val cursor = ui.after ?: return
+        stopPlayback()
+        loadPage(after = cursor)
+    }
+
+    private fun loadPage(
+        before: String? = null,
+        after: String? = null,
+        automatic: Boolean = false,
+    ) {
+        val owner = store.api ?: return
+        val api = owner.speech
         if (ui.active || ui.loadingHistory) return
         val draft = store.ui.newTask
         val local =
@@ -200,16 +223,26 @@ class SpeechActions internal constructor(
                         val checkout = withContext(Dispatchers.IO) { api.inspect(local.id) }
                         ui = ui.copy(checkout = checkout, loadingHistory = false)
                     } else {
-                        val saved = withContext(Dispatchers.IO) { api.history(requireNotNull(id)) }
+                        val page = withContext(Dispatchers.IO) { api.historyPage(requireNotNull(id), before, after) }
+                        currentCoroutineContext().ensureActive()
+                        if (store.ui.selected?.id != id || owner !== store.api) return@launch
+                        val saved = page.messages
                         // A saved clip may arrive after the final live transcript.
-                        val firstLive = ui.messages.indexOfFirst { it.id == ui.firstLiveId }
+                        val firstLive = if (before == null && after == null) ui.messages.indexOfFirst { it.id == ui.firstLiveId } else -1
                         val rows =
-                            if (firstLive < 0) {
+                            if (firstLive < 0 || page.before != null) {
                                 saved
                             } else {
                                 (saved + ui.messages.drop(firstLive)).distinctBy { it.id }
                             }
-                        ui = ui.copy(messages = rows, loadingHistory = false)
+                        ui =
+                            ui.copy(
+                                messages = rows,
+                                firstLiveId = ui.firstLiveId.takeIf { before == null && after == null },
+                                before = page.before,
+                                after = page.after,
+                                loadingHistory = false,
+                            )
                     }
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
@@ -238,7 +271,17 @@ class SpeechActions internal constructor(
         if (ui.active || ui.loading || ui.loadingHistory) return
         stopPlayback()
         val owner = generation
-        ui = ui.copy(status = CallStatus.CONNECTING, muted = false, problem = null, firstLiveId = null, created = null)
+        ui =
+            ui.copy(
+                status = CallStatus.CONNECTING,
+                muted = false,
+                problem = null,
+                firstLiveId = null,
+                created = null,
+                messages = if (ui.after == null) ui.messages else emptyList(),
+                before = null,
+                after = null,
+            )
         val session =
             VoiceStream(
                 api,
@@ -253,7 +296,13 @@ class SpeechActions internal constructor(
                 onTranscript = { next ->
                     val index = ui.messages.indexOfFirst { it.id == next.id }
                     val messages = if (index < 0) ui.messages + next else ui.messages.toMutableList().also { it[index] = next }
-                    ui = ui.copy(messages = messages, firstLiveId = ui.firstLiveId ?: next.id)
+                    val window = messages.takeLast(160)
+                    val first = ui.firstLiveId ?: next.id
+                    ui =
+                        ui.copy(
+                            messages = window,
+                            firstLiveId = if (window.any { it.id == first }) first else window.first().id,
+                        )
                 },
             )
         stream = session
@@ -305,6 +354,8 @@ class SpeechActions internal constructor(
             ui.copy(
                 status = CallStatus.IDLE,
                 messages = emptyList(),
+                before = null,
+                after = null,
                 firstLiveId = null,
                 muted = false,
                 loadingHistory = false,

@@ -4,6 +4,34 @@ The [module catalog](README.md#architecture) lists the eleven Gradle modules and
 
 ## Conversation
 
+### Workspace and navigation
+
+The pinned Task tab retains the conversation scroll position while changing
+tools. The add menu opens or focuses one tab per available tool. Closing a
+tab returns to the task. Changes to checkout, authorization or session
+identity clear incompatible selection state. At standard text scale, tools can open beside the conversation from 840 dp
+wide if there is at least 312 dp of usable height. Enlarged text increases
+the minimum width. Users can expand the workspace. In compact windows the
+selected tab occupies the available width. A short window, including one
+resized for a keyboard, prioritizes the composer and hides history shortcuts
+while continuing to load visible turns.
+
+### Long histories
+
+The transcript is a lazy list keyed by absolute turn number. Starting near
+the latest turn keeps the first frame independent of total session length.
+Readers can scroll in both directions or jump directly by number. The
+newest turns stay in the live task response. The viewer fetches older turns
+near the viewport in pages of 40 and retains at most four historical pages.
+Only finalized turns enter this cache. Switching tasks or losing access
+invalidates the cache and outstanding reads. Failed page loads offer a
+retry in place. Older servers that return full histories still work with
+the lazy list, but need the paged API for bounded transfers.
+
+Recorded calls use a separate 80-message window. Older and newer cursors
+replace this window. Previous calls collapse into one disclosure so the last
+call stays reachable without scrolling through prior call headers.
+
 ### Speech, voice calls and delegation
 
 The paired Android repository creates a Kotlin `CodeSpeech` client on its
@@ -99,6 +127,12 @@ Large expanded timelines and tool groups use a bounded virtualized viewport
 with every entry still accessible. Output and patch captures leave memory
 when their detail rows leave composition. Last-request usage is hidden if a
 newer compaction invalidates it. The app never derives a percentage from run totals.
+
+The composer shows a ring in a 48 dp button. TalkBack receives a single
+description with the last request’s percentage and measurement accuracy.
+Tapping the button shows the context breakdown and a link to inspect the
+entire run. In narrow windows or with enlarged text the model selector
+can move above the primary actions.
 
 Pending tool approvals are independent of permissions and questions.
 The dialog belongs to a specific task and proposal. A changed proposal

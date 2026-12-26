@@ -4,14 +4,23 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -19,6 +28,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -26,6 +36,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gaiaframework.code.CodeReply
@@ -51,6 +62,7 @@ class ConversationUiTest {
     private var rich = false
     private var oneSummary = false
     private var longHistory = false
+    private var sized = false
     private var approval = false
     private var policy = false
     private var granted = false
@@ -123,6 +135,7 @@ class ConversationUiTest {
                 else -> events
             }
         val accuracy = if (finished) "measured" else "estimated"
+        val review = if (sized && finished) ""","review":{"revision":"test","diff":"","checks":[]}""" else ""
         val grant = if (granted) ""","permissions":{"debug":true,"autoApprove":true}""" else ""
         return """{"id":"demo","title":"Validate API URLs","repository":"Example App","branch":"gaia/urls","targetId":"one",
             "host":"Managed","model":"Luna","state":"$state","attempt":"attempt-1","version":$version,"updatedAt":"now","reasoningEffort":"low",
@@ -130,13 +143,17 @@ class ConversationUiTest {
             "model":"Luna","reasoningEffort":"low","activity":{"id":"run-1","status":"$status","startedAt":"$start"$usage,
             "context":{"inputTokens":4200,"windowTokens":16000,"reservedOutputTokens":4000,"usableTokens":12000,
             "accuracy":"$accuracy","at":"${start.plusSeconds(if (finished) 92 else 50)}"},"entries":[$progress$compact]}$result}]
-            $request$followUp$proposal$grant}"""
+            $request$followUp$proposal$grant$review}"""
     }
 
     private fun open(
         finished: Boolean = false,
         question: Boolean = false,
+        width: Int? = null,
+        height: Int = 760,
+        scale: Float = 1f,
     ) {
+        sized = width != null
         val service =
             HttpWorkspace { path, body ->
                 val response =
@@ -228,7 +245,18 @@ class ConversationUiTest {
         compose.runOnUiThread { compose.activity.enableEdgeToEdge() }
         compose.setContent {
             val ui = model.state.collectAsState().value
-            AppTheme { Workbench(ui, model) {} }
+            if (width == null) {
+                AppTheme { Workbench(ui, model) {} }
+            } else {
+                BoxWithConstraints {
+                    val density = Density(constraints.maxWidth.toFloat() / width, scale)
+                    CompositionLocalProvider(LocalDensity provides density) {
+                        Box(Modifier.size(width.dp, height.dp).testTag("scaled-window")) {
+                            AppTheme(dark = width > 600) { Workbench(ui, model) {} }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -242,7 +270,12 @@ class ConversationUiTest {
         check(runner.targetContext.packageName == "com.gaiaframework.code.android.qa.pass24" && BuildConfig.DEBUG)
         compose.waitForIdle()
         SystemClock.sleep(350)
-        val node = if (dialog) compose.onNode(isDialog()) else compose.onRoot()
+        val node =
+            when {
+                dialog -> compose.onNode(isDialog())
+                sized -> compose.onNodeWithTag("scaled-window")
+                else -> compose.onRoot()
+            }
         val image = node.captureToImage().asAndroidBitmap()
         File(runner.targetContext.cacheDir, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -516,10 +549,13 @@ class ConversationUiTest {
         compose.onNodeWithContentDescription("Refresh").performClick()
         file.assertDoesNotExist()
         check(activityReads == listOf(editId, checkId))
-        compose.onNodeWithText("35%").performClick()
+        checkContextIcon("35%", "measured")
+        capture("context-ring")
+        compose.onNodeWithContentDescription("Context window").performClick()
         compose.onNodeWithText("Last request · 35% measured").assertIsDisplayed()
-        compose.onNodeWithText("Entire run").assertIsDisplayed()
         capture("context", dialog = true)
+        compose.onNodeWithText("Inspect run").performClick()
+        compose.onNodeWithText("Entire run").assertIsDisplayed()
         compose.onNodeWithText("Close").performClick()
         group.performClick()
         compose.onNodeWithContentDescription("Open src/api/urls.ts").performClick()
@@ -530,13 +566,56 @@ class ConversationUiTest {
         capture("file")
     }
 
+    private fun checkContextIcon(
+        visibleText: String,
+        accuracy: String,
+    ) {
+        compose.onNodeWithText(visibleText).assertDoesNotExist()
+        compose
+            .onNodeWithContentDescription("Context window")
+            .assertIsDisplayed()
+            .assertTouchWidthIsEqualTo(48.dp)
+            .assertTouchHeightIsEqualTo(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "35% used on last request, $accuracy"))
+    }
+
+    @Test fun scaledTextKeepsTheModelAndPrimaryActionsReachable() {
+        rich = true
+        policy = true
+        open(width = 320, scale = 1.6f)
+        compose.runOnIdle { model.tasks.draft("Review only") }
+        val queue = compose.onNodeWithContentDescription("Queue follow-up")
+        queue.performScrollTo().assertIsDisplayed()
+        val ring = compose.onNodeWithContentDescription("Context window")
+        val stop = compose.onNodeWithContentDescription("Stop task")
+        val stopBounds = stop.fetchSemanticsNode().boundsInRoot
+        check(ring.fetchSemanticsNode().boundsInRoot.right <= stopBounds.left)
+        check(stopBounds.right <= queue.fetchSemanticsNode().boundsInRoot.left)
+        capture("narrow-large-text")
+        ring.performClick()
+        compose.onNodeWithText("Last request · 35% estimated").assertIsDisplayed()
+        capture("narrow-large-details", dialog = true)
+    }
+
+    @Test fun wideWindowKeepsTheContextActionInTheConversation() {
+        rich = true
+        open(finished = true, width = 1050, height = 780, scale = 1.1f)
+        compose.onNodeWithText("Changes").performClick()
+        compose.onNodeWithContentDescription("Context window").assertIsDisplayed()
+        capture("wide-split")
+        compose.onNodeWithContentDescription("Context window").performClick()
+        compose.onNodeWithText("Last request · 35% measured").assertIsDisplayed()
+        capture("wide-details", dialog = true)
+    }
+
     @Test fun runningToolAndEstimatedContextAreIdentified() {
         rich = true
         open()
         compose.onNodeWithText("Read a file, edited a file, running a command").performClick()
         compose.onNodeWithText("Running · ", substring = true).assertIsDisplayed()
         capture("tools-running")
-        compose.onNodeWithText("≈35%").performClick()
+        checkContextIcon("≈35%", "estimated")
+        compose.onNodeWithContentDescription("Context window").performClick()
         compose.onNodeWithText("Last request · 35% estimated").assertIsDisplayed()
         capture("estimated", dialog = true)
         check(activityReads.isEmpty())

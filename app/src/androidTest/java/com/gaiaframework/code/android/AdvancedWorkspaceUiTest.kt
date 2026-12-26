@@ -208,6 +208,7 @@ class AdvancedWorkspaceUiTest {
 
     private fun openRunningBrowser() {
         start(advanced = true)
+        compose.onNodeWithContentDescription("Open workspace tab").performClick()
         compose.onNodeWithText("Live app").performSemanticsAction(SemanticsActions.OnClick)
         tap("Open snapshot")
         compose.onNodeWithText("Entry file").performTextReplacement("app.tsx")
@@ -315,6 +316,7 @@ class AdvancedWorkspaceUiTest {
 
     @Test fun fifthTabOpensSideChatWithoutLeavingTheTask() {
         start(sideChat = true)
+        compose.onNodeWithContentDescription("Open workspace tab").performClick()
         compose.onNodeWithText("Side chat").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         compose.onNodeWithText("Side chat").assertIsDisplayed()

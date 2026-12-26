@@ -25,7 +25,15 @@ internal fun WorkbenchState.withSession(
         if (access?.canReview == true) {
             next
         } else {
-            next.copy(review = null, comments = emptyList(), history = emptyList(), checkpoints = emptyList(), debugEvidence = emptyList())
+            next.copy(
+                review = null,
+                comments = emptyList(),
+                history = emptyList(),
+                historyStart = 0,
+                historyTotal = null,
+                checkpoints = emptyList(),
+                debugEvidence = emptyList(),
+            )
         }
     val summary = visible.asSummary()
     val status = hosted?.takeIf { visible.canInspectCi(access) && it.sha == visible.pushed }
@@ -76,6 +84,8 @@ internal fun CodeSession.asSummary() =
     copy(
         review = null,
         history = emptyList(),
+        historyStart = 0,
+        historyTotal = null,
         comments = emptyList(),
         checkpoints = emptyList(),
         message = null,

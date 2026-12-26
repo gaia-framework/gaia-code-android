@@ -340,6 +340,7 @@ class LabTest {
                 ?.state,
         )
         capture("restored")
+        compose.onNodeWithContentDescription("Open workspace tab").performClick()
         tab("Side chat")
         compose.onNodeWithText("Ask a side question").performTextInput("Which file was requested for inspection? Give only the file path.")
         compose.onNodeWithContentDescription("Ask").performClick()

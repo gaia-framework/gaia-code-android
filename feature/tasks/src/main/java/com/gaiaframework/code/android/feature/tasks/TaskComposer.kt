@@ -1,10 +1,11 @@
 package com.gaiaframework.code.android.feature.tasks
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -12,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ScheduleSend
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -24,18 +24,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeSession
-import com.gaiaframework.code.CodeTurn
 import com.gaiaframework.code.android.feature.session.TaskActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.manualPermissions
@@ -53,7 +52,10 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
     val question = session.question?.takeIf { ui.access?.questions == true && request == null }
     val queued = session.queuedPrompt
     val latest = session.history.lastOrNull()
-    val context = if (session.compaction?.state == "compacting") null else latest?.activity?.currentContext?.percent
+    val context =
+        remember(session.compaction?.state, latest?.activity) {
+            if (session.compaction?.state == "compacting") null else latest?.activity?.currentContext
+        }
     var later by rememberSaveable(question?.id) { mutableStateOf(false) }
     val composing =
         when {
@@ -99,8 +101,15 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
         if (length > 4000) Text("Use up to 4,000 characters.", color = MaterialTheme.colorScheme.error)
     }
     if (composing || session.stoppable || context != null || call != null) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val minimumModel = 124.dp * scale
+            val controls =
+                (if (ui.manualPermissions) 80.dp * scale else 0.dp) +
+                    (if (context != null) 48.dp else 0.dp) +
+                    (if (session.stoppable) 96.dp else 48.dp)
+            val stacked = composing && maxWidth < minimumModel + controls
+            val picker: @Composable () -> Unit = {
                 val access = ui.access
                 if (composing && access != null) {
                     val current = ui.composerModel ?: session.model
@@ -116,65 +125,45 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
                     )
                 }
             }
-            if (composing && ui.manualPermissions) {
-                key(session.id, session.version) {
-                    SessionAccess(ui.permissionOptions, ui.nextPermissions, ui.allowDebug, !ui.busy, true, model::permissions)
-                }
-            }
-            if (latest != null && context != null) ContextButton(latest, context)
-            if (!composing) call?.invoke()
-            if (session.stoppable) {
-                FilledIconButton(
-                    onClick = { model.task(stop = true) },
-                    enabled = !ui.busy,
-                    colors =
-                        IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        ),
-                ) {
-                    Icon(Icons.Filled.Stop, "Stop task", Modifier.size(24.dp))
-                }
-            }
-            if (composing) {
-                val attempt = session.attempt?.takeIf { session.canQueue }
-                if (attempt == null) {
-                    FilledIconButton({ model.task() }, enabled = submit) {
-                        Icon(Icons.Outlined.ArrowUpward, "Send follow-up", Modifier.size(24.dp))
+            Column {
+                if (stacked) picker()
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (!stacked) Box(Modifier.weight(1f)) { picker() }
+                    if (composing && ui.manualPermissions) {
+                        key(session.id, session.version) {
+                            SessionAccess(ui.permissionOptions, ui.nextPermissions, ui.allowDebug, !ui.busy, true, model::permissions)
+                        }
                     }
-                } else if (length > 0) {
-                    FilledIconButton({ model.queue(attempt) }, enabled = submit) {
-                        Icon(Icons.AutoMirrored.Outlined.ScheduleSend, "Queue follow-up", Modifier.size(22.dp))
+                    if (stacked) Spacer(Modifier.weight(1f))
+                    if (latest != null && context != null) ContextButton(latest, context)
+                    if (!composing) call?.invoke()
+                    if (session.stoppable) {
+                        FilledIconButton(
+                            onClick = { model.task(stop = true) },
+                            enabled = !ui.busy,
+                            colors =
+                                IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                ),
+                        ) {
+                            Icon(Icons.Filled.Stop, "Stop task", Modifier.size(24.dp))
+                        }
+                    }
+                    if (composing) {
+                        val attempt = session.attempt?.takeIf { session.canQueue }
+                        if (attempt == null) {
+                            FilledIconButton({ model.task() }, enabled = submit) {
+                                Icon(Icons.Outlined.ArrowUpward, "Send follow-up", Modifier.size(24.dp))
+                            }
+                        } else if (length > 0) {
+                            FilledIconButton({ model.queue(attempt) }, enabled = submit) {
+                                Icon(Icons.AutoMirrored.Outlined.ScheduleSend, "Queue follow-up", Modifier.size(22.dp))
+                            }
+                        }
                     }
                 }
             }
         }
     }
-}
-
-@Composable private fun ContextButton(
-    turn: CodeTurn,
-    percent: Int,
-) {
-    val run = turn.activity ?: return
-    val budget = run.currentContext ?: return
-    val label = budget.displayPercent(percent)
-    var inspect by rememberSaveable(run.id) { mutableStateOf(false) }
-    Row(
-        Modifier
-            .semantics { contentDescription = "Context used on last request, $label. Inspect run details" }
-            .clickable(role = Role.Button) { inspect = true }
-            .padding(horizontal = 8.dp, vertical = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        CircularProgressIndicator(
-            progress = { budget.inputTokens.toFloat() / budget.usableTokens },
-            modifier = Modifier.size(15.dp),
-            strokeWidth = 2.dp,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-        )
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    if (inspect) RunInspector(run, turn.model, turn.reasoningEffort) { inspect = false }
 }

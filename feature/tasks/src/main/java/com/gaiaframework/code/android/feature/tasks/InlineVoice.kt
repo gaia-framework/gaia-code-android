@@ -215,7 +215,7 @@ internal fun CallDisclosure(
     ) {
         Icon(Icons.Outlined.Headphones, null)
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.titleSmall)
+            Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             startedAt?.let { spokenAt(it) }?.let { Caption(it) }
         }
         Icon(if (expanded) Icons.Outlined.KeyboardArrowDown else Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)

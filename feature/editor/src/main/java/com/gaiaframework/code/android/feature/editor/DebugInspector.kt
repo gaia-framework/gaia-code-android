@@ -140,6 +140,7 @@ private enum class Inspector(
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .background(background, MaterialTheme.shapes.small)
                     .clickable(enabled = ready && id != null && id >= 0, onClickLabel = "Inspect frame") {
                         send(DebugRequest(DebugAction.FRAME, frameId = id))
@@ -272,7 +273,7 @@ private enum class Inspector(
                 marker + number + "  " + content,
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 40.dp)
+                    .heightIn(min = 48.dp)
                     .background(fill)
                     .clickable { choose(number) }
                     .horizontalScroll(rememberScrollState())

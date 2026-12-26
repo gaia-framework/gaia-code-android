@@ -18,6 +18,7 @@ class TaskActions internal constructor(
     private val navigation: NavigationActions,
     private val editor: EditorActions,
 ) {
+    val turns = store.turns
     val workflows = WorkflowActions(store, navigation)
 
     /** A composition owns this cancellable read. Unrelated updates may advance the session version. */
@@ -26,11 +27,11 @@ class TaskActions internal constructor(
         entry: RunEntry,
     ): ActivityDetail? {
         val service = store.api ?: return null
-        val session = store.ui.selected ?: return null
+        val session = turns.source(entry) ?: return null
         val owner = store.generation
 
         fun current(): Boolean {
-            val selected = store.ui.selected ?: return false
+            val selected = turns.source(entry) ?: return false
             return owner == store.generation &&
                 store.api === service &&
                 store.ui.access?.canReview == true &&
@@ -51,7 +52,7 @@ class TaskActions internal constructor(
         val ui = store.ui
         val path = entry.path ?: return
         if (!ui.interactive || ui.busy || !ui.verified || ui.shell != null || entry.kind != "tool") return
-        if (ui.selected?.history?.none { it.activity?.entries?.contains(entry) == true } != false) return
+        if (turns.source(entry) == null) return
         if (path == ui.opened?.path) editor.panel(Panel.FILES) else editor.open(path)
     }
 

@@ -88,6 +88,28 @@ class SpeechUiTest {
         File(target.cacheDir, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    @Test fun olderAndNewerCallsStayOnTheSelectedTask() {
+        fixture.paged = true
+        open()
+        compose.waitUntil(5000) { actions.state.value.before == "new" }
+        compose.onNodeWithText("Older calls").performScrollTo().performClick()
+        compose.waitUntil(5000) { actions.state.value.after == "old" }
+        check(
+            actions.state.value.messages
+                .single()
+                .text == "Previous update",
+        )
+        compose.onNodeWithText("Newer calls").performScrollTo().performClick()
+        compose.waitUntil(5000) { actions.state.value.before == "new" }
+        check(
+            actions.state.value.messages
+                .single()
+                .text == "Recent update",
+        )
+        check(actions.state.value.after == null)
+        capture("saved-pages")
+    }
+
     @Test fun readStopThemeAndAccountScopedVoices() {
         open()
         compose.onNodeWithContentDescription("Copy answer").assertIsDisplayed()
@@ -504,6 +526,7 @@ private class VoiceServer {
 
     @Volatile var pending: String? = null
 
+    var paged = false
     var reviewAvailable = false
 
     private fun current(): String {
@@ -575,9 +598,17 @@ private class VoiceServer {
                     voice = request.getString("voice")
                     """{"audio":"$clip","mimeType":"audio/wav","parts":2}"""
                 }
-                "code/voice/history?sessionId=task",
-                "code/voice/history?sessionId=created",
-                -> if (!saved && stops == 0) """{"messages":[]}""" else """{"messages":[$messages]}"""
+                "code/voice/history?sessionId=task&limit=80&before=new" ->
+                    """{"messages":[{"id":"old","speaker":"assistant","text":"Previous update"}],"after":"old"}"""
+                "code/voice/history?sessionId=task&limit=80&after=old",
+                "code/voice/history?sessionId=task&limit=80",
+                "code/voice/history?sessionId=created&limit=80",
+                ->
+                    when {
+                        paged -> """{"messages":[{"id":"new","speaker":"assistant","text":"Recent update"}],"before":"new"}"""
+                        !saved && stops == 0 -> """{"messages":[]}"""
+                        else -> """{"messages":[$messages]}"""
+                    }
                 "code/voice/start" -> {
                     starts++
                     check(requireNotNull(request).getBoolean("delegate"))

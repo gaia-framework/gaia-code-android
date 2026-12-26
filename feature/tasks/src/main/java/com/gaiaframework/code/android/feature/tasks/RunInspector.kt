@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.RunActivity
 import com.gaiaframework.code.RunContext
@@ -60,7 +61,7 @@ internal val RunActivity.currentContext: RunContext?
         return snapshot.takeIf { it.percent != null }
     }
 
-private fun dateTime(
+internal fun dateTime(
     raw: String,
     format: DateTimeFormatter,
 ) = instant(raw)?.let { format.withZone(ZoneId.systemDefault()).format(it) } ?: raw
@@ -120,28 +121,10 @@ internal fun elapsed(
         title = { Text("Run details") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val context = run.currentContext
-                val percent = context?.percent
-                if (percent != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val accuracy = if (context.accuracy == "estimated") "estimated" else "measured"
-                        val percentage = context.displayPercent(percent).removePrefix("≈")
-                        Text("Last request · $percentage $accuracy", style = MaterialTheme.typography.titleSmall)
-                        LinearProgressIndicator(
-                            progress = { context.inputTokens.toFloat() / context.usableTokens },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        val used = count.format(context.inputTokens)
-                        val usable = count.format(context.usableTokens)
-                        Text("$used of $usable usable input tokens", style = MaterialTheme.typography.bodyMedium)
-                        val window = count.format(context.windowTokens)
-                        val reserve = count.format(context.reservedOutputTokens)
-                        Text("$window context window · $reserve reserved for output", style = MaterialTheme.typography.bodySmall)
-                        if (context.accuracy == "estimated") {
-                            Text("Estimated usage. The provider’s count can differ.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Text(dateTime(context.at, stamp), style = MaterialTheme.typography.bodySmall)
-                    }
+                val context = remember(run) { run.currentContext }
+                if (context != null) {
+                    ContextDetails(context)
+                    HorizontalDivider()
                     Text("Entire run", style = MaterialTheme.typography.titleSmall)
                 }
                 RunField("Status", run.status.replaceFirstChar { it.uppercase() })
@@ -170,6 +153,13 @@ internal fun elapsed(
     label: String,
     value: String,
 ) {
+    if (LocalDensity.current.fontScale > 1.2f) {
+        Column {
+            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text(value, style = MaterialTheme.typography.titleSmall)
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             label,

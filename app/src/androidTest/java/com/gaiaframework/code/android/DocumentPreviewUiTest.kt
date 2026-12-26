@@ -13,13 +13,16 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
@@ -220,10 +223,25 @@ class DocumentPreviewUiTest {
         val root = window.decorView
         val image = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         val ready = CountDownLatch(1)
-        PixelCopy.request(window, image, { result -> if (result == PixelCopy.SUCCESS) ready.countDown() }, Handler(Looper.getMainLooper()))
-        check(ready.await(5, TimeUnit.SECONDS))
-        File(runner.targetContext.cacheDir, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        image.recycle()
+        try {
+            var copied = false
+            PixelCopy.request(
+                window,
+                image,
+                { result ->
+                    copied = result == PixelCopy.SUCCESS
+                    ready.countDown()
+                },
+                Handler(Looper.getMainLooper()),
+            )
+            check(ready.await(5, TimeUnit.SECONDS))
+            // Test-only software surfaces can have no queued frame for PixelCopy.
+            // Capture the Compose root only, so the surrounding workspace is preserved.
+            val result = if (copied) image else compose.onRoot().captureToImage().asAndroidBitmap()
+            File(runner.targetContext.cacheDir, "$name.png").outputStream().use { result.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } finally {
+            image.recycle()
+        }
     }
 
     @Test fun previewReflectsUnsavedSourceAndRetainsDraftAcrossFiles() {
@@ -231,14 +249,19 @@ class DocumentPreviewUiTest {
         compose.onNodeWithText("README.md").performClick()
         awaitPage()
         capture("android-markdown")
+        val expand = compose.onAllNodes(hasContentDescription("Expand workspace"))
+        if (expand.fetchSemanticsNodes().isNotEmpty()) expand[0].performClick()
         compose.onNodeWithText("Source").performClick()
         capture("android-source")
         val draft = "# Unsaved change\n\n" + model.state.value.buffer
-        compose.onNode(hasSetTextAction()).performTextReplacement(draft)
+        compose.onNode(hasSetTextAction() and hasText(model.state.value.buffer)).performTextReplacement(draft)
         compose.onNodeWithText("Preview").performClick()
         awaitPage()
-        compose.onNodeWithContentDescription("Browse files").performClick()
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("index.html"))
+        val browse = compose.onAllNodes(hasContentDescription("Browse files"))
+        if (browse.fetchSemanticsNodes().isNotEmpty()) {
+            browse[0].performClick()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("index.html"))
+        }
         compose.onNodeWithText("index.html").performClick()
         compose.waitUntil(15_000) {
             model.state.value.opened
@@ -248,7 +271,7 @@ class DocumentPreviewUiTest {
         awaitPage()
         capture("android-html")
         assertTrue(reads.contains("theme.css"))
-        compose.onNodeWithText("• README.md").performClick()
+        compose.onAllNodesWithText("• README.md")[0].performClick()
         assertEquals(draft, model.state.value.buffer)
         assertTrue(model.state.value.dirty)
         assertEquals(listOf("README.md", "index.html", "theme.css"), reads)

@@ -102,6 +102,7 @@ internal fun FileTabs(
                             Column(
                                 Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .clickable(enabled = !ui.busy) {
                                         choosing = false
                                         model.open(path)

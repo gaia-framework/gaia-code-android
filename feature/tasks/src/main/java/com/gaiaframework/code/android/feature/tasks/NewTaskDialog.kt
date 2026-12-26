@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -73,6 +74,7 @@ import com.gaiaframework.code.android.feature.session.permissionOptions
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clip(MaterialTheme.shapes.medium)
                             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                             .selectable(selected, enabled = !busy, role = Role.RadioButton) {

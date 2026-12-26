@@ -21,6 +21,7 @@ internal class SessionStore(
     now: () -> Instant = Instant::now,
     device: SpeechDevice? = null,
 ) {
+    val turns = TurnHistory(this)
     val speech = device?.let { SpeechActions(this, it) }
     private val value = MutableStateFlow(WorkbenchState())
     val state = value.asStateFlow()
@@ -31,13 +32,20 @@ internal class SessionStore(
             val changedTask =
                 previous.selected?.id != v.selected?.id ||
                     previous.newTask?.targetId != v.newTask?.targetId
+            if (changedTask ||
+                previous.selected?.targetId != v.selected?.targetId ||
+                previous.access?.canReview != v.access?.canReview ||
+                (v.selected?.historyStart ?: 0) < (previous.selected?.historyStart ?: 0)
+            ) {
+                turns.reset()
+            }
             if (changedTask) {
                 speech?.leave()
             } else if (previous.panel != v.panel) {
                 // A call belongs to the task. Only one-off playback belongs to a panel.
                 speech?.stopPlayback()
             }
-            value.value = v
+            value.value = v.revealPanel()
         }
 
     // Keep unsent follow-ups in this pairing only. Permissions and one-turn overrides never travel with them.
@@ -156,6 +164,7 @@ internal class SessionStore(
         if (api !== service || ui.newTask != draft || session.id != call.created || session.targetId != draft.targetId) return false
         fileRead?.cancel()
         rememberPrompt()
+        turns.reset()
         value.value = withoutSelection().withSession(session, verification).copy(taskDraft = draft.prompt)
         drafts.load()
         return true
