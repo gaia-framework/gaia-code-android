@@ -287,6 +287,9 @@ class SpeechUiTest {
         compose.onNodeWithText("Speaker").assertIsDisplayed()
         compose.onNodeWithContentDescription("Use system audio").performClick()
         compose.onNodeWithContentDescription("Use speaker").assertIsDisplayed()
+        // The fixture intentionally drops its first packet. Mute during that retry is
+        // covered separately and deliberately closes the call without replaying speech.
+        compose.waitUntil(5000) { fixture.frames.get() > 0 }
         compose.onNodeWithContentDescription("Mute").assertIsDisplayed().performClick()
         compose.waitUntil(5000) { actions.state.value.muted && media.inputs.get() == 0 }
         capture("call-review")

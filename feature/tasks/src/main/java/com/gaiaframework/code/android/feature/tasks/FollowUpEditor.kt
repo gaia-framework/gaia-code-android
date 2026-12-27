@@ -47,6 +47,7 @@ internal fun FollowUpField(
     session: CodeSession,
     ui: WorkbenchState,
     call: (@Composable () -> Unit)?,
+    attach: (@Composable () -> Unit)?,
     update: (String) -> Unit,
 ) {
     var editing by remember(editor) { mutableStateOf(TextFieldValue()) }
@@ -77,6 +78,7 @@ internal fun FollowUpField(
         isError = tooLong,
         maxLines = 4,
         shape = MaterialTheme.shapes.large,
+        leadingIcon = attach,
         trailingIcon = call,
     )
     if (tooLong) Text("Use up to 4,000 characters.", color = MaterialTheme.colorScheme.error)

@@ -64,9 +64,12 @@ import com.gaiaframework.code.android.core.designsystem.Tool
 import com.gaiaframework.code.android.feature.session.HistoryMessage
 import com.gaiaframework.code.android.feature.session.SpeechActions
 import com.gaiaframework.code.android.feature.session.TaskActions
+import com.gaiaframework.code.android.feature.tasks.agents.AgentActivity
+import com.gaiaframework.code.android.feature.tasks.media.SavedFiles
 
 @Composable internal fun ConversationTurn(
     turn: CodeTurn,
+    taskId: String,
     working: Boolean,
     model: TaskActions,
     canOpenFile: Boolean,
@@ -87,6 +90,7 @@ import com.gaiaframework.code.android.feature.session.TaskActions
         } else {
             Prompt(turn.prompt)
         }
+        SavedFiles(taskId, turn.attachments, model.media, pending = working)
         val run = turn.activity
         if (run != null) {
             ActivitySummary(run, turn, working && run.status == "running" && run.finishedAt == null, model, canOpenFile)
@@ -234,6 +238,7 @@ private fun DraftAction(
             expanded = !expanded
             if (!expanded) reasoning = false
         }
+        if (run.agents.isNotEmpty()) AgentActivity(run.id, run.agents)
         ReasoningDisclosure(count, reasoning) {
             reasoning = !reasoning
             if (reasoning) expanded = true

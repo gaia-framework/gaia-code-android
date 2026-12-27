@@ -49,10 +49,14 @@ import com.gaiaframework.code.android.feature.session.TaskActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.canSteer
 import com.gaiaframework.code.android.feature.session.manualPermissions
+import com.gaiaframework.code.android.feature.session.media.inputsFor
+import com.gaiaframework.code.android.feature.session.media.invalidFor
 import com.gaiaframework.code.android.feature.session.nextPermissions
 import com.gaiaframework.code.android.feature.session.permissionOptions
 import com.gaiaframework.code.android.feature.session.savedPermissions
 import com.gaiaframework.code.android.feature.session.showsFollowUp
+import com.gaiaframework.code.android.feature.tasks.media.AttachmentField
+import com.gaiaframework.code.android.feature.tasks.media.SavedFiles
 
 @Composable internal fun TaskComposer(
     session: CodeSession,
@@ -81,7 +85,8 @@ import com.gaiaframework.code.android.feature.session.showsFollowUp
     val composing = ui.showsFollowUp(editor.deferredQuestionId)
     val ready = !ui.busy && !ui.dirty && ui.shell == null
     val length = ui.taskDraft.trim().length
-    val submit = ready && length in 1..FOLLOW_UP_LIMIT
+    val inputs = ui.access.inputsFor(ui.composerModel)
+    val submit = ready && length in 1..FOLLOW_UP_LIMIT && ui.attachments.invalidFor(inputs) == null
     val showSteer = composing && ui.canSteer && length > 0
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val density = LocalDensity.current
@@ -155,11 +160,16 @@ import com.gaiaframework.code.android.feature.session.showsFollowUp
                             val reasoning = session.queuedReasoningEffort?.let { " · " + effortName(it) }.orEmpty()
                             Text("Up next · ${session.queuedModel ?: session.model}$reasoning", style = MaterialTheme.typography.labelLarge)
                             Text(queued, style = MaterialTheme.typography.bodyMedium)
+                            SavedFiles(session.id, session.queuedAttachments, model.media, pending = true)
                         }
                     }
                 }
                 if (composing) {
-                    FollowUpField(editor, session, ui, call) { model.editFollowUp(session, editor.deferredQuestionId, it) }
+                    val attachable = (session.canQueue || session.resumable) && ui.access?.mediaInputs?.isNotEmpty() == true
+                    val upload = ui.upload.takeIf { ui.newTask == null }
+                    AttachmentField(model.media, attachable, inputs, ui.attachments, !ui.busy, upload) { attach ->
+                        FollowUpField(editor, session, ui, call, attach) { model.editFollowUp(session, editor.deferredQuestionId, it) }
+                    }
                 }
                 if (contextByModel && latest != null && context != null) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

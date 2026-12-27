@@ -446,6 +446,7 @@ import java.time.format.FormatStyle
                 ui.busy,
                 ui.error ?: audio?.problem,
                 call.takeIf { canCall },
+                ui.upload,
             )
         }
     }

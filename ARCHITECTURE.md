@@ -4,6 +4,32 @@ The [module catalog](README.md#architecture) lists the eleven Gradle modules and
 
 ## Conversation
 
+### Attachments
+
+`feature:tasks/media` uses the Android photo and document pickers and explicit
+clipboard actions. A selection carries a temporary read grant. The ViewModel
+binds its callback to the original task or creation sheet and ignores a stale
+selection. `feature:session/media` owns upload progress and validates the
+chosen model and byte budgets before sending any files. Drafts retain the
+original generated IDs on retry. Only references accompany the task, turn or
+queue request. Text steering uses a separate request.
+
+The shared Kotlin SDK streams 192 KiB blocks through the paired Code
+transport. Each acknowledgement must advance by exactly the bytes sent.
+Only visible image thumbnails and explicitly opened previews load original
+bytes. Decoding uses bounded parallelism and subsampling. Players release
+their native buffers and anonymous backing memory when the preview closes.
+Media and picker URIs stay out of preferences, files and navigation state.
+
+### Delegation
+
+`feature:tasks/agents` lists supported delegation modes when starting a
+task. The default leaves the wire field absent. Creation retries include
+the mode in the draft identity. Each turn carries its own optional workers.
+The sheet uses a lazy list keyed by job ID. A worker can move from active
+to finished while the sheet is open without losing its expanded assignment.
+Only the worker's own validated context can appear in the worker details.
+
 ### Workspace and navigation
 
 The pinned Task tab retains the conversation scroll position while changing

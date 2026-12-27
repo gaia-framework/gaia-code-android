@@ -173,6 +173,10 @@ import com.gaiaframework.code.patches
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     RepositoryIdentity(s.repository, s.branch, s.host)
+                    when (s.delegation) {
+                        "standard" -> Caption("Subagents enabled")
+                        "team" -> Caption("Agent team enabled")
+                    }
                 }
                 if (s.state in setOf("failed", "stopped", "queued")) {
                     Caption(s.state.replaceFirstChar { it.uppercase() })
@@ -187,6 +191,7 @@ import com.gaiaframework.code.patches
             } else {
                 ConversationTurn(
                     turn,
+                    s.id,
                     working = s.stoppable && index == s.turnCount - 1,
                     model,
                     canOpenFile = ui.interactive && ui.verified && !ui.busy && ui.shell == null,

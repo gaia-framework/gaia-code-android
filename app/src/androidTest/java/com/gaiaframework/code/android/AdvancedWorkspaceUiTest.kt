@@ -425,10 +425,11 @@ class AdvancedWorkspaceUiTest {
         }
         compose.onNodeWithContentDescription("Before").performScrollTo().performClick()
         tap("Close capture")
-        compose.onNodeWithContentDescription("Permissions").performScrollTo().performClick()
+        // The action row stays pinned, independently of the scrolling task activity.
+        compose.onNodeWithContentDescription("Permissions").assertIsDisplayed().performClick()
         tap("Allow this turn")
         assertTrue(model.state.value.allowDebug)
-        press("Debug on")
+        tap("Debug on")
         tap("Turn off")
         assertTrue(!model.state.value.allowDebug)
         assertTrue(writes.isEmpty())

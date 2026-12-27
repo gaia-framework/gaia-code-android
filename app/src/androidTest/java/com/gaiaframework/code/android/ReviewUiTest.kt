@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
@@ -289,12 +290,12 @@ diff --git a/both.md b/both.md
         offline = false
         compose.runOnIdle { studio.navigation.refresh() }
         compose.onNodeWithText("Local Agent offline", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Model · one").performScrollTo().performClick()
+        compose.onNodeWithText("Model · one").assertIsDisplayed().performClick()
         compose.onNodeWithText("two").performClick()
         compose.onNodeWithText("Follow-up instructions").performTextReplacement("Review")
         compose
             .onNodeWithContentDescription("Send follow-up")
-            .performScrollTo()
+            .assertIsDisplayed()
             .assertIsEnabled()
             .performClick()
         compose.waitUntil(5_000) {

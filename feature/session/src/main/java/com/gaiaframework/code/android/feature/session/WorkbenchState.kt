@@ -19,9 +19,13 @@ import com.gaiaframework.code.android.core.model.Exchange
 import com.gaiaframework.code.android.core.model.FileBrowser
 import com.gaiaframework.code.android.core.model.Shell
 import com.gaiaframework.code.android.core.model.Source
+import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
+import com.gaiaframework.code.android.feature.session.media.UploadProgress
+import com.gaiaframework.code.android.feature.session.media.ids
 import com.gaiaframework.code.extensions
 import com.gaiaframework.code.managed
 import java.time.Instant
+import java.util.UUID
 
 enum class Panel(
     val title: String,
@@ -49,6 +53,9 @@ data class NewTask(
     val allowDebug: Boolean = false,
     val reasoningEffort: String? = null,
     val permissions: SessionPermissions = SessionPermissions.Off,
+    val attachments: List<AttachmentDraft> = emptyList(),
+    val sheetId: String = UUID.randomUUID().toString(),
+    val delegation: String? = null,
 ) {
     val retry get() =
         attempted?.takeIf {
@@ -56,6 +63,8 @@ data class NewTask(
                 it.model == model &&
                 it.reasoningEffort == reasoningEffort &&
                 it.prompt == prompt.trim() &&
+                it.attachmentIds == attachments.ids &&
+                it.delegation == delegation &&
                 (it.permissions ?: SessionPermissions.Off) == permissions &&
                 it.allowDebug == allowDebug
         }
@@ -107,6 +116,8 @@ data class WorkbenchState(
     val output: String = "",
     val messages: List<Exchange> = emptyList(),
     val taskDraft: String = "",
+    val attachments: List<AttachmentDraft> = emptyList(),
+    val upload: UploadProgress? = null,
     val approvedDebugVersion: Long? = null,
     val permissionDraft: SessionPermissions? = null,
     val attemptedTurn: CodeCommand.Turn? = null,

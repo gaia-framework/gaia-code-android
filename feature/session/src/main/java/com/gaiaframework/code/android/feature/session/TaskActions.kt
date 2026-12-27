@@ -12,6 +12,8 @@ import com.gaiaframework.code.SessionPermissions
 import com.gaiaframework.code.ToolApproval
 import com.gaiaframework.code.ToolDecision
 import com.gaiaframework.code.VoiceMessage
+import com.gaiaframework.code.android.feature.session.media.AttachmentActions
+import com.gaiaframework.code.android.feature.session.media.ids
 import com.gaiaframework.code.canInspectCi
 import com.gaiaframework.code.sameWorkAs
 import com.gaiaframework.code.stopAndRefresh
@@ -25,6 +27,7 @@ class TaskActions internal constructor(
     private val editor: EditorActions,
 ) {
     val turns = store.turns
+    val media = AttachmentActions(store)
     val workflows = WorkflowActions(store, navigation)
 
     /** A composition owns this cancellable read. Unrelated updates may advance the session version. */
@@ -399,11 +402,13 @@ class TaskActions internal constructor(
 
         if (!access.canCreate || access.targets.none { it.id == draft.targetId } || store.ui.dirty || store.ui.shell != null) return
         if (draft.prompt.isBlank() || draft.model != null && draft.model !in access.models) return
+        if (!access.supportsDelegation(draft.delegation)) return
         if (draft.allowDebug && access.targets.none { it.id == draft.targetId && it.agentDebug && !it.local }) return
         if (draft.allowDebug && draft.permissions.debug) return
         if (access.permissionOptions(draft.targetId).restrict(draft.permissions) != draft.permissions) return
 
         store.once {
+            if (!media.prepare(draft.attachments, draft.model ?: access.model ?: access.models.singleOrNull())) return@once
             val command =
                 draft.retry ?: CodeCommand.Start(
                     draft.targetId,
@@ -412,6 +417,8 @@ class TaskActions internal constructor(
                     draft.allowDebug,
                     draft.reasoningEffort,
                     draft.permissions.takeIf { it.enabled },
+                    draft.attachments.ids,
+                    draft.delegation,
                 )
 
             store.ui = store.ui.copy(newTask = draft.copy(attempted = command))
@@ -440,16 +447,25 @@ class TaskActions internal constructor(
                 it.session.id == session.id &&
                     it.session.attempt == attempt &&
                     it.prompt == text &&
+                    it.attachmentIds == ui.attachments.ids &&
                     it.model == model &&
                     it.reasoningEffort == ui.turnEffort
-            } ?: CodeCommand.Queue(session, text, model, ui.turnEffort)
+            } ?: CodeCommand.Queue(session, text, model, ui.turnEffort, ui.attachments.ids)
         store.once {
+            if (!media.prepare(ui.attachments, ui.composerModel)) return@once
             store.ui = store.ui.copy(attemptedQueue = command)
             val result = service.sessions.submit(command)
             if (store.api !== service) return@once
             store.update(result)
-            if (store.ui.taskDraft.trim() == text) {
-                store.ui = store.ui.copy(taskDraft = "", turnModel = null, reasoningChoice = null, attemptedQueue = null)
+            if (store.ui.taskDraft.trim() == text && store.ui.attachments == ui.attachments) {
+                store.ui =
+                    store.ui.copy(
+                        taskDraft = "",
+                        attachments = emptyList(),
+                        turnModel = null,
+                        reasoningChoice = null,
+                        attemptedQueue = null,
+                    )
             }
         }
     }
@@ -486,6 +502,7 @@ class TaskActions internal constructor(
         if (store.ui.proposal != null || s.question != null && store.ui.access?.questions == true) return
         if (!s.resumable || store.ui.dirty || store.ui.shell != null || store.ui.taskDraft.isBlank()) return
         val prompt = store.ui.taskDraft.trim()
+        val attachments = store.ui.attachments
         if (prompt.length > FOLLOW_UP_LIMIT) return
         val model = store.ui.access?.turnModel(store.ui.turnModel)
         val effort = store.ui.turnEffort
@@ -499,19 +516,24 @@ class TaskActions internal constructor(
                 it.session.id == s.id &&
                     it.session.version == s.version &&
                     it.prompt == prompt &&
+                    it.attachmentIds == attachments.ids &&
                     it.model == model &&
                     it.reasoningEffort == effort &&
                     it.permissions == permissions &&
                     it.allowDebug == allowDebug
             }
-        val command = retry ?: CodeCommand.Turn(s, prompt, model, allowDebug, effort, permissions)
+        val command = retry ?: CodeCommand.Turn(s, prompt, model, allowDebug, effort, permissions, attachments.ids)
         store.once {
+            if (!media.prepare(attachments, model ?: s.model)) return@once
             store.ui = store.ui.copy(attemptedTurn = command)
-            store.update(service.sessions.submit(command))
-            if (store.ui.taskDraft.trim() == prompt) {
+            val result = service.sessions.submit(command)
+            if (store.api !== service) return@once
+            store.update(result)
+            if (store.ui.taskDraft.trim() == prompt && store.ui.attachments == attachments) {
                 store.ui =
                     store.ui.copy(
                         taskDraft = "",
+                        attachments = emptyList(),
                         turnModel = null,
                         reasoningChoice = null,
                         attemptedTurn = null,

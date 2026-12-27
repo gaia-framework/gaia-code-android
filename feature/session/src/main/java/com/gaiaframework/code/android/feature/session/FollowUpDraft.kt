@@ -8,7 +8,7 @@ const val FOLLOW_UP_LIMIT = 4_000
 enum class HistoryMessage { PROMPT, REPLY }
 
 val WorkbenchState.canSteer
-    get() = stopState == null && !decisionPending && !answerPending && selected?.canSteer(access) == true
+    get() = attachments.isEmpty() && stopState == null && !decisionPending && !answerPending && selected?.canSteer(access) == true
 
 /** A live snapshot carries the latest guidance. Historical pages carry it on the turn itself. */
 fun WorkbenchState.guidance(

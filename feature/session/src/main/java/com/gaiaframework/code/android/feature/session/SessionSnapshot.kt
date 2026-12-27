@@ -5,6 +5,7 @@ import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ReviewScope
 import com.gaiaframework.code.android.core.model.FileBrowser
+import com.gaiaframework.code.android.feature.session.media.ids
 import com.gaiaframework.code.canInspectCi
 import com.gaiaframework.code.sameWorkAs
 import com.gaiaframework.code.withSnapshot
@@ -17,7 +18,7 @@ internal fun WorkbenchState.withSession(
     val previous = selected
     if (previous != null && (next.id != previous.id || next.version < previous.version)) throw CodeFailure(409)
     if (previous != null &&
-        (dirty || recovered.isNotEmpty() || taskDraft.isNotBlank()) &&
+        (dirty || recovered.isNotEmpty() || taskDraft.isNotBlank() || attachments.isNotEmpty()) &&
         (next.host != previous.host || next.targetId != previous.targetId)
     ) {
         throw CodeFailure(409)
@@ -28,6 +29,7 @@ internal fun WorkbenchState.withSession(
         } else {
             next.copy(
                 review = null,
+                queuedAttachments = emptyList(),
                 steering = emptyList(),
                 comments = emptyList(),
                 history = emptyList(),
@@ -55,6 +57,8 @@ internal fun WorkbenchState.withSession(
             (attemptedQueue.model ?: attemptedQueue.session.model) == (next.queuedModel ?: next.model) &&
             attemptedQueue.reasoningEffort == next.queuedReasoningEffort &&
             attemptedQueue.prompt == next.queuedPrompt &&
+            attemptedQueue.attachmentIds == next.queuedAttachments.map { it.id } &&
+            attemptedQueue.attachmentIds == attachments.ids &&
             attemptedQueue.prompt == taskDraft.trim()
     val receipt = attemptedSteer?.receipt(next)
     val steeringConfirmed =
@@ -80,6 +84,7 @@ internal fun WorkbenchState.withSession(
             answerPending = false,
             decisionPending = false,
             taskDraft = if (queueConfirmed || steeringConfirmed) "" else taskDraft,
+            attachments = if (queueConfirmed) emptyList() else attachments,
             attemptedQueue = attemptedQueue?.takeIf { !queueConfirmed && it.session.attempt == next.attempt },
             attemptedSteer = attemptedSteer?.takeIf { receipt == null && it.session.attempt == next.attempt },
             turnModel = if (queueConfirmed) null else turnModel,
@@ -115,6 +120,7 @@ internal fun CodeSession.asSummary() =
         checkpoints = emptyList(),
         message = null,
         queuedPrompt = null,
+        queuedAttachments = emptyList(),
         queuedModel = null,
         queuedReasoningEffort = null,
         steering = emptyList(),

@@ -305,7 +305,7 @@ class DocumentPreviewUiTest {
         awaitPage()
         compose.onNodeWithText("Source").performClick()
         val draft = "[Site design](references.html#release)\n\n# Unsaved review"
-        compose.onNode(hasSetTextAction()).performTextReplacement(draft)
+        compose.onNode(hasSetTextAction() and hasText(model.state.value.buffer)).performTextReplacement(draft)
         compose.onNodeWithText("Preview").performClick()
         awaitPage()
         tapFirstLine()
@@ -373,7 +373,7 @@ class DocumentPreviewUiTest {
                     !model.state.value.busy
             }
             compose.onNodeWithText("Source").performClick()
-            compose.onNode(hasSetTextAction()).performTextReplacement(editedGuide(path))
+            compose.onNode(hasSetTextAction() and hasText(model.state.value.buffer)).performTextReplacement(editedGuide(path))
         }
         assertEquals(files, model.state.value.recentFiles)
         assertTrue(files.all { model.state.value.modified(it) })

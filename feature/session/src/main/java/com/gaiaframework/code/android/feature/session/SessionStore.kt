@@ -7,6 +7,7 @@ import com.gaiaframework.code.android.core.domain.GrantVault
 import com.gaiaframework.code.android.core.domain.SpeechDevice
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.core.model.DebugLaunch
+import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -61,7 +62,13 @@ internal class SessionStore(
     )
 
     private val CodeSession.draftOwner get() = DraftOwner(id, targetId, host)
-    private val unsent = mutableMapOf<DraftOwner, String>()
+
+    private class Draft(
+        val text: String,
+        val attachments: List<AttachmentDraft>,
+    )
+
+    private val unsent = mutableMapOf<DraftOwner, Draft>()
     private val questionDrafts = mutableMapOf<DraftOwner, QuestionDrafts>()
 
     var api: WorkspaceRepository? = null
@@ -151,7 +158,9 @@ internal class SessionStore(
 
     private fun rememberPrompt() {
         val selected = ui.selected ?: return
-        if (ui.taskDraft.isNotBlank()) unsent[selected.draftOwner] = ui.taskDraft
+        if (ui.taskDraft.isNotBlank() || ui.attachments.isNotEmpty()) {
+            unsent[selected.draftOwner] = Draft(ui.taskDraft, ui.attachments)
+        }
         ui.questionDrafts?.let { questionDrafts[selected.draftOwner] = it }
     }
 
@@ -184,7 +193,7 @@ internal class SessionStore(
         fileRead?.cancel()
         rememberPrompt()
         turns.reset()
-        value.value = withoutSelection().withSession(session, verification).copy(taskDraft = draft.prompt)
+        value.value = withoutSelection().withSession(session, verification).copy(taskDraft = draft.prompt, attachments = draft.attachments)
         drafts.load()
         return true
     }
@@ -208,7 +217,7 @@ internal class SessionStore(
         verification: Checkout,
     ) {
         val restored = if (ui.selected == null) unsent.remove(next.draftOwner) else null
-        val current = if (restored == null) ui else ui.copy(taskDraft = restored)
+        val current = if (restored == null) ui else ui.copy(taskDraft = restored.text, attachments = restored.attachments)
         val updated = current.withSession(next, verification)
         if (ui.selected?.version != next.version) fileRead?.cancel()
         val drafts = if (ui.selected == null) questionDrafts.remove(next.draftOwner) else null

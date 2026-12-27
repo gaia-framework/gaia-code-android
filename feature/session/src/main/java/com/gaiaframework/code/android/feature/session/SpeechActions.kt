@@ -20,6 +20,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Base64
 
@@ -63,6 +65,10 @@ class SpeechActions internal constructor(
     private val device: SpeechDevice,
 ) {
     private val value = MutableStateFlow(SpeechState())
+
+    // Cancellation is asynchronous. Wait for the old audio route and focus to be released
+    // before opening the next one, including a call immediately after a task switch.
+    private val audioFocus = Mutex()
     val state = value.asStateFlow()
     private var ui: SpeechState
         get() = value.value
@@ -171,7 +177,9 @@ class SpeechActions internal constructor(
         playback =
             store.scope.launch {
                 try {
-                    device.focus(false) { if (owner == generation) stopPlayback() }.use { action(api) }
+                    audioFocus.withLock {
+                        device.focus(false) { if (owner == generation) stopPlayback() }.use { action(api) }
+                    }
                 } catch (error: Exception) {
                     if (owner == generation) failure(error, "Couldn’t play this audio. Check your connection and try again.")
                 } finally {
@@ -320,7 +328,9 @@ class SpeechActions internal constructor(
         call =
             store.scope.launch {
                 try {
-                    device.focus(true) { if (owner == generation) hangUp() }.use { session.run(id, choice, task) }
+                    audioFocus.withLock {
+                        device.focus(true) { if (owner == generation) hangUp() }.use { session.run(id, choice, task) }
+                    }
                 } catch (error: Exception) {
                     if (owner == generation) failure(error, "The call disconnected. Check your connection and start another call.")
                 } finally {

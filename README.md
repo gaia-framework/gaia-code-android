@@ -45,6 +45,25 @@ module. Only the app assembles the concrete HTTP and storage adapters.
 
 ### Conversation and session organization
 
+**Attach media.** On servers with multimodal models, tap **+** in Instructions
+or the follow-up field for photos, audio or video. Paste a copied image from
+the same menu or press Ctrl+V. Tap a thumbnail or filename to preview it.
+Use the close icon to remove a draft item. Include a text instruction.
+The model advertises which formats it accepts. If changing models makes an
+attachment incompatible, switch back or remove the file to continue.
+Attachments sent while the agent is working go into a queued follow-up.
+After reconnecting, open the task to see the original files alongside the
+prompt. Unsent files remain local to the current pairing.
+
+**Delegate reviews.** When the server supports delegation, open **New task**
+and choose **Delegation**. Leave it off to work with just the lead, choose
+**Subagents** for independent assignments or **Agent team** for coordinated
+work. The choice lasts for the task and also applies when starting by voice.
+Ask the lead to delegate a specific review. Open **Agents** on the relevant
+turn to inspect active and finished jobs, their assignments, models, latest
+summaries and context usage when available. The lead controls repository
+actions and the original approval policy still applies.
+
 Open **Settings** to check your account and server, choose a light, dark or
 system theme and select a provider, model and voice for reading and calls
 independently. A missing provider, model or voice requires a new selection.
@@ -681,6 +700,31 @@ usage and a disposable emulator. It backgrounds the app, stops its process,
 changes the emulator to tablet dimensions, then checks that reconnecting
 loads the same session. It resets size and density afterwards. Inspect
 the server task before attempting a rerun if a check times out.
+
+### Media and delegation checks
+
+`AttachmentUiTest` covers draft removal, model changes, camera orientation,
+loading a saved image and supported delegation modes. On an isolated
+`.qa.pass24` debug emulator, opt into the clipboard check with
+`mediaClipboard=true` or test local playback with `mediaSamples=true`
+and synthetic, silent `sample.wav` and `sample.mp4` files in the app cache.
+The clipboard check replaces the clipboard with its own test image.
+
+Live cases use a disposable managed target named `interactive`, limited to
+automatic approval of `code_workspace`. Reverse its API port over ADB.
+Supply the paired grant to the relevant private cache file over standard
+input before each test. The test consumes and deletes it. Never include
+grants in arguments, logs or fixtures.
+
+- `AttachmentUiTest#sendFromNewTaskAndReloadFromServer` uses `mediaPort`,
+  `mediaModel` and `cache/attachment-lab`. Set `mediaQueue=true` to check
+  a second image queued during the configured check. Alternatively, set
+  `mediaClips=true` with a compatible model and synthetic fixtures in
+  `cache/spoken.wav` (the purple lantern beside the orange canoe) and
+  `cache/colors.mp4` (red then blue). It verifies the answer and exact bytes.
+- `LiveDelegationUiTest#optInAndInspectTheFinishedAssignment` uses `agentPort`,
+  `agentMode` (`standard` or `team`), optional `agentModel` and `cache/agent-lab`.
+  It asks two workers to evaluate separate arithmetic expressions.
 
 ### Project handoff on a QA handset
 

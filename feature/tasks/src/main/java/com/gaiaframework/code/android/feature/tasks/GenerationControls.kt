@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeCapabilities
+import com.gaiaframework.code.android.feature.session.media.inputsFor
 import com.gaiaframework.code.matchingModels
 
 internal fun effortName(level: String?) =
@@ -119,6 +121,7 @@ internal fun effortName(level: String?) =
     if (!open) return
 
     AlertDialog(
+        modifier = Modifier.imePadding(),
         title = { Text("Model") },
         onDismissRequest = { open = false },
         confirmButton = { TextButton({ open = false }) { Text("Done") } },
@@ -127,12 +130,12 @@ internal fun effortName(level: String?) =
             val matches = remember(options, query) { options.matchingModels(query) }
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (selectable) {
-                    SearchModels(matches, selected, query, { query = it }) { name ->
+                    SearchModels(matches, selected, access, query, { query = it }) { name ->
                         if (name != selected) chooseModel(name)
                         if (access.effortsFor(name).isEmpty()) open = false
                     }
                 } else {
-                    Text(selected, style = MaterialTheme.typography.bodyLarge)
+                    ModelLabel(selected, access)
                 }
                 if (levels.isNotEmpty() && (!selectable || selected in matches)) {
                     HorizontalDivider()
@@ -159,6 +162,7 @@ internal fun effortName(level: String?) =
 @Composable private fun SearchModels(
     matches: List<String>,
     selected: String,
+    access: CodeCapabilities,
     query: String,
     update: (String) -> Unit,
     choose: (String) -> Unit,
@@ -196,9 +200,31 @@ internal fun effortName(level: String?) =
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     RadioButton(active, onClick = null)
-                    Text(name, style = MaterialTheme.typography.bodyLarge)
+                    ModelLabel(name, access)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ModelLabel(
+    name: String,
+    access: CodeCapabilities,
+) {
+    Column {
+        Text(name, style = MaterialTheme.typography.bodyLarge)
+        if (access.mediaInputs.isNotEmpty()) {
+            val support =
+                remember(name, access.mediaInputs) {
+                    val inputs = access.inputsFor(name)
+                    buildList {
+                        if ("image" in inputs) add("Images")
+                        if ("audio" in inputs) add("Audio")
+                        if ("video" in inputs) add("Video")
+                    }.joinToString(" · ").ifEmpty { "Text only" }
+                }
+            Text(support, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

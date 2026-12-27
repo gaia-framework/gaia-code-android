@@ -65,6 +65,7 @@ class VoiceWorkspaceTest : WorkbenchFixture() {
                 model.navigation.selectId(null)
             }
             assertFalse(speech.state.value.active)
+            device.released.await()
             assertFalse(device.focused)
             assertEquals(1, stops)
         }
@@ -100,6 +101,7 @@ class VoiceWorkspaceTest : WorkbenchFixture() {
             val selected = requireNotNull(model.state.value.selected)
             assertEquals("Other host", selected.host)
             assertFalse(speech.state.value.active)
+            device.released.await()
             assertFalse(device.focused)
             assertEquals(1, stops)
         }
@@ -254,6 +256,7 @@ class VoiceWorkspaceTest : WorkbenchFixture() {
         }
 
     private class SilentDevice : SpeechDevice {
+        val released = CompletableDeferred<Unit>()
         var focused = false
         var drainedBytes = 0
 
@@ -263,7 +266,10 @@ class VoiceWorkspaceTest : WorkbenchFixture() {
         ): Closeable {
             check(call && !focused)
             focused = true
-            return Closeable { focused = false }
+            return Closeable {
+                focused = false
+                released.complete(Unit)
+            }
         }
 
         override fun restore(

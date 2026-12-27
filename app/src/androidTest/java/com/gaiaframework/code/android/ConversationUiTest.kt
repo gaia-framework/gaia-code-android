@@ -543,7 +543,8 @@ class ConversationUiTest {
         questionText = "What test data should we use?\n\n" +
             "The following fixture comes from our test branch. ".repeat(12) +
             "\n" + "unbroken".repeat(18) + "\nInclude the final record?"
-        options = listOf("Only the local records", "Include this test ID:\n" + "ExampleLongID".repeat(7))
+        // The full-screen reader can reach 760 dp on tablets. Force the second line to wrap there too.
+        options = listOf("Only the local records", "Include this test ID:\n" + "ExampleLongID".repeat(10))
         open(question = true, width = 320, height = 810, scale = 1.5f)
         compose.onNodeWithText("View question").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Open full question").performScrollTo().performClick()
@@ -552,7 +553,10 @@ class ConversationUiTest {
             compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
                 val layouts = mutableListOf<TextLayoutResult>()
                 check(getLayout(layouts))
-                check(layouts.single().lineCount >= 3 && !layouts.single().hasVisualOverflow)
+                val layout = layouts.single()
+                check(layout.lineCount >= 3 && !layout.hasVisualOverflow) {
+                    "Expected wrapped text without clipping, got ${layout.lineCount} lines in ${layout.size}"
+                }
             }
         }
 
