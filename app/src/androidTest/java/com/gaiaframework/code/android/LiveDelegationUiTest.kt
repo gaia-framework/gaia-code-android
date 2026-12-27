@@ -48,6 +48,8 @@ class LiveDelegationUiTest {
         check(requireNotNull(port) in 1024..65535 && BuildConfig.DEBUG && context.packageName.endsWith(".qa.pass24"))
         val mode = requireNotNull(args.getString("agentMode"))
         val edits = args.getString("agentEdits") == "true"
+        val workspace = if (edits) args.getString("agentWorkspace") ?: "isolated" else null
+        check(workspace == null || workspace == "shared" || workspace == "isolated")
         check(mode == "team" || mode == "standard")
         val file = File(context.cacheDir, "agent-lab")
         val service =
@@ -63,7 +65,7 @@ class LiveDelegationUiTest {
             val state = model.state.collectAsState().value
             AppTheme { Workbench(state, model) {} }
         }
-        if (savedId == null) start(mode, edits)
+        if (savedId == null) start(mode, workspace)
         val session = requireNotNull(ui.selected)
         check(session.state == "review" && session.delegation == mode && session.approval == null)
         val refreshed = runBlocking { service.sessions.detail(session.id) }
@@ -74,8 +76,9 @@ class LiveDelegationUiTest {
         check(refreshed.agentEdits == edits)
         val shared = refreshed.agentWorkspace == "shared"
         if (edits) {
-            val workspace = if (shared) "shared" else "isolated"
-            check(workers.all { it.workspace == workspace && it.integration == "applied" })
+            val actualWorkspace = if (shared) "shared" else "isolated"
+            if (savedId == null) check(actualWorkspace == workspace)
+            check(workers.all { it.workspace == actualWorkspace && it.integration == "applied" })
             val paths = workers.flatMap { it.changes }.map { it.path }.toSet()
             if (savedId == null) check(paths == setOf("dates.md", "times.md")) else check(paths.size >= 2)
         }
@@ -134,29 +137,32 @@ class LiveDelegationUiTest {
 
     private fun start(
         mode: String,
-        edits: Boolean,
+        requested: String?,
     ) {
         val access = requireNotNull(ui.access)
         val chosen = args.getString("agentModel") ?: "openai/gpt-5.4-mini"
         val target = access.targets.single { it.id == "interactive" && !it.local }
-        check(target.autoApproveTools == listOf("code_workspace"))
+        check(target.autoApproveTools.all { it == "code_workspace" })
         check(access.supportsDelegation(mode) && chosen in access.models)
 
         compose.runOnIdle {
             model.tasks.compose()
-            val auto = SessionPermissions(debug = false, autoApprove = true)
-            model.tasks.draft(requireNotNull(ui.newTask).copy(targetId = target.id, model = chosen, permissions = auto))
+            val permissions = SessionPermissions(debug = false, autoApprove = "code_workspace" in target.autoApproveTools)
+            model.tasks.draft(requireNotNull(ui.newTask).copy(targetId = target.id, model = chosen, permissions = permissions))
         }
         compose.onNodeWithText("Delegation · Off").performScrollTo().performClick()
         compose.onNodeWithText(if (mode == "team") "Agent team" else "Subagents").performClick()
-        if (edits) {
-            check(access.supportsAgentEdits(mode, target.id))
-        }
-        val requested = if (edits) "isolated" else null
+        check(access.supportsAgentWorkspace(mode, target.id, requested))
         if (ui.newTask?.agentWorkspace != requested) {
             val label = if (mode == "team") "Agent team" else "Subagents"
             compose.onNode(hasText("$label · ", substring = true) and hasClickAction()).performScrollTo().performClick()
-            compose.onNodeWithText(if (edits) "Separate worktrees" else "Advice only").performScrollTo().performClick()
+            val option =
+                when (requested) {
+                    "shared" -> "Shared workspace"
+                    "isolated" -> "Separate worktrees"
+                    else -> "Advice only"
+                }
+            compose.onNodeWithText(option).performScrollTo().performClick()
             check(ui.newTask?.agentWorkspace == requested)
         }
         val delegate =
@@ -168,12 +174,13 @@ class LiveDelegationUiTest {
                     "Omit assistantId entirely. Then use subagent_wait to collect their reports."
             }
         val prompt =
-            if (edits) {
-                "Android example. $delegate Each worker must create one file in its isolated workspace. " +
-                    "One named Dates creates dates.md containing Monday. One named Times creates times.md containing Noon. " +
-                    "Have both use code_agent_draft write with revision new. Review each diff with code_agent_changes, " +
-                    "then import using code_workspace write, the exact path, empty content and applyRevision for revision. " +
-                    "Check and report the changes. Do not publish."
+            if (requested != null) {
+                "Android example. $delegate Start both before waiting. Only workers may author files. " +
+                    "Dates must use code_agent_draft write with revision new to create dates.md containing Monday. " +
+                    "Times must use code_agent_draft write with revision new to create times.md containing Noon. " +
+                    "Review each diff with code_agent_changes. Import only pending accepted files using code_workspace " +
+                    "write, the exact path, empty content and applyRevision for revision. Do not reimport applied files. " +
+                    "Run code_workspace check and report what was integrated. Do not publish."
             } else {
                 "Android review. $delegate One worker named Dates should compute 12+27. Another named Times should compute 12*27. " +
                     "No repository work or commands are needed. You must actually delegate and wait for both, " +

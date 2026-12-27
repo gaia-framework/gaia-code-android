@@ -36,6 +36,7 @@ class ViewerLifecycleUiTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val report get() = File(context.cacheDir, "viewer-memory.csv")
     private val pages = mutableListOf<WeakReference<WebView>>()
+    private val hosts = mutableListOf<WeakReference<MainActivity>>()
     private val callbacks = mutableListOf<WeakReference<WebViewClient>>()
     private val frames = mutableListOf<WeakReference<Bitmap>>()
     private lateinit var model: WorkbenchViewModel
@@ -89,6 +90,8 @@ class ViewerLifecycleUiTest {
             if (pages.lastOrNull()?.get() !== page) {
                 pages.add(WeakReference(page))
                 callbacks.add(WeakReference(page.webViewClient))
+                val host = compose.activity
+                if (hosts.lastOrNull()?.get() !== host) hosts.add(WeakReference(host))
             }
         }
     }
@@ -106,8 +109,12 @@ class ViewerLifecycleUiTest {
         awaitPage()
     }
 
+    private fun retiredPagesReachable() =
+        pages.any { it.get() != null } || callbacks.any { it.get() != null } || frames.any { it.get() != null }
+
+    private fun retiredHostCount() = hosts.count { it.get()?.isDestroyed == true }
+
     private fun sample(stage: String) {
-        // Report collection eligibility, never require a specific GC schedule for test success.
         compose.waitForIdle()
         Runtime.getRuntime().gc()
         Runtime.getRuntime().runFinalization()
@@ -136,6 +143,8 @@ class ViewerLifecycleUiTest {
                 ui.parked.size,
                 ui.readingPositions.size,
                 pages.mapIndexedNotNull { index, ref -> ref.get()?.let { index + 1 } }.joinToString("|"),
+                hosts.size,
+                retiredHostCount(),
             ).joinToString(",") + "\n",
         )
     }
@@ -168,7 +177,7 @@ class ViewerLifecycleUiTest {
         compose.waitUntil(10_000) { ui.files.isNotEmpty() && !ui.busy }
         report.writeText(
             "stage,pssKiB,javaKiB,nativeKiB,graphicsKiB,cacheBytes,pages,reachablePages,reachableCallbacks," +
-                "images,reachableImages,tabs,parked,positions,reachablePageNumbers\n",
+                "images,reachableImages,tabs,parked,positions,reachablePageNumbers,hosts,retiredHosts\n",
         )
         sample("initial")
         val encoded = jpeg()
@@ -186,8 +195,10 @@ class ViewerLifecycleUiTest {
                 compose.waitForIdle()
                 compose.runOnUiThread { model.editor.preview(true) }
                 awaitPage()
-                rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
-                rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
+                repeat(3) {
+                    rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
+                    rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
+                }
                 compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
                 compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
                 awaitPage()
@@ -211,9 +222,9 @@ class ViewerLifecycleUiTest {
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         sample("returned")
         // Give Chromium and the view hierarchy time to retire any pending frame callbacks.
-        // Reachability is diagnostic only. The UI and the editor must release every preview.
+        // Poll weak references outside the collector's stack so the test cannot keep a page alive.
         for (delay in listOf(500L, 1500L, 3000L)) {
-            if (pages.none { it.get() != null } && callbacks.none { it.get() != null }) break
+            if (!retiredPagesReachable() && retiredHostCount() == 0) break
             Thread.sleep(delay)
             sample("idle-after-${delay}ms")
         }
@@ -228,5 +239,18 @@ class ViewerLifecycleUiTest {
             check(pages.none { it.get()?.isAttachedToWindow == true })
         }
         check(ui.recentFiles.isEmpty() && ui.parked.isEmpty() && ui.readingPositions.isEmpty())
+        check(!retiredPagesReachable()) { "A closed preview, navigation callback or capture survived recreation" }
+        // Chromium 101–105's AwWindowCoverageTracker checks the list before removing
+        // the final entry. It retains the DecorView even when no previews survive.
+        // Track this separately from the strict all-engine preview assertions above.
+        val engine =
+            WebView
+                .getCurrentWebViewPackage()
+                ?.versionName
+                ?.substringBefore('.')
+                ?.toIntOrNull()
+        if (engine == null || engine !in 101..105) {
+            check(retiredHostCount() == 0) { "A retired preview activity survived rotation and host recreation" }
+        }
     }
 }

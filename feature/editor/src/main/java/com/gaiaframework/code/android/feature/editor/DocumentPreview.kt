@@ -8,6 +8,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.LinearProgressIndicator
@@ -70,7 +71,8 @@ private class PreviewResources(
         web?.onPause()
     }
 
-    fun release(view: WebView) {
+    fun release(host: FrameLayout) {
+        val view = web ?: return
         owner.lifecycle.removeObserver(this)
         web = null
         pendingLayout?.let(view::removeOnLayoutChangeListener)
@@ -81,6 +83,9 @@ private class PreviewResources(
         // Chromium is still retiring the renderer or the page never received its first layout.
         view.webViewClient = WebViewClient()
         view.stopLoading()
+        // A retired Compose layout can retain its interop holder after rotation. Keep
+        // just an empty host there and detach the WebView before destroying it.
+        host.removeView(view)
         view.destroy()
     }
 }
@@ -129,22 +134,24 @@ internal fun DocumentPreview(
                     val resources = remember { PreviewResources(owner) }
                     AndroidView(
                         factory = { context ->
-                            WebView(context).apply {
-                                // A wrap-content WebView has no initial viewport for CSS vh units.
-                                layoutParams =
-                                    ViewGroup.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                    )
-                                setBackgroundColor(surface.toArgb())
-                                setOnScrollChangeListener { view, _, y, _, _ ->
-                                    if (view.isAttachedToWindow && view.height > 0) resources.lastVisibleY = y
+                            val web =
+                                WebView(context).apply {
+                                    // A wrap-content WebView has no initial viewport for CSS vh units.
+                                    layoutParams =
+                                        ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                        )
+                                    setBackgroundColor(surface.toArgb())
+                                    setOnScrollChangeListener { view, _, y, _, _ ->
+                                        if (view.isAttachedToWindow && view.height > 0) resources.lastVisibleY = y
+                                    }
+                                    resources.attach(this)
+                                    displayDocument(ready, position, resources) { link ->
+                                        model.openDocument(link.path, link.section)
+                                    }
                                 }
-                                resources.attach(this)
-                                displayDocument(ready, position, resources) { link ->
-                                    model.openDocument(link.path, link.section)
-                                }
-                            }
+                            FrameLayout(context).apply { addView(web) }
                         },
                         modifier = Modifier.fillMaxSize(),
                         onRelease = {
