@@ -97,7 +97,7 @@ import kotlinx.coroutines.launch
                             .padding(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        QuestionContent(ui, model, question, callControls != null)
+                        QuestionContent(ui, model, question, callControls != null, fullScreen = true)
                     }
                 }
             }

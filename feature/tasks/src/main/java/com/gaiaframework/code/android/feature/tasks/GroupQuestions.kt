@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -42,12 +43,43 @@ import com.gaiaframework.code.android.feature.session.QuestionDrafts
 import com.gaiaframework.code.android.feature.session.TaskActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 
+/** Share navigation between the compact card header and the full-screen reader. */
+@Composable
+internal fun QuestionPager(
+    group: QuestionDrafts,
+    model: TaskActions,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val index = group.index
+    val count = group.items.size
+    Row(modifier, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Tool(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Previous question", enabled && index > 0) {
+            model.questionPage(group.groupId, index - 1)
+        }
+        Text(
+            "${index + 1} of $count",
+            Modifier.padding(horizontal = 6.dp).semantics {
+                contentDescription = "Question ${index + 1} of $count"
+                liveRegion = LiveRegionMode.Polite
+            },
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Tool(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next question", enabled && index + 1 < count) {
+            model.questionPage(group.groupId, index + 1)
+        }
+    }
+}
+
 @Composable
 internal fun GroupQuestions(
     ui: WorkbenchState,
     model: TaskActions,
     group: QuestionDrafts,
     inCall: Boolean,
+    fullScreen: Boolean,
 ) {
     val count = group.items.size
     val index = group.index
@@ -56,15 +88,21 @@ internal fun GroupQuestions(
     val item = group.current
 
     if (item == null) {
+        if (fullScreen) Text("Review answers", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
         ReviewAnswers(group, enabled, page)
-        if (inCall && group.items.any(group::edited)) {
+        val followUp = ui.selected?.state == "review" && ui.proposal == null
+        val localEdits = group.items.any(group::edited)
+        val canSpeak = inCall && group.complete && !localEdits
+        if (inCall && localEdits) {
             Hint("Submit here to include edits on this device. “Code submit answers” sends only the voice drafts.")
-        } else if (inCall && group.complete) {
-            Hint("You can also say “Code submit answers”.")
+        } else if (canSpeak) {
+            Hint(
+                if (followUp) "Say “Code submit answers” or tap below to start a follow-up." else "You can also say “Code submit answers”.",
+            )
         }
         if (ui.proposal != null) {
             Hint("Submitting answers won’t approve the action.")
-        } else if (ui.selected?.state == "review") {
+        } else if (followUp && !canSpeak) {
             Hint("Submitting answers starts a follow-up.")
         }
         Button(
@@ -80,17 +118,7 @@ internal fun GroupQuestions(
     val draft = group.answer(item)
     val spoken = group.voice(item)
     val edit = { value: AnswerDraft? -> model.answerDraft(group.groupId, item.id, value) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Tool(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Previous question", enabled && index > 0) { page(index - 1) }
-        Text(
-            "${index + 1} of $count",
-            Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Tool(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next question", enabled && index + 1 < count) { page(index + 1) }
-    }
+    if (fullScreen) QuestionPager(group, model, enabled, Modifier.fillMaxWidth())
     key(item.id) {
         Text(item.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
         if (inCall) VoiceQuestionHelp()
@@ -180,7 +208,6 @@ private fun ReviewAnswers(
     enabled: Boolean,
     page: (Int) -> Unit,
 ) {
-    Text("Review answers", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
     if (!group.complete) Hint("Answer or skip each question before submitting.")
     group.items.forEachIndexed { index, item ->
         val draft = group.answer(item)
@@ -190,7 +217,7 @@ private fun ReviewAnswers(
                 .fillMaxWidth()
                 .clickable(enabled, role = Role.Button, onClickLabel = "Edit answer ${index + 1}") { page(index) }
                 .heightIn(min = 48.dp)
-                .padding(vertical = 8.dp),
+                .padding(vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

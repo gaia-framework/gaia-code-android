@@ -132,9 +132,20 @@ import com.gaiaframework.code.validReply
                 horizontalArrangement = Arrangement.SpaceBetween,
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.AutoMirrored.Outlined.HelpOutline, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text(if (question.items == null) "Question" else "Questions", style = MaterialTheme.typography.titleSmall)
+                val group = ui.questionDrafts
+                if (open && group?.current != null && !ui.answerPending) {
+                    QuestionPager(group, model, ui.canAnswer)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.AutoMirrored.Outlined.HelpOutline, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
+                        val title =
+                            when {
+                                question.items == null -> "Question"
+                                open && group?.reviewing == true -> "Review answers"
+                                else -> "Questions"
+                            }
+                        Text(title, style = MaterialTheme.typography.titleSmall)
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (open) Tool(Icons.Outlined.Fullscreen, "Open full question", click = expand)
@@ -165,6 +176,7 @@ import com.gaiaframework.code.validReply
     model: TaskActions,
     question: AgentQuestion,
     inCall: Boolean,
+    fullScreen: Boolean = false,
 ) {
     val group = ui.questionDrafts
     if (question.items != null && group == null) {
@@ -177,7 +189,7 @@ import com.gaiaframework.code.validReply
         ui.answerPending -> Hint("Refresh to check the response.")
         ui.dirty -> Hint("Save or discard your file edits before replying.")
         ui.shell != null -> Hint("End the shell before replying.")
-        group != null -> GroupQuestions(ui, model, group, inCall)
+        group != null -> GroupQuestions(ui, model, group, inCall, fullScreen)
         else -> ReplyControls(ui, model, question)
     }
 }

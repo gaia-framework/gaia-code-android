@@ -91,7 +91,8 @@ import com.gaiaframework.code.patches
                             available *
                                 when {
                                     available < 230.dp -> 0.82f
-                                    // Leave the call controls and transcript visible, with room to review short groups inline.
+                                    // Allow for the permissions banner, voice instructions and submit button on review.
+                                    ui.questionDrafts?.reviewing == true -> 0.85f
                                     ui.questionDrafts != null -> 0.76f
                                     inCall -> 0.5f
                                     else -> 0.68f

@@ -462,6 +462,25 @@ class ConversationUiTest {
         check(groupWrites == 1 && model.state.value.questionDrafts == null)
     }
 
+    @Test fun groupedQuestionPagerWrapsWithApprovalAndEnlargedText() {
+        grouped = true
+        approval = true
+        open(width = 326, height = 718, scale = 1.45f)
+        compose.onNodeWithText("View question").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Question 1 of 3").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Previous question").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Next question").performScrollTo().performClick()
+        compose.onNodeWithText("Which checks should run?").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("View approval").performScrollTo().assertIsDisplayed()
+        capture("group-small")
+        compose.onNodeWithContentDescription("Open full question").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Question 2 of 3").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Next question").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Question 3 of 3").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Next question").assertIsNotEnabled()
+        check(groupWrites == 0 && approval && decisions.isEmpty())
+    }
+
     @Test fun shortWindowKeepsStopAvailableWhileReadingAQuestion() {
         open(question = true, width = 600, height = 330, scale = 1.4f)
         val stop = compose.onNodeWithContentDescription("Stop task")

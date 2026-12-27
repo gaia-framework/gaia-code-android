@@ -306,7 +306,7 @@ class SpeechUiTest {
         compose.onNodeWithText("Local").assertIsDisplayed()
         compose.onNodeWithText("Unit tests").assertIsDisplayed()
         compose.onNodeWithText("Skipped").assertIsDisplayed()
-        compose.onNodeWithText("Submit all").assertIsDisplayed()
+        compose.onNodeWithText("Submit all").assertIsDisplayed().assertTouchHeightIsEqualTo(48.dp)
         capture("voice-group-review")
         compose.onNodeWithContentDescription("End call").performClick()
         compose.waitUntil(5000) { !actions.state.value.active }
