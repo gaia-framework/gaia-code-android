@@ -1,10 +1,9 @@
 package com.gaiaframework.code.android.feature.tasks
 
-import android.content.ClipData
-import android.os.PersistableBundle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.StopCircle
@@ -35,15 +33,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -53,11 +48,12 @@ import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.ActivityDetail
 import com.gaiaframework.code.RunEntry
 import com.gaiaframework.code.android.core.designsystem.Caption
+import com.gaiaframework.code.android.core.designsystem.CopyPath
+import com.gaiaframework.code.android.core.designsystem.CopyText
 import com.gaiaframework.code.android.core.designsystem.Tool
 import com.gaiaframework.code.android.feature.review.InlinePatch
 import com.gaiaframework.code.android.feature.session.TaskActions
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 private fun Modifier.disclose(
     open: Boolean,
@@ -176,21 +172,6 @@ private fun Modifier.disclose(
     if (open) key(run, entry) { EntryDetail(run, entry, model) }
 }
 
-@Composable internal fun CopyText(
-    label: String,
-    text: String,
-) {
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    Tool(Icons.Outlined.ContentCopy, label) {
-        scope.launch {
-            val data = ClipData.newPlainText(label, text)
-            data.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-            clipboard.setClipEntry(ClipEntry(data))
-        }
-    }
-}
-
 @Composable private fun EntryDetail(
     run: String,
     entry: RunEntry,
@@ -231,9 +212,9 @@ private fun Modifier.disclose(
                 else -> {
                     if (!patch.isNullOrEmpty()) {
                         InlinePatch(patch, entry.path)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Changes in this edit", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-                            CopyText(if (result.truncated) "Copy partial patch" else "Copy patch", patch)
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            entry.path?.let { CopyPath(it, showLabel = true) }
+                            CopyText(if (result.truncated) "Copy partial patch" else "Copy patch", patch, showLabel = true)
                         }
                     }
                     if (!output.isNullOrEmpty()) {

@@ -2,6 +2,7 @@ package com.gaiaframework.code.android.feature.tasks
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +22,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.gaiaframework.code.android.core.designsystem.CopyText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.commonmark.node.Code
@@ -40,6 +42,25 @@ private val codeParser by lazy {
     Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
 }
 
+// CommonMark's literal normalizes newlines and strips indentation. Display and copy the
+// original body instead, omitting only the line break that introduces the closing fence.
+private fun FencedCodeBlock.sourceBody(source: String): String? {
+    if (parent !is Document || closingFenceLength == null || sourceSpans.size < 2) return null
+
+    val opening = sourceSpans.first()
+    val ending = sourceSpans.last()
+    var start = opening.inputIndex + opening.length
+    var end = ending.inputIndex
+    if (start >= end || end > source.length) return null
+
+    if (source[start] == '\r') start++
+    if (start < end && source[start] == '\n') start++
+    if (end > start && source[end - 1] == '\n') end--
+    if (end > start && source[end - 1] == '\r') end--
+
+    return source.substring(start, end)
+}
+
 // Preserve all prose and ignore HTML, links and images. Only code notation changes in the view.
 // Use source offsets so a repeated string or an escaped delimiter cannot target the wrong text.
 internal fun answerParts(source: String): List<AnswerPart> {
@@ -48,14 +69,15 @@ internal fun answerParts(source: String): List<AnswerPart> {
     val document = codeParser.parse(source)
     var cursor = 0
     var node: Node? = document.firstChild
+
     while (node != null) {
         val part =
             when {
                 node is Code -> AnswerPart(node.literal, code = true)
-                node is FencedCodeBlock && node.parent is Document && node.closingFenceLength != null ->
-                    AnswerPart(node.literal.removeSuffix("\n"), code = true, block = true)
+                node is FencedCodeBlock -> node.sourceBody(source)?.let { AnswerPart(it, code = true, block = true) }
                 else -> null
             }
+
         if (part != null && node.sourceSpans.isNotEmpty()) {
             val start = node.sourceSpans.first().inputIndex
             val last = node.sourceSpans.last()
@@ -63,6 +85,7 @@ internal fun answerParts(source: String): List<AnswerPart> {
             result += part
             cursor = last.inputIndex + last.length
         }
+
         if (node.firstChild != null) {
             node = node.firstChild
         } else {
@@ -70,6 +93,7 @@ internal fun answerParts(source: String): List<AnswerPart> {
             node = node?.next
         }
     }
+
     if (cursor < source.length) result += AnswerPart(source.substring(cursor))
     return result
 }
@@ -124,10 +148,14 @@ private fun CodeSample(text: String) {
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Text(
-            text,
-            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(12.dp),
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-        )
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                text,
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(12.dp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            )
+
+            if (text.isNotEmpty()) CopyText("Copy code", text, "Code copied")
+        }
     }
 }

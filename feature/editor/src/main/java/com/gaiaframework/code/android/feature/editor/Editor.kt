@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.core.designsystem.Confirm
+import com.gaiaframework.code.android.core.designsystem.CopyPath
 import com.gaiaframework.code.android.core.designsystem.Tool
 import com.gaiaframework.code.android.core.model.Source
 import com.gaiaframework.code.android.feature.session.DraftStorage
@@ -103,6 +104,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     val text = ui.buffer
     val preview = ui.previewModes[file.path] ?: (typeOfFile != null && !ui.activeDirty)
     val canSave = ui.canSaveFile
+
     Row(verticalAlignment = Alignment.CenterVertically) {
         Tool(Icons.Outlined.Close, "Close file", !ui.busy) { if (ui.activeDirty) discard = true else model.open(null) }
         Text(
@@ -110,8 +112,10 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             style = MaterialTheme.typography.titleSmall,
         )
+        CopyPath(file.path)
         Button(model::save, enabled = canSave) { Text("Save") }
     }
+
     if (discard) Confirm("Discard file edits?", file.path, "Discard", { discard = false }, model::discard)
     DocumentTools(ui, model, preview, model::preview, browse)
     if (typeOfFile != null && preview) {

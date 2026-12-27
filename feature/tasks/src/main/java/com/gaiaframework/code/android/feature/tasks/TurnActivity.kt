@@ -47,6 +47,7 @@ import com.gaiaframework.code.CodeTurn
 import com.gaiaframework.code.RunActivity
 import com.gaiaframework.code.RunEntry
 import com.gaiaframework.code.android.core.designsystem.Caption
+import com.gaiaframework.code.android.core.designsystem.CopyText
 import com.gaiaframework.code.android.core.designsystem.Tool
 import com.gaiaframework.code.android.feature.session.SpeechActions
 import com.gaiaframework.code.android.feature.session.TaskActions

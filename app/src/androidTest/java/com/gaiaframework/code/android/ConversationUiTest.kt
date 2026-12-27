@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -60,6 +62,8 @@ import java.time.Instant
 class ConversationUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val model = WorkbenchViewModel(HttpConnections)
+    private val clipboard = TestClipboard()
+    private var summary = "The new validation rejects malformed URLs and keeps existing API prefixes. All 12 tests passed."
     private val start = Instant.now().minusSeconds(94)
     private var version = 4
     private var queued = false
@@ -99,7 +103,6 @@ class ConversationUiTest {
         question: Boolean,
     ): String {
         val finishedAt = start.plusSeconds(92)
-        val summary = "The new validation rejects malformed URLs and keeps existing API prefixes. All 12 tests passed."
         val status =
             when {
                 stopped -> "stopped"
@@ -114,7 +117,7 @@ class ConversationUiTest {
             }
         val attempt = if (state == "running") ""","attempt":"attempt-1"""" else ""
         val usage = if (finished) ""","finishedAt":"$finishedAt","inputTokens":5407,"outputTokens":516""" else ""
-        val result = if (finished) ""","summary":"$summary"""" else ""
+        val result = if (finished) ""","summary":${JSONObject.quote(summary)}""" else ""
         val reviewMessage = if (finished) ""","message":"Ready for review"""" else ""
         val compact = if (finished) """,{"kind":"compaction","text":"Context automatically compacted","at":"$finishedAt"}""" else ""
         val request =
@@ -303,7 +306,7 @@ class ConversationUiTest {
                     // Fit the entire test viewport even when its orientation differs from the device.
                     val fitted = minOf(constraints.maxWidth.toFloat() / width, constraints.maxHeight.toFloat() / height)
                     val density = Density(fitted, scale)
-                    CompositionLocalProvider(LocalDensity provides density) {
+                    CompositionLocalProvider(LocalDensity provides density, LocalClipboard provides clipboard) {
                         Box(Modifier.size(width.dp, height.dp).testTag("scaled-window")) {
                             AppTheme(dark = width > 600) { Workbench(ui, model) {} }
                         }
@@ -884,6 +887,33 @@ class ConversationUiTest {
         capture("review-question")
     }
 
+    @Test
+    fun copyEachCompleteSnippetOrTheWholeAnswer() {
+        val first = "  const url = new URL(input)\r\n  return url.host"
+        val second = "npm run check"
+        summary = "Update `urls.ts`\n```ts\r\n$first\r\n```\nThen run\n~~~sh\n$second\n~~~\n```js\npartial"
+        open(finished = true, width = 390, height = 860)
+
+        val snippets = compose.onAllNodesWithContentDescription("Copy code")
+        compose.waitUntil(5_000) { snippets.fetchSemanticsNodes().size == 2 }
+        compose.onNodeWithText("```js\npartial", substring = true).assertExists()
+        snippets[0].performScrollTo().performClick()
+        snippets[1].performScrollTo().performClick()
+        capture("copy-code")
+        compose.onNodeWithContentDescription("Copy answer").performScrollTo().performClick()
+
+        compose.runOnIdle {
+            val values =
+                clipboard.entries.map {
+                    it.clipData
+                        .getItemAt(0)
+                        .text
+                        .toString()
+                }
+            check(values == listOf(first, second, summary))
+        }
+    }
+
     @Test fun groupTogglesInlinePatchAndOutputAndSurvivesRefresh() {
         rich = true
         open(finished = true)
@@ -899,7 +929,8 @@ class ConversationUiTest {
         capture("tools")
         file.performClick()
         compose.onNodeWithText("+  const api", substring = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Copy patch").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Copy path").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Copy patch").performScrollTo().assertIsDisplayed()
         capture("diff")
         compose.onNodeWithContentDescription("Refresh").performClick()
         compose.onNodeWithText("-  return url", substring = true).assertIsDisplayed()

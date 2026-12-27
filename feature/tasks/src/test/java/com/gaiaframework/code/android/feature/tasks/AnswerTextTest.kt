@@ -4,7 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AnswerTextTest {
-    @Test fun multilineFencesAndInlineCodeAreRecognizedWithoutChangingTheCode() {
+    @Test
+    fun multilineFencesAndInlineCodeAreRecognizedWithoutChangingTheCode() {
         val input = "Read `hello.js`\r\n\r\n```js\r\nconsole.log('ready');\r\n```\r\nNo edits."
         val pieces = answerParts(input)
 
@@ -13,7 +14,27 @@ class AnswerTextTest {
         assertEquals("console.log('ready');", pieces.single { it.block }.text)
     }
 
-    @Test fun incompleteFencesAndEscapedCodeRemainLiteral() {
+    @Test
+    fun fencedCopyKeepsSourceWhitespaceAndOnlyExcludesOneBoundaryNewline() {
+        val first = "   val title = \"草稿\"  \r\n\tprint(title)\r\n"
+        val second = "npm run check"
+        val input = "  ~~~kt\r\n$first\r\n  ~~~\r\nUse this next\n```sh\n$second\n```\n```sh\npartial"
+        val parts = answerParts(input)
+
+        assertEquals(listOf(first, second), parts.filter { it.block }.map { it.text })
+        assertEquals("\n```sh\npartial", parts.last().text)
+    }
+
+    @Test
+    fun emptyAndNestedDelimitersUseTheActualClosingFence() {
+        val code = "\n```sh\necho okay\n```"
+        val input = "````md\n$code\n````\n~~~\n~~~"
+
+        assertEquals(listOf(code, ""), answerParts(input).filter { it.block }.map { it.text })
+    }
+
+    @Test
+    fun incompleteFencesAndEscapedCodeRemainLiteral() {
         for (source in listOf("plain", "```kt\nprintln(1)", "literal \\`", "<a href=\"#\">sample</a>")) {
             assertEquals(listOf(AnswerPart(source)), answerParts(source))
         }

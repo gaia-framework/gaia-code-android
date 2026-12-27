@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.FilePatch
+import com.gaiaframework.code.android.core.designsystem.CopyPath
 import com.gaiaframework.code.android.feature.session.HunkSelection
 import com.gaiaframework.code.android.feature.session.ReviewHunk
 
@@ -45,21 +46,32 @@ import com.gaiaframework.code.android.feature.session.ReviewHunk
     var expanded by expansion
     val colors = MaterialTheme.colorScheme
     val file = patch.file
+
     OutlinedCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (expanded) "Fold file" else "Expand file")
-            Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
-                file?.previous?.let { Text("From $it", style = MaterialTheme.typography.bodySmall) }
-                Text(
-                    patch.header,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = if (expanded) 8 else 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).clickable { expanded = !expanded }.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (expanded) "Fold file" else "Expand file")
+                Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                    file?.previous?.let { Text("From $it", style = MaterialTheme.typography.bodySmall) }
+                    Text(
+                        patch.header,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = if (expanded) 8 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                file?.let { Text(it.status, style = MaterialTheme.typography.labelMedium) }
             }
-            file?.let { Text(it.status, style = MaterialTheme.typography.labelMedium) }
-            action()
+
+            file?.let { CopyPath(it.path) }
         }
+
+        // A separate action row keeps the file name readable on phones and with large text.
+        Row(Modifier.align(Alignment.End)) { action() }
+
         if (expanded) {
             HorizontalDivider()
             if (patch.lines.isEmpty()) Text("No patch text available.", Modifier.padding(12.dp))
