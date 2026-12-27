@@ -10,6 +10,7 @@ import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -96,8 +97,60 @@ class VoiceWorkspaceTest : WorkbenchFixture() {
             assertEquals("test", savedReader?.provider)
         }
 
+    @Test
+    fun linkedCallDrainsBeforeShowingOnlyTheExactPrepaidCreditNotice() =
+        runTest {
+            val credits = "The voice provider is out of prepaid credits. Choose another provider in Speech settings."
+            val disconnected = "The call disconnected. Check your connection and start another call."
+            val cases =
+                listOf(
+                    credits to credits,
+                    "$credits Private provider details" to disconnected,
+                    "Internal provider error" to disconnected,
+                    null to disconnected,
+                )
+
+            for ((detail, expected) in cases) {
+                val device = SilentDevice()
+                val model = WorkbenchViewModel(HttpConnections, device)
+                val speech = requireNotNull(model.speech)
+                var stops = 0
+                val message = detail?.let { ""","message":"$it"""" }.orEmpty()
+                val backend =
+                    service { path, _ ->
+                        when (path) {
+                            "code/speech" -> CodeReply(200, catalog)
+                            "code/voice/start" -> CodeReply(200, """{"id":"call"}""")
+                            "code/voice/exchange" ->
+                                CodeReply(
+                                    200,
+                                    """{"ready":false,"closed":true,"sessionId":"demo","events":[
+                                        {"type":"audio","pcm":"AAAAAA=="},{"type":"error"$message}]}""",
+                                )
+                            "code/voice/stop" -> {
+                                assertEquals(4, device.drainedBytes)
+                                assertEquals(null, speech.state.value.problem)
+                                stops++
+                                CodeReply(200, """{"closed":true}""")
+                            }
+                            "code/voice/history?sessionId=demo&limit=80" -> CodeReply(200, """{"messages":[]}""")
+                            else -> error("Unexpected request for $path")
+                        }
+                    }
+
+                model.pairing.signIn(backend, "local", "demo")
+                speech.start()
+                val ended = speech.state.first { !it.active && !it.loadingHistory }
+
+                assertEquals(expected, ended.problem)
+                assertEquals(1, stops)
+                assertFalse(device.focused)
+            }
+        }
+
     private class SilentDevice : SpeechDevice {
         var focused = false
+        var drainedBytes = 0
 
         override fun focus(
             call: Boolean,
@@ -125,9 +178,17 @@ class VoiceWorkspaceTest : WorkbenchFixture() {
 
         override fun speaker() =
             object : PcmSpeaker {
+                private var bytes = 0
+
                 override fun flush() = Unit
 
-                override suspend fun write(samples: ByteArray) = Unit
+                override suspend fun write(samples: ByteArray) {
+                    bytes += samples.size
+                }
+
+                override suspend fun drain() {
+                    drainedBytes = bytes
+                }
 
                 override fun close() = Unit
             }

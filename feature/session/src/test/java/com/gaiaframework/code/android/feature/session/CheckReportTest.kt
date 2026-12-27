@@ -1,6 +1,7 @@
 package com.gaiaframework.code.android.feature.session
 
 import com.gaiaframework.code.CodeCheck
+import com.gaiaframework.code.CodeFile
 import com.gaiaframework.code.CodeReview
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -36,5 +37,21 @@ class CheckReportTest {
         val result = report("passed", "passed")
         assertEquals(CheckOutcome.PASSED, result.outcome)
         assertEquals("2 passed", result.counts)
+    }
+
+    @Test fun guidanceDistinguishesReadOnlyTasksFromIncompleteDiffs() {
+        val unchanged = CodeReview("tip", "", checks = listOf(CodeCheck("test", "passed")))
+        assertEquals("No files changed in this revision.", CheckReport(unchanged).guidance)
+        assertEquals("Run checks to verify this revision.", report().guidance)
+
+        val changes =
+            listOf(
+                unchanged.copy(diff = "+added line"),
+                unchanged.copy(files = listOf(CodeFile("logo.png", "modified"))),
+                unchanged.copy(truncated = true),
+            )
+        changes.forEach { review ->
+            assertEquals("Review the changes before committing.", CheckReport(review).guidance)
+        }
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -46,7 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeTurn
 import com.gaiaframework.code.RunActivity
 import com.gaiaframework.code.RunEntry
+import com.gaiaframework.code.SteeringMessage
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.core.designsystem.CopyText
 import com.gaiaframework.code.android.core.designsystem.Tool
@@ -70,6 +74,8 @@ import com.gaiaframework.code.android.feature.session.TaskActions
     speech: SpeechActions?,
     showActions: Boolean,
     enabled: Boolean,
+    guidance: List<SteeringMessage>,
+    recover: (String) -> Unit,
     insert: (HistoryMessage) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -90,6 +96,9 @@ import com.gaiaframework.code.android.feature.session.TaskActions
             val answer = reply.answer
             if (answer == null) Caption("Skipped") else Prompt(answer)
         }
+        guidance.forEach { message ->
+            key(message.id) { Guidance(message, showActions, enabled, recover) }
+        }
         if (turn.summary.isNotBlank()) {
             Column {
                 SelectionContainer { AnswerText(turn.summary, MaterialTheme.typography.bodyLarge) }
@@ -105,6 +114,37 @@ import com.gaiaframework.code.android.feature.session.TaskActions
         }
         run?.entries?.lastOrNull { it.kind == "compaction" }?.let {
             CompactionMarker(it.text)
+        }
+    }
+}
+
+@Composable
+private fun Guidance(
+    message: SteeringMessage,
+    showActions: Boolean,
+    enabled: Boolean,
+    recover: (String) -> Unit,
+) {
+    val failed = message.status == "undelivered"
+    val label =
+        when (message.status) {
+            "pending" -> "Sending guidance…"
+            "applied" -> "Guidance delivered"
+            "undelivered" -> "Not delivered"
+            else -> "Delivery unconfirmed"
+        }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Prompt(message.prompt)
+        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                label,
+                Modifier.weight(1f, fill = false).padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (failed && showActions) {
+                TextButton(onClick = { recover(message.id) }, enabled = enabled) { Text("Reuse guidance") }
+            }
         }
     }
 }

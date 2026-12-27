@@ -111,6 +111,7 @@ data class WorkbenchState(
     val permissionDraft: SessionPermissions? = null,
     val attemptedTurn: CodeCommand.Turn? = null,
     val attemptedQueue: CodeCommand.Queue? = null,
+    val attemptedSteer: CodeCommand.Steer? = null,
     val turnModel: String? = null,
     val reasoningChoice: ReasoningChoice? = null,
     val checkout: Checkout = Checkout.CURRENT,

@@ -27,6 +27,7 @@ class CheckReport(
     private val failed = checks.count { it.status == "failed" }
     private val passed = checks.count { it.status == "passed" }
     private val incomplete = checks.size - passed - failed
+
     val outcome =
         when {
             checks.isEmpty() -> CheckOutcome.MISSING
@@ -34,18 +35,26 @@ class CheckReport(
             incomplete > 0 -> CheckOutcome.INCOMPLETE
             else -> CheckOutcome.PASSED
         }
+
     val counts =
         listOfNotNull(
             "$passed passed".takeIf { passed > 0 },
             "$failed failed".takeIf { failed > 0 },
             "$incomplete incomplete".takeIf { incomplete > 0 },
         ).joinToString(" · ")
+
     val runLabel = if (checks.isEmpty()) "Run checks" else "Rerun checks"
+
     val guidance =
         when (outcome) {
-            CheckOutcome.PASSED -> "Review the changes before committing."
+            CheckOutcome.PASSED ->
+                if (review.files.isEmpty() && review.diff.isBlank() && !review.truncated) {
+                    "No files changed in this revision."
+                } else {
+                    "Review the changes before committing."
+                }
             CheckOutcome.FAILED -> "Inspect the failed checks, fix the problem and rerun."
             CheckOutcome.INCOMPLETE -> "Some checks have no final result. Refresh or rerun them."
-            CheckOutcome.MISSING -> "Run checks to verify these changes."
+            CheckOutcome.MISSING -> "Run checks to verify this revision."
         }
 }

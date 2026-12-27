@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.android.feature.session.FOLLOW_UP_LIMIT
 import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.canSteer
 
 /** Only focus and IME state live here. The session store continues to own the draft. */
 internal class FollowUpEditor(
@@ -56,6 +57,13 @@ internal fun FollowUpField(
     val value = if (editing.text == text) editing else TextFieldValue(text, TextRange(text.length))
     if (editing !== value) SideEffect { editing = value }
     val tooLong = text.trim().length > FOLLOW_UP_LIMIT
+    val label =
+        when {
+            ui.canSteer && session.canQueue -> "Steer or queue a follow-up"
+            ui.canSteer -> "Guide this run"
+            session.canQueue -> "Queue a follow-up"
+            else -> "Follow-up instructions"
+        }
 
     OutlinedTextField(
         value = value,
@@ -65,7 +73,7 @@ internal fun FollowUpField(
         },
         modifier = Modifier.fillMaxWidth().focusRequester(focus),
         enabled = !ui.busy,
-        label = { Text(if (session.canQueue) "Queue a follow-up" else "Follow-up instructions") },
+        label = { Text(label) },
         isError = tooLong,
         maxLines = 4,
         shape = MaterialTheme.shapes.large,

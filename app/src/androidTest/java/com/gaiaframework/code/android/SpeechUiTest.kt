@@ -71,6 +71,7 @@ class SpeechUiTest {
     private val model = WorkbenchViewModel(HttpConnections, media)
     private val actions = requireNotNull(model.speech)
     private val fixture = VoiceServer()
+    private val confirmationHint = hasText("“confirm instruction” or “cancel instruction”", substring = true)
 
     private fun open() {
         check(target.packageName == "com.gaiaframework.code.android.qa.pass24" && BuildConfig.DEBUG)
@@ -169,6 +170,7 @@ class SpeechUiTest {
         compose.onNodeWithText("Call provider").assertIsDisplayed()
         compose.onNodeWithText("Call voice").assertIsDisplayed()
         compose.onNodeWithText("Code task,", substring = true).assertIsDisplayed()
+        compose.onNode(confirmationHint).assertIsDisplayed()
         capture("speech-settings", true)
         compose.onNodeWithContentDescription("Close").performClick()
         val saved = platform.restore(SERVER, "Test account")
@@ -368,10 +370,13 @@ class SpeechUiTest {
         compose.waitUntil(5000) { actions.state.value.status == CallStatus.LIVE }
         compose.onNodeWithText("1 of 3").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Open full question").performScrollTo().performClick()
+        compose.onNode(confirmationHint).assertDoesNotExist()
         compose.onNodeWithText("Voice commands").performScrollTo().performClick()
         compose.onNodeWithText("Say “Code answer”", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNode(confirmationHint).performScrollTo().assertIsDisplayed()
         capture("voice-group-help", true)
         compose.onNodeWithText("Hide voice commands").performScrollTo().performClick()
+        compose.onNode(confirmationHint).assertDoesNotExist()
         compose.onNodeWithText("Your reply").performScrollTo().performTextReplacement("Staging")
         compose.runOnIdle {
             fixture.pending = "groupVoice"
@@ -447,12 +452,14 @@ class SpeechUiTest {
             compose.onNodeWithContentDescription("Voice calls").performClick()
             compose.waitUntil(5000) { !actions.state.value.loadingHistory }
             compose.onNodeWithText("Start voice call").assertIsDisplayed()
+            compose.onNode(confirmationHint).performScrollTo().assertIsDisplayed()
             if (cycle == 0) capture("before-call", true)
             // Start at the permission callback boundary. Never grant or request device microphone access in QA.
             compose.runOnIdle { actions.start() }
             compose.waitUntil(7000) { actions.state.value.status == CallStatus.LIVE && fixture.frames.get() > cycle }
             compose.waitUntil(5000) { media.samples.get() > cycle }
             compose.onNode(isDialog()).assertDoesNotExist()
+            compose.onNode(confirmationHint).assertDoesNotExist()
             compose.onNodeWithContentDescription("Mute").performClick()
             compose.waitUntil(5000) { media.inputs.get() == 0 }
             if (cycle == 0) capture("muted")

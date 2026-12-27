@@ -36,6 +36,7 @@ import com.gaiaframework.code.android.feature.session.SpeechState
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.savedPermissions
 import com.gaiaframework.code.android.feature.session.voiceTask
+import com.gaiaframework.code.android.feature.tasks.VOICE_CONFIRMATION_HINT
 
 @Composable
 internal fun ConfirmVoiceCall(
@@ -97,7 +98,8 @@ internal fun ConfirmVoiceCall(
                 "The provider receives microphone audio and task context. GAIA saves transcripts and assistant audio with the task.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Text("“Code task, …” starts work with these permissions", style = MaterialTheme.typography.titleSmall)
+            Text("Say “Code task, …” to start work", style = MaterialTheme.typography.titleSmall)
+            Caption(VOICE_CONFIRMATION_HINT)
             val mode = if (grant?.autoApprove == true) "Auto for eligible tools" else "Ask when required"
             val debug = if (grant?.debug == true) "Session debugging on" else "Debugging off"
             Caption("$mode · $debug")

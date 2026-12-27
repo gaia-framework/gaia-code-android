@@ -57,6 +57,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+const val VOICE_CONFIRMATION_HINT = "When GAIA asks, check what it heard. Say “confirm instruction” or “cancel instruction”."
+
 @Composable
 fun CallBar(
     state: SpeechState,

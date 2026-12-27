@@ -415,6 +415,7 @@ class SpeechActions internal constructor(
                 error is SecurityException -> "Microphone unavailable. Check Android permissions."
                 error is PlaybackStalledException -> "Call ended because audio output stopped responding. Check your speaker and try again."
                 error is VoiceInputChangedException -> "Call ended during a microphone change to protect your privacy. Start a new call."
+                error is VoiceProviderException -> error.advice ?: fallback
                 status == 403 -> "Your account doesn’t have access to this speech feature."
                 status == 404 -> "Audio is unavailable for this task."
                 status == 429 -> "Speech is busy. Try again in a moment."

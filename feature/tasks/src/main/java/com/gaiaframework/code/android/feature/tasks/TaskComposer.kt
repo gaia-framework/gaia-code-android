@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.outlined.ScheduleSend
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -42,6 +44,7 @@ import com.gaiaframework.code.android.feature.session.FOLLOW_UP_LIMIT
 import com.gaiaframework.code.android.feature.session.StopState
 import com.gaiaframework.code.android.feature.session.TaskActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.canSteer
 import com.gaiaframework.code.android.feature.session.manualPermissions
 import com.gaiaframework.code.android.feature.session.nextPermissions
 import com.gaiaframework.code.android.feature.session.permissionOptions
@@ -76,6 +79,7 @@ import com.gaiaframework.code.android.feature.session.showsFollowUp
     val ready = !ui.busy && !ui.dirty && ui.shell == null
     val length = ui.taskDraft.trim().length
     val submit = ready && length in 1..FOLLOW_UP_LIMIT
+    val showSteer = composing && ui.canSteer && length > 0
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val density = LocalDensity.current
         val scale = density.fontScale.coerceAtLeast(1f)
@@ -89,11 +93,13 @@ import com.gaiaframework.code.android.feature.session.showsFollowUp
         val controls =
             (if (ui.manualPermissions) 80.dp * scale else 0.dp) +
                 (if (context != null) 48.dp else 0.dp) +
+                (if (showSteer) 96.dp * scale else 0.dp) +
                 (if (session.stoppable) 96.dp else 48.dp)
-        val stacked = composing && maxWidth < minimumModel + controls
+        val showPicker = composing && queued == null
+        val stacked = showPicker && maxWidth < minimumModel + controls
         val picker: @Composable () -> Unit = {
             val access = ui.access
-            if (composing && access != null) {
+            if (showPicker && access != null) {
                 val current = ui.composerModel ?: session.model
                 val models = if (access.canChooseTurnModel) access.models else listOf(current)
                 GenerationControls(
@@ -183,13 +189,20 @@ import com.gaiaframework.code.android.feature.session.showsFollowUp
                             Icon(Icons.Filled.Stop, "Stop task", Modifier.size(24.dp))
                         }
                     }
+                    if (showSteer) {
+                        FilledTonalButton(
+                            onClick = { model.steer(session, editor.deferredQuestionId) },
+                            enabled = submit,
+                            modifier = Modifier.semantics { contentDescription = "Steer current run" },
+                        ) { Text("Steer") }
+                    }
                     if (composing) {
-                        val attempt = session.attempt?.takeIf { session.canQueue }
-                        if (attempt == null) {
+                        val attempt = session.attempt
+                        if (session.resumable) {
                             FilledIconButton({ model.task() }, enabled = submit) {
                                 Icon(Icons.Outlined.ArrowUpward, "Send follow-up", Modifier.size(24.dp))
                             }
-                        } else if (length > 0) {
+                        } else if (session.canQueue && attempt != null && length > 0) {
                             FilledIconButton({ model.queue(attempt) }, enabled = submit) {
                                 Icon(Icons.AutoMirrored.Outlined.ScheduleSend, "Queue follow-up", Modifier.size(22.dp))
                             }

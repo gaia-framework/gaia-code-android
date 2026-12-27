@@ -225,7 +225,8 @@ class TaskActions internal constructor(
     }
 
     fun draft(text: String) {
-        store.ui = store.ui.copy(taskDraft = text)
+        val ui = store.ui
+        store.ui = ui.copy(taskDraft = text, attemptedSteer = ui.attemptedSteer?.takeIf { it.prompt == text.trim() })
     }
 
     private fun editableSession(
@@ -271,6 +272,29 @@ class TaskActions internal constructor(
         }
 
         draft(combined)
+        return true
+    }
+
+    fun recoverGuidance(
+        session: CodeSession,
+        index: Int,
+        id: String,
+        deferredQuestionId: String?,
+    ): Boolean {
+        val ui = store.ui
+        val selected = editableSession(session, deferredQuestionId) ?: return false
+        if (ui.access?.canReview != true || index !in 0 until selected.turnCount) return false
+        val turn = turns.window.value.turn(selected, index) ?: return false
+        val item = ui.guidance(index, turn).singleOrNull { it.id == id && it.status == "undelivered" } ?: return false
+        if (item.prompt.isBlank()) return false
+        if (ui.taskDraft.trim() == item.prompt) return true
+
+        val prompt = if (ui.taskDraft.isBlank()) item.prompt else ui.taskDraft + "\n\n" + item.prompt
+        if (prompt.length > FOLLOW_UP_LIMIT) {
+            store.ui = ui.copy(error = "Adding this guidance would exceed 4,000 characters. Your draft is unchanged.")
+            return false
+        }
+        draft(prompt)
         return true
     }
 
@@ -372,6 +396,13 @@ class TaskActions internal constructor(
             val result = service.sessions.submit(command)
             if (store.api === service) store.select(result)
         }
+    }
+
+    fun steer(
+        session: CodeSession,
+        deferredQuestionId: String?,
+    ) {
+        if (editableSession(session, deferredQuestionId) != null) store.steer(session)
     }
 
     fun queue(attempt: String) {

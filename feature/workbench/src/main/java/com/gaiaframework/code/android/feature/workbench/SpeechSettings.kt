@@ -46,6 +46,7 @@ import com.gaiaframework.code.android.core.domain.Appearance
 import com.gaiaframework.code.android.feature.session.SpeechActions
 import com.gaiaframework.code.android.feature.session.SpeechState
 import com.gaiaframework.code.android.feature.tasks.CallBar
+import com.gaiaframework.code.android.feature.tasks.VOICE_CONFIRMATION_HINT
 
 @Composable
 internal fun SpeechPanel(
@@ -127,9 +128,10 @@ internal fun SpeechSettings(
                     }
                     if (state.callingChoice != null) {
                         Caption(
-                            "Say “Code task, …” to start work with this task’s permissions. " +
-                                "GAIA saves transcripts and assistant audio. Review publishing on screen.",
+                            "Say “Code task, …” to start work with this task’s permissions or “Code steer, …” to guide work in progress.",
                         )
+                        Caption(VOICE_CONFIRMATION_HINT)
+                        Caption("GAIA saves transcripts and assistant audio. Review publishing on screen.")
                     }
                 }
             }

@@ -28,6 +28,7 @@ internal fun WorkbenchState.withSession(
         } else {
             next.copy(
                 review = null,
+                steering = emptyList(),
                 comments = emptyList(),
                 history = emptyList(),
                 historyStart = 0,
@@ -54,6 +55,11 @@ internal fun WorkbenchState.withSession(
             attemptedQueue.reasoningEffort == next.queuedReasoningEffort &&
             attemptedQueue.prompt == next.queuedPrompt &&
             attemptedQueue.prompt == taskDraft.trim()
+    val receipt = attemptedSteer?.receipt(next)
+    val steeringConfirmed =
+        receipt != null &&
+            (receipt.status == "pending" || receipt.status == "applied") &&
+            receipt.prompt == taskDraft.trim()
     val updated =
         copy(
             hosted = status,
@@ -72,8 +78,9 @@ internal fun WorkbenchState.withSession(
             questionDrafts = group,
             answerPending = false,
             decisionPending = false,
-            taskDraft = if (queueConfirmed) "" else taskDraft,
+            taskDraft = if (queueConfirmed || steeringConfirmed) "" else taskDraft,
             attemptedQueue = attemptedQueue?.takeIf { !queueConfirmed && it.session.attempt == next.attempt },
+            attemptedSteer = attemptedSteer?.takeIf { receipt == null && it.session.attempt == next.attempt },
             turnModel = if (queueConfirmed) null else turnModel,
             reasoningChoice = reasoningChoice?.takeIf { !queueConfirmed && it.model == (turnModel ?: next.model) },
         )
@@ -109,6 +116,8 @@ internal fun CodeSession.asSummary() =
         queuedPrompt = null,
         queuedModel = null,
         queuedReasoningEffort = null,
+        steering = emptyList(),
+        steerable = false,
         attempt = null,
         debugEvidence = emptyList(),
     )

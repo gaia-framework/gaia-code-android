@@ -1,21 +1,35 @@
 package com.gaiaframework.code.android.feature.session
 
 import com.gaiaframework.code.CodeTurn
+import com.gaiaframework.code.SteeringMessage
 
 const val FOLLOW_UP_LIMIT = 4_000
 
 enum class HistoryMessage { PROMPT, REPLY }
 
+val WorkbenchState.canSteer
+    get() = stopState == null && !decisionPending && !answerPending && selected?.canSteer(access) == true
+
+/** A live snapshot carries the latest guidance. Historical pages carry it on the turn itself. */
+fun WorkbenchState.guidance(
+    index: Int,
+    turn: CodeTurn,
+): List<SteeringMessage> {
+    val session = selected ?: return emptyList()
+    return if (index == session.turnCount - 1 && session.steering.isNotEmpty()) session.steering else turn.steering
+}
+
 /** The history actions and editable field must agree, including when a question is deferred. */
 fun WorkbenchState.showsFollowUp(deferredQuestionId: String?): Boolean {
     val session = selected ?: return false
-    if (stopState == StopState.REQUESTED || proposal != null || session.queuedPrompt != null) return false
+    if (stopState == StopState.REQUESTED || proposal != null) return false
+    if (session.queuedPrompt != null && !canSteer) return false
 
     val question = session.question?.takeIf { access?.questions == true }
     return if (question != null) {
-        question.id == deferredQuestionId && session.canQueue
+        question.id == deferredQuestionId && (session.canQueue || canSteer)
     } else {
-        session.canQueue || session.resumable
+        session.canQueue || session.resumable || canSteer
     }
 }
 

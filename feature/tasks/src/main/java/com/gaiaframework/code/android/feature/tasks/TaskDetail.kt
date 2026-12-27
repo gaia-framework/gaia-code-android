@@ -43,6 +43,7 @@ import com.gaiaframework.code.android.feature.session.SpeechActions
 import com.gaiaframework.code.android.feature.session.SpeechState
 import com.gaiaframework.code.android.feature.session.TaskActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.guidance
 import com.gaiaframework.code.android.feature.session.showsFollowUp
 import com.gaiaframework.code.canInspectCi
 import com.gaiaframework.code.patches
@@ -193,6 +194,10 @@ import com.gaiaframework.code.patches
                     speech = speech,
                     showActions = showActions,
                     enabled = !ui.busy,
+                    guidance = ui.guidance(index, turn),
+                    recover = { id ->
+                        if (model.recoverGuidance(s, index, id, editor.deferredQuestionId)) editor.requestFocus = true
+                    },
                 ) { message ->
                     if (model.insertMessage(s, index, message, editor.deferredQuestionId)) editor.requestFocus = true
                 }

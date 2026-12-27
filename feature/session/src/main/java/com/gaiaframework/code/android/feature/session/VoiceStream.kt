@@ -27,6 +27,17 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.Base64
 
+/** Only this exact Code notice is safe to display. Never retain raw provider details. */
+internal class VoiceProviderException(
+    detail: String?,
+) : IOException("Voice provider unavailable") {
+    val advice = CREDITS_NOTICE.takeIf { detail == it }
+
+    private companion object {
+        const val CREDITS_NOTICE = "The voice provider is out of prepaid credits. Choose another provider in Speech settings."
+    }
+}
+
 internal class VoiceStream(
     private val api: CodeSpeech,
     private val device: SpeechDevice,
@@ -167,7 +178,7 @@ internal class VoiceStream(
                         onReady(ready)
                         updateCapture()
                     }
-                    var providerFailed = false
+                    var providerError: VoiceProviderException? = null
                     for (event in response.events) {
                         when (event.type) {
                             "audio" -> {
@@ -184,16 +195,16 @@ internal class VoiceStream(
                                 output.send(ByteArray(0))
                             }
                             "transcript" -> event.transcript()?.let(onTranscript)
-                            "error" -> providerFailed = true
+                            "error" -> if (providerError?.advice == null) providerError = VoiceProviderException(event.message)
                         }
                     }
-                    if (response.closed || providerFailed) {
+                    if (response.closed || providerError != null) {
                         // A terminal error can share the last batch with playable audio.
                         // Release the microphone now, but finish the reply unless the user hangs up.
                         input.cancel()
                         output.close()
                         play.join()
-                        if (providerFailed) throw IOException("Voice provider unavailable")
+                        if (providerError != null) throw providerError
                         break
                     }
                     if (capture.value == null) delay(200)

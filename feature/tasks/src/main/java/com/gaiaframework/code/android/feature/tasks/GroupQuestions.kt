@@ -246,6 +246,7 @@ private fun VoiceQuestionHelp() {
                 "Move with “Code previous question”, “Code next question” or “Code question two”. " +
                 "Say “Code review answers” before “Code submit answers”. Submit here to include typed edits.",
         )
+        Hint(VOICE_CONFIRMATION_HINT)
     }
 }
 
