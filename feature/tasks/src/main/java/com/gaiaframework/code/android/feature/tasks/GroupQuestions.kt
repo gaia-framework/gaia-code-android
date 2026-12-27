@@ -105,6 +105,7 @@ internal fun GroupQuestions(
         val followUp = ui.selected?.state == "review" && ui.proposal == null
         val localEdits = group.items.any(group::differsFromVoice)
         val canSpeak = inCall && group.complete && !localEdits
+
         if (inCall && localEdits) {
             Hint("Submit here to include edits on this device. “Code submit answers” sends only the voice drafts.")
         } else if (canSpeak) {
@@ -117,6 +118,7 @@ internal fun GroupQuestions(
         } else if (followUp && !canSpeak) {
             Hint("Submitting answers starts a follow-up.")
         }
+
         Button(
             { model.answer(group.groupId) },
             Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -136,6 +138,7 @@ internal fun GroupQuestions(
         focus.clearFocus()
         page(if (review) count else index + 1)
     }
+
     if (fullScreen) QuestionPager(group, model, enabled, Modifier.fillMaxWidth())
     key(item.id) {
         Text(item.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
@@ -171,6 +174,7 @@ internal fun GroupQuestions(
         val reveal = remember { BringIntoViewRequester() }
         var focused by remember { mutableStateOf(false) }
         val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+
         LaunchedEffect(focused, keyboard, spoken, review, group.differsFromVoice(item)) {
             if (focused && keyboard > 0) {
                 // Wait for the text field’s own cursor reveal and the new window insets.
@@ -178,6 +182,7 @@ internal fun GroupQuestions(
                 reveal.bringIntoView()
             }
         }
+
         Column(
             Modifier.fillMaxWidth().bringIntoViewRequester(reveal),
             verticalArrangement = Arrangement.spacedBy(4.dp),

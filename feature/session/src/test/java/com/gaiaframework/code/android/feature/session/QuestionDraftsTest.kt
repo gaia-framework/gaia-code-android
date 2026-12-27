@@ -18,7 +18,8 @@ class QuestionDraftsTest {
     private val access = CodeCapabilities(questions = true, groupedQuestions = true)
     private val task = CodeSession("task", "Example", "repo", "topic", "host", "m", "running", 2, "now", question = request)
 
-    @Test fun requiresAnAnswerOrExplicitSkipForEveryItemAndReview() {
+    @Test
+    fun requiresAnAnswerOrExplicitSkipForEveryItemAndReview() {
         val first = empty.edit("a", AnswerDraft("Blue"))
         assertEquals(first, first.edit("c", AnswerDraft("Wrong item")))
         assertEquals(first, first.move(-1))
@@ -47,7 +48,8 @@ class QuestionDraftsTest {
         )
     }
 
-    @Test fun followsVoiceToFirstPendingQuestionUntilManualNavigation() {
+    @Test
+    fun followsVoiceToFirstPendingQuestionUntilManualNavigation() {
         val spoken = listOf(items[0].copy(draft = "Red"), items[1].copy(skipped = true), items[2])
         val current = requireNotNull(empty.sync(request.copy(items = spoken)))
         assertEquals(2, current.index)
@@ -67,7 +69,8 @@ class QuestionDraftsTest {
         assertEquals(listOf("Red", "Small", "Square"), requireNotNull(restored.response()).answers.map { it.answer })
     }
 
-    @Test fun matchingTypedAnswersAndSkippedEditsDoNotConflictWithSpokenDrafts() {
+    @Test
+    fun matchingTypedAnswersAndSkippedEditsDoNotConflictWithSpokenDrafts() {
         val incoming = request.copy(items = listOf(items[0].copy(draft = "Blue"), items[1].copy(skipped = true), items[2]))
         val merged = requireNotNull(empty.sync(incoming))
         val local =
@@ -83,7 +86,22 @@ class QuestionDraftsTest {
         assertTrue(changed.move(1).edit("b", AnswerDraft()).differsFromVoice(changed.items[1]))
     }
 
-    @Test fun locksSubmissionToTheVisibleGroupAndPairing() {
+    @Test
+    fun aChangedPromptCannotReuseTheAnswerToAnEarlierQuestion() {
+        val draft = empty.edit("a", AnswerDraft("Blue"))
+        val changedText = items.toMutableList().also { it[0] = it[0].copy(text = "Name?") }
+        val changedOptions = items.toMutableList().also { it[0] = it[0].copy(options = listOf("Red", "Green")) }
+
+        for (next in listOf(request.copy(id = "next"), request.copy(items = changedText), request.copy(items = changedOptions))) {
+            val updated = requireNotNull(draft.sync(next))
+            assertEquals(next.id, updated.groupId)
+            assertNull(updated.saved())
+            assertFalse(updated.complete)
+        }
+    }
+
+    @Test
+    fun locksSubmissionToTheVisibleGroupAndPairing() {
         val active = WorkbenchState(access = access).withSession(task, Checkout.CURRENT)
         val editing = active.copy(questionDrafts = empty.edit("a", AnswerDraft("Blue")).move(1))
         val next = editing.withSession(task.copy(version = 3), Checkout.CURRENT)

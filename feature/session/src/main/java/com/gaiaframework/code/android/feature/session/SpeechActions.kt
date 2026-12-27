@@ -339,12 +339,14 @@ class SpeechActions internal constructor(
     fun useLoudspeaker(enabled: Boolean) {
         val current = stream ?: return
         if (ui.status != CallStatus.LIVE || enabled == ui.loudspeaker) return
+
         val changed =
             runCatching {
                 current.useLoudspeaker(enabled) {
                     if (stream === current) ui = ui.copy(loudspeaker = false)
                 }
             }.getOrDefault(false)
+
         ui =
             if (changed) {
                 ui.copy(loudspeaker = enabled)

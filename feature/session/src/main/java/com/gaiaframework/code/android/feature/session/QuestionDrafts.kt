@@ -52,9 +52,12 @@ data class QuestionDrafts private constructor(
 
     internal fun sync(question: AgentQuestion): QuestionDrafts? {
         if (!question.validGroup) return null
+
         val incoming = requireNotNull(question.items)
-        if (question.id != groupId || incoming.map { it.id } != items.map { it.id }) return start(question)
+        if (question.id != groupId || incoming.size != items.size) return start(question)
         if (incoming == items) return this
+        if (incoming.indices.any { !items[it].samePrompt(incoming[it]) }) return start(question)
+
         val updated = copy(items = incoming)
         return if (browsing) updated else updated.firstPending()
     }
@@ -98,3 +101,5 @@ data class QuestionDrafts private constructor(
         }
     }
 }
+
+private fun QuestionItem.samePrompt(other: QuestionItem): Boolean = id == other.id && text == other.text && options == other.options

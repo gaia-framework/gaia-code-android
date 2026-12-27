@@ -68,9 +68,11 @@ fun CallBar(
             CallStatus.LIVE -> if (state.muted) "Microphone muted" else "In call"
             CallStatus.ENDING -> "Ending call…"
         }
+
     val choice = state.callingChoice
     val model = choice?.let { state.catalog?.calls?.find(it::matches) }
     val voice = model?.voices?.find { it.id == choice.voice }
+
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
         Row(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),

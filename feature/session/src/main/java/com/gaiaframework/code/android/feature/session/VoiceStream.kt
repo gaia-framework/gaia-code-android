@@ -9,6 +9,7 @@ import com.gaiaframework.code.VoiceTask
 import com.gaiaframework.code.android.core.domain.PcmSpeaker
 import com.gaiaframework.code.android.core.domain.SpeechDevice
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -20,6 +21,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -75,6 +78,37 @@ internal class VoiceStream(
         }
     }
 
+    /** Wait indefinitely for the next utterance without keeping an empty track running. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun playOutput(
+        speaker: PcmSpeaker,
+        output: Channel<ByteArray>,
+    ) {
+        var next = output.receiveCatching()
+
+        while (next.isSuccess) {
+            val bytes = next.getOrThrow()
+            if (bytes.isEmpty()) {
+                speaker.flush()
+                next = output.receiveCatching()
+                continue
+            }
+
+            speaker.write(bytes)
+            next =
+                select {
+                    output.onReceiveCatching { it }
+                    onTimeout(500) {
+                        speaker.pauseIfDrained()
+                        output.receiveCatching()
+                    }
+                }
+        }
+
+        currentCoroutineContext().ensureActive()
+        speaker.drain()
+    }
+
     private suspend fun pump(id: String) =
         coroutineScope {
             val output = Channel<ByteArray>(96)
@@ -99,11 +133,7 @@ internal class VoiceStream(
                     device.speaker().use { speaker ->
                         playback = speaker
                         try {
-                            for (bytes in output) {
-                                if (bytes.isEmpty()) speaker.flush() else speaker.write(bytes)
-                            }
-                            currentCoroutineContext().ensureActive()
-                            speaker.drain()
+                            playOutput(speaker, output)
                         } finally {
                             playback = null
                         }

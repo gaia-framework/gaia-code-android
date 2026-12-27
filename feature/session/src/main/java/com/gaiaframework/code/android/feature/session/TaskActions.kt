@@ -117,6 +117,7 @@ class TaskActions internal constructor(
         val service = store.api ?: return
         val question = session.question ?: return
         if (!ui.canAnswer || question.id != questionId) return
+
         val response =
             when {
                 question.items != null -> {
@@ -128,6 +129,7 @@ class TaskActions internal constructor(
                 validReply(ui.agentReply) -> QuestionResponse.Reply(ui.agentReply)
                 else -> return
             }
+
         store.once {
             // An interrupted POST may have reached the agent. Only a fresh detail can reopen the controls.
             store.ui = store.ui.copy(answerPending = true)
@@ -146,6 +148,7 @@ class TaskActions internal constructor(
         val access = ui.access ?: return
         if (!ui.canDecide || ui.proposal != proposal || proposal.id.isBlank()) return
         if (decision == ToolDecision.APPROVE && !proposal.reviewable) return
+
         store.once {
             // Unknown delivery must be reconciled by a fresh read. The decision itself is never retried.
             store.ui = store.ui.copy(decisionPending = true)
@@ -301,11 +304,13 @@ class TaskActions internal constructor(
         val service = store.api ?: return
         val draft = store.ui.newTask ?: return
         val access = store.ui.access ?: return
+
         if (!access.canCreate || access.targets.none { it.id == draft.targetId } || store.ui.dirty || store.ui.shell != null) return
         if (draft.prompt.isBlank() || draft.model != null && draft.model !in access.models) return
         if (draft.allowDebug && access.targets.none { it.id == draft.targetId && it.agentDebug && !it.local }) return
         if (draft.allowDebug && draft.permissions.debug) return
         if (access.permissionOptions(draft.targetId).restrict(draft.permissions) != draft.permissions) return
+
         store.once {
             val command =
                 draft.retry ?: CodeCommand.Start(
@@ -316,6 +321,7 @@ class TaskActions internal constructor(
                     draft.reasoningEffort,
                     draft.permissions.takeIf { it.enabled },
                 )
+
             store.ui = store.ui.copy(newTask = draft.copy(attempted = command))
             val result = service.sessions.submit(command)
             if (store.api === service) store.select(result)

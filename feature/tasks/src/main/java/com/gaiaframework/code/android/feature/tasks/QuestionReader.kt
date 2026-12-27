@@ -77,6 +77,7 @@ import kotlinx.coroutines.launch
                 val showTitle = maxHeight >= if (callControls != null) 212.dp else 144.dp
                 val showCall = maxHeight >= 140.dp
                 val jumpFits = maxWidth >= 240.dp * LocalDensity.current.fontScale
+
                 Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 16.dp)) {
                     if (showCall) callControls?.invoke()
                     if (showTitle) {
@@ -92,6 +93,7 @@ import kotlinx.coroutines.launch
                             Tool(Icons.Outlined.Close, "Close question", click = close)
                         }
                     }
+
                     Column(
                         Modifier
                             .weight(1f)

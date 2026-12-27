@@ -74,6 +74,7 @@ class AndroidSpeechDevice(
                 .setWillPauseWhenDucked(true)
                 .setOnAudioFocusChangeListener { if (it < 0) lost() }
                 .build()
+
         check(audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
         return Closeable { audio.abandonAudioFocusRequest(request) }
     }
@@ -82,9 +83,11 @@ class AndroidSpeechDevice(
     override suspend fun play(bytes: ByteArray) {
         require(bytes.isNotEmpty())
         val player = MediaPlayer()
+
         try {
             player.setAudioAttributes(attributes(false))
             player.setDataSource(MemoryClip(bytes))
+
             suspendCancellableCoroutine { done ->
                 player.setOnCompletionListener { if (done.isActive) done.resume(Unit) }
                 player.setOnErrorListener { _, _, _ ->

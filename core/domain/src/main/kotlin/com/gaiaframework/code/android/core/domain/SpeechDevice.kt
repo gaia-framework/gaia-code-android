@@ -44,6 +44,9 @@ interface PcmSpeaker : Closeable {
 
     fun flush()
 
+    /** A quiet turn is still an active call. Only pause playback that has already drained. */
+    fun pauseIfDrained() = Unit
+
     suspend fun write(samples: ByteArray)
 
     /** Finish buffered samples only on an orderly remote close. Local hangup must stay immediate. */

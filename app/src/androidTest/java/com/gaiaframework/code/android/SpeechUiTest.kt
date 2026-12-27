@@ -62,7 +62,8 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** This hardware test has no route to the real microphone. The speaker receives digital silence. */
 class SpeechUiTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
     private val target = InstrumentationRegistry.getInstrumentation().targetContext
     private val platform = AndroidSpeechDevice(target)
     private val media = SilentAudio(platform)
@@ -95,7 +96,8 @@ class SpeechUiTest {
         File(target.cacheDir, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    @Test fun olderAndNewerCallsStayOnTheSelectedTask() {
+    @Test
+    fun olderAndNewerCallsStayOnTheSelectedTask() {
         fixture.paged = true
         open()
         compose.waitUntil(5000) { actions.state.value.before == "new" }
@@ -121,7 +123,8 @@ class SpeechUiTest {
         capture("saved-pages")
     }
 
-    @Test fun callHistoryKeepsSeparateTranscriptsBehindOneDisclosure() {
+    @Test
+    fun callHistoryKeepsSeparateTranscriptsBehindOneDisclosure() {
         fixture.multipleCalls = true
         open()
         compose.waitUntil(5000) { actions.state.value.messages.size == 4 }
@@ -144,7 +147,8 @@ class SpeechUiTest {
         compose.onNodeWithText("Both checks passed.").assertDoesNotExist()
     }
 
-    @Test fun readStopThemeAndAccountScopedVoices() {
+    @Test
+    fun readStopThemeAndAccountScopedVoices() {
         open()
         compose.onNodeWithContentDescription("Copy answer").assertIsDisplayed()
         compose.onNodeWithContentDescription("Read aloud").assertIsDisplayed()
@@ -185,7 +189,8 @@ class SpeechUiTest {
         compose.runOnIdle { actions.update(saved.copy(appearance = Appearance.SYSTEM, reading = null)) }
     }
 
-    @Test fun providersFilterModelsAndVoicesIndependentlyAndCannotSendOnChange() {
+    @Test
+    fun providersFilterModelsAndVoicesIndependentlyAndCannotSendOnChange() {
         fixture.options = true
         open()
         val originalCall = actions.state.value.callingChoice
@@ -236,7 +241,8 @@ class SpeechUiTest {
         check(restored.readingChoice?.provider == "openai" && restored.callingChoice == null)
     }
 
-    @Test fun newVoiceTaskPinsTheLocalBaseAndOpensWithTheUnsentDraft() {
+    @Test
+    fun newVoiceTaskPinsTheLocalBaseAndOpensWithTheUnsentDraft() {
         open()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("New task").performClick()
@@ -266,7 +272,8 @@ class SpeechUiTest {
         compose.waitUntil(5000) { model.state.value.taskDraft == "Keep my local draft" }
     }
 
-    @Test fun callControlsStayAvailableInSettingsAndReview() {
+    @Test
+    fun callControlsStayAvailableInSettingsAndReview() {
         fixture.reviewAvailable = true
         open()
         compose.waitUntil(5000) { !actions.state.value.loadingHistory }
@@ -296,7 +303,8 @@ class SpeechUiTest {
         check(!actions.state.value.loudspeaker && media.outputs.get() == 0)
     }
 
-    @Test fun spokenAnswersAdvanceToReviewWithoutSending() {
+    @Test
+    fun spokenAnswersAdvanceToReviewWithoutSending() {
         fixture.pending = "group"
         open()
         compose.waitUntil(5000) { !actions.state.value.loadingHistory }
@@ -325,7 +333,8 @@ class SpeechUiTest {
         )
     }
 
-    @Test fun focusedReplyStaysOnItsQuestionWhileVoiceArrivesAndImeNeverSubmits() {
+    @Test
+    fun focusedReplyStaysOnItsQuestionWhileVoiceArrivesAndImeNeverSubmits() {
         fixture.pending = "group"
         open()
         compose.waitUntil(5000) { !actions.state.value.loadingHistory }
@@ -349,7 +358,8 @@ class SpeechUiTest {
         compose.waitUntil(5000) { !actions.state.value.active && media.focus.get() == 0 }
     }
 
-    @Test fun voiceDraftsMergeWithoutReplacingLocalEditsAndEndCallLeavesTheGroupOpen() {
+    @Test
+    fun voiceDraftsMergeWithoutReplacingLocalEditsAndEndCallLeavesTheGroupOpen() {
         fixture.pending = "group"
         open()
         compose.waitUntil(5000) { !actions.state.value.loadingHistory }
@@ -393,7 +403,42 @@ class SpeechUiTest {
         check(fixture.groupSubmitted && fixture.starts == 1 && fixture.stops == 1)
     }
 
-    @Test fun tapToTalkUsesControlledInputAndSavedClip() {
+    @Test
+    fun aQuietCallKeepsPollingAndResumesOnTheSameTrack() {
+        val pauseMillis =
+            InstrumentationRegistry
+                .getArguments()
+                .getString("quietMillis")
+                ?.toLongOrNull()
+                ?.coerceIn(1000L, 180000L) ?: 1200L
+
+        open()
+        compose.waitUntil(5000) { !actions.state.value.loadingHistory }
+        compose.runOnIdle { actions.start() }
+        compose.waitUntil(5000) { media.samples.get() > 0 && actions.state.value.status == CallStatus.LIVE }
+
+        compose.onNodeWithContentDescription("Mute").performClick()
+        compose.waitUntil(5000) { media.inputs.get() == 0 && media.pauses.get() == 1 }
+        val polls = fixture.polls.get()
+        SystemClock.sleep(pauseMillis)
+        check(fixture.polls.get() > polls && fixture.starts == 1 && fixture.stops == 0)
+        check(media.inputs.get() == 0 && media.outputs.get() == 1)
+
+        val before = media.samples.get()
+        fixture.resumePlayback = true
+        compose.waitUntil(5000) { media.samples.get() >= before + 3 }
+        compose.waitUntil(5000) { media.pauses.get() == 2 }
+        check(actions.state.value.muted && media.outputs.get() == 1)
+
+        compose.onNodeWithContentDescription("Unmute").performClick()
+        compose.waitUntil(5000) { media.inputs.get() == 1 }
+        compose.onNodeWithContentDescription("End call").performClick()
+        compose.waitUntil(5000) { !actions.state.value.active && fixture.stops == 1 }
+        check(media.inputs.get() == 0 && media.outputs.get() == 0 && media.focus.get() == 0)
+    }
+
+    @Test
+    fun tapToTalkUsesControlledInputAndSavedClip() {
         open()
         val report = File(target.cacheDir, "voice-memory.csv")
         report.writeText("cycle,pssKiB,recorders,speakers,players,focus,stops\n")
@@ -448,7 +493,8 @@ class SpeechUiTest {
         capture("draft")
     }
 
-    @Test fun originalReplyHasDedicatedPlaybackAndStopsWhenHiddenOrSwitchingTasks() {
+    @Test
+    fun originalReplyHasDedicatedPlaybackAndStopsWhenHiddenOrSwitchingTasks() {
         fixture.saved = true
         media.holdPlayback = true
         open()
@@ -488,7 +534,8 @@ class SpeechUiTest {
         check(fixture.replayed == 3 && fixture.parts.isEmpty() && fixture.starts == 0)
     }
 
-    @Test fun closingOneTranscriptOnlyStopsItsOwnRecording() {
+    @Test
+    fun closingOneTranscriptOnlyStopsItsOwnRecording() {
         fixture.multipleCalls = true
         media.holdPlayback = true
         open()
@@ -523,7 +570,8 @@ class SpeechUiTest {
         check(actions.state.value.replaying == null && fixture.replayed == 1)
     }
 
-    @Test fun collapsingSavedCallsDoesNotInterruptReadingOrTheLiveCall() {
+    @Test
+    fun collapsingSavedCallsDoesNotInterruptReadingOrTheLiveCall() {
         fixture.paged = true
         media.holdPlayback = true
         open()
@@ -546,7 +594,8 @@ class SpeechUiTest {
         compose.waitUntil(5000) { fixture.stops == 1 && media.focus.get() == 0 }
     }
 
-    @Test fun providerCloseDeliversTheLastAudioInFull() {
+    @Test
+    fun providerCloseDeliversTheLastAudioInFull() {
         fixture.remoteClose = true
         open()
         compose.waitUntil(5000) { !actions.state.value.loadingHistory }
@@ -556,7 +605,8 @@ class SpeechUiTest {
         check(media.inputs.get() == 0 && media.outputs.get() == 0 && media.focus.get() == 0)
     }
 
-    @Test fun inCallCodingApprovalAndAnswerAreSeparateActions() {
+    @Test
+    fun inCallCodingApprovalAndAnswerAreSeparateActions() {
         fixture.pending = "approval"
         open()
         compose.onNodeWithContentDescription("Voice calls").assertIsDisplayed().performClick()
@@ -583,7 +633,8 @@ class SpeechUiTest {
         compose.waitUntil(5000) { fixture.stops == 1 }
     }
 
-    @Test fun deniedPermissionAndLeavingTaskReleaseAllAudio() {
+    @Test
+    fun deniedPermissionAndLeavingTaskReleaseAllAudio() {
         open()
         compose.onNodeWithContentDescription("Voice calls").performClick()
         compose.waitUntil(5000) { !actions.state.value.loadingHistory }
@@ -619,6 +670,7 @@ private class SilentAudio(
     val finished = AtomicInteger()
     val samples = AtomicInteger()
     val drains = AtomicInteger()
+    val pauses = AtomicInteger()
 
     @Volatile var holdPlayback = false
 
@@ -667,6 +719,11 @@ private class SilentAudio(
             override suspend fun drain() {
                 sink.drain()
                 this@SilentAudio.drains.incrementAndGet()
+            }
+
+            override fun pauseIfDrained() {
+                sink.pauseIfDrained()
+                this@SilentAudio.pauses.incrementAndGet()
             }
 
             override fun close() {
@@ -728,6 +785,10 @@ private class VoiceServer {
     @Volatile var pending: String? = null
 
     @Volatile var groupSubmitted = false
+
+    @Volatile var resumePlayback = false
+
+    val polls = AtomicInteger()
     private var answered = false
 
     var paged = false
@@ -875,7 +936,18 @@ private class VoiceServer {
                             withContext(NonCancellable) { withTimeout(5000) { pending.await() } }
                         }
                     }
-                    val events = if (sequence++ == 1) """{"type":"interrupted"},{"type":"audio","pcm":"AAAAAA=="},$messages""" else ""
+                    polls.incrementAndGet()
+                    val events =
+                        when {
+                            sequence++ == 1 -> """{"type":"interrupted"},{"type":"audio","pcm":"AAAAAA=="},$messages"""
+                            resumePlayback -> {
+                                resumePlayback = false
+                                val silence = Base64.getEncoder().encodeToString(ByteArray(14400))
+                                """{"type":"audio","pcm":"$silence"}"""
+                            }
+                            else -> ""
+                        }
+
                     val session = if (creating) "created" else "task"
                     """{"sessionId":"$session","ready":true,"closed":${remoteClose && events.isNotEmpty()},"events":[$events]}"""
                 }
