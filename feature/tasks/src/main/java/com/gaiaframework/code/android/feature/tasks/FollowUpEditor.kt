@@ -59,7 +59,7 @@ internal fun FollowUpField(
     val tooLong = text.trim().length > FOLLOW_UP_LIMIT
     val label =
         when {
-            ui.canSteer && session.canQueue -> "Steer or queue a follow-up"
+            ui.canSteer && session.canQueue -> "Steer or queue"
             ui.canSteer -> "Guide this run"
             session.canQueue -> "Queue a follow-up"
             else -> "Follow-up instructions"

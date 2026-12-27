@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ScheduleSend
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -37,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeSession
@@ -90,13 +93,15 @@ import com.gaiaframework.code.android.feature.session.showsFollowUp
         val approvalShortcut = short && request != null && !ui.decisionPending
         val approvalLabel = maxWidth >= 280.dp * scale + 144.dp
         val minimumModel = 124.dp * scale
+        val runButtons = if (showSteer && session.canQueue) 152.dp * scale else 96.dp * scale
         val controls =
             (if (ui.manualPermissions) 80.dp * scale else 0.dp) +
                 (if (context != null) 48.dp else 0.dp) +
-                (if (showSteer) 96.dp * scale else 0.dp) +
-                (if (session.stoppable) 96.dp else 48.dp)
+                (if (showSteer) runButtons else 48.dp) +
+                (if (session.stoppable) 48.dp else 0.dp)
         val showPicker = composing && queued == null
         val stacked = showPicker && maxWidth < minimumModel + controls
+        val contextByModel = stacked && showSteer
         val picker: @Composable () -> Unit = {
             val access = ui.access
             if (showPicker && access != null) {
@@ -156,7 +161,14 @@ import com.gaiaframework.code.android.feature.session.showsFollowUp
                 if (composing) {
                     FollowUpField(editor, session, ui, call) { model.editFollowUp(session, editor.deferredQuestionId, it) }
                 }
-                if (stacked) picker()
+                if (contextByModel && latest != null && context != null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { picker() }
+                        ContextButton(latest, context)
+                    }
+                } else if (stacked) {
+                    picker()
+                }
             }
             if (shortcut || approvalShortcut || composing || session.stoppable || stopping || context != null || call != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -174,7 +186,7 @@ import com.gaiaframework.code.android.feature.session.showsFollowUp
                         }
                     }
                     if (stacked) Spacer(Modifier.weight(1f))
-                    if (latest != null && context != null) ContextButton(latest, context)
+                    if (!contextByModel && latest != null && context != null) ContextButton(latest, context)
                     if (!composing) call?.invoke()
                     if (session.stoppable && !stopping) {
                         FilledIconButton(
@@ -190,13 +202,12 @@ import com.gaiaframework.code.android.feature.session.showsFollowUp
                         }
                     }
                     if (showSteer) {
-                        FilledTonalButton(
-                            onClick = { model.steer(session, editor.deferredQuestionId) },
+                        SteerActions(
                             enabled = submit,
-                            modifier = Modifier.semantics { contentDescription = "Steer current run" },
-                        ) { Text("Steer") }
-                    }
-                    if (composing) {
+                            steer = { model.steer(session, editor.deferredQuestionId) },
+                            queue = session.attempt?.takeIf { session.canQueue }?.let { attempt -> { model.queue(attempt) } },
+                        )
+                    } else if (composing) {
                         val attempt = session.attempt
                         if (session.resumable) {
                             FilledIconButton({ model.task() }, enabled = submit) {
@@ -211,6 +222,38 @@ import com.gaiaframework.code.android.feature.session.showsFollowUp
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SteerActions(
+    enabled: Boolean,
+    steer: () -> Unit,
+    queue: (() -> Unit)?,
+) {
+    val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    Button(
+        onClick = steer,
+        enabled = enabled,
+        contentPadding = padding,
+        modifier =
+            Modifier.padding(start = 4.dp).semantics {
+                contentDescription = "Steer current run"
+                onClick(label = "Apply guidance now", action = null)
+            },
+    ) { Text("Steer") }
+
+    if (queue != null) {
+        FilledTonalButton(
+            onClick = queue,
+            enabled = enabled,
+            contentPadding = padding,
+            modifier =
+                Modifier.padding(start = 8.dp).semantics {
+                    contentDescription = "Queue follow-up"
+                    onClick(label = "Send after this run", action = null)
+                },
+        ) { Text("Queue") }
     }
 }
 

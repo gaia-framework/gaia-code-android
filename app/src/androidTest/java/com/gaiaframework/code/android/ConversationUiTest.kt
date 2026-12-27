@@ -70,6 +70,8 @@ class ConversationUiTest {
     private val start = Instant.now().minusSeconds(94)
     private var version = 4
     private var queued = false
+    private var steering = false
+    private var steeringId: String? = null
     private var stopped = false
     private var answered = false
     private var grouped = false
@@ -118,7 +120,12 @@ class ConversationUiTest {
                 stopping -> "stopping"
                 else -> status
             }
-        val attempt = if (state == "running") ""","attempt":"attempt-1"""" else ""
+        val attempt = if (state == "running") ""","attempt":"attempt-1","steerable":$steering""" else ""
+        val receipt =
+            steeringId
+                ?.let {
+                    ""","steering":[{"id":"$it","prompt":"Check mobile","status":"applied","at":"$start"}]"""
+                }.orEmpty()
         val usage = if (finished) ""","finishedAt":"$finishedAt","inputTokens":5407,"outputTokens":516""" else ""
         val result = if (finished) ""","summary":${JSONObject.quote(summary)}""" else ""
         val reviewMessage = if (finished) ""","message":"Ready for review"""" else ""
@@ -174,7 +181,7 @@ class ConversationUiTest {
             "model":"Luna","reasoningEffort":"low","activity":{"id":"run-1","status":"$status","startedAt":"$start"$usage,
             "context":{"inputTokens":4200,"windowTokens":16000,"reservedOutputTokens":4000,"usableTokens":12000,
             "accuracy":"$accuracy","at":"${start.plusSeconds(if (finished) 92 else 50)}"},"entries":[$progress$compact]}$result}]
-            $request$followUp$proposal$grant$review$reviewMessage}"""
+            $request$followUp$proposal$grant$review$reviewMessage$receipt}"""
     }
 
     private fun open(
@@ -191,7 +198,7 @@ class ConversationUiTest {
                     when (path) {
                         "code/capabilities" ->
                             """{"version":1,"enabled":true,"canReview":true,"questions":true,"renameSessions":true,
-                            "toolApprovals":true,"interactive":$rich,"sessionPermissions":$policy,"groupedQuestions":$grouped,
+                            "toolApprovals":true,"interactive":$rich,"sessionPermissions":$policy,"groupedQuestions":$grouped,"steering":$steering,
                             "targets":[{"id":"one","name":"Lab","branch":"topic","host":"Lab","interactive":$rich,"agentDebug":true,
                             "autoApproveTools":["workspace_debug_start"]}],
                             "turnModels":true,"models":["Luna","Atlas","Basic"],
@@ -273,6 +280,14 @@ class ConversationUiTest {
                         -> """{"files":["src/api/urls.ts"]}"""
                         "code/sessions/demo/file?path=src%2Fapi%2Furls.ts" ->
                             """{"path":"src/api/urls.ts","content":"function parse(url: string) {}","revision":"digest"}"""
+                        "code/sessions/demo/steer" -> {
+                            val input = JSONObject(requireNotNull(body))
+                            check(steeringId == null && input.length() == 3)
+                            check(input.getString("attempt") == "attempt-1" && input.getString("prompt") == "Check mobile")
+                            steeringId = input.getString("requestId")
+                            version++
+                            task(finished, question)
+                        }
                         "code/sessions/demo/queue" -> {
                             val input = JSONObject(requireNotNull(body))
                             check(input.getString("attempt") == "attempt-1")
@@ -1024,6 +1039,36 @@ class ConversationUiTest {
         ring.performClick()
         compose.onNodeWithText("Last request · 35% estimated").assertIsDisplayed()
         capture("narrow-large-details", dialog = true)
+    }
+
+    @Test fun steeringAndQueueStayDistinctAtLargeText() {
+        steering = true
+        open(width = 320, scale = 2f)
+        compose.runOnIdle { model.tasks.draft("Check mobile") }
+
+        val steer = compose.onNodeWithContentDescription("Steer current run")
+        val queue = compose.onNodeWithContentDescription("Queue follow-up")
+        val stop = compose.onNodeWithContentDescription("Stop task")
+        val ring = compose.onNodeWithContentDescription("Context window")
+        ring.assertIsDisplayed()
+        stop.assertIsDisplayed()
+        steer.assertIsDisplayed().assert(hasText("Steer"))
+        queue.assertIsDisplayed().assert(hasText("Queue"))
+        val stopTarget = stop.fetchSemanticsNode().touchBoundsInRoot
+        val steerTarget = steer.fetchSemanticsNode().touchBoundsInRoot
+        val queueTarget = queue.fetchSemanticsNode().touchBoundsInRoot
+        check(ring.fetchSemanticsNode().boundsInRoot.bottom <= queueTarget.top)
+        check(stopTarget.right <= steerTarget.left) { "Overlapping Stop and Steer targets: $stopTarget, $steerTarget" }
+        check(steerTarget.right <= queueTarget.left) { "Overlapping Steer and Queue targets: $steerTarget, $queueTarget" }
+        capture("steering-large")
+
+        steer.performClick()
+        compose.waitUntil(5000) {
+            model.state.value.taskDraft
+                .isEmpty()
+        }
+        check(!steeringId.isNullOrBlank() && !queued)
+        compose.onNodeWithText("Guidance delivered").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun wideWindowKeepsTheContextActionInTheConversation() {

@@ -2,6 +2,7 @@ package com.gaiaframework.code.android.feature.tasks
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -34,9 +35,10 @@ import androidx.compose.ui.unit.dp
             maxLines = if (compact) 1 else 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            IdentityValue(Icons.Outlined.ForkRight, "Branch", branch, Modifier.weight(1f, fill = false), compact)
-            IdentityValue(Icons.Outlined.Computer, "Host", host, Modifier.weight(1f, fill = false), compact)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val item = if (compact) Modifier.weight(1f, fill = false) else Modifier
+            IdentityValue(Icons.Outlined.ForkRight, "Branch", branch, item, compact)
+            IdentityValue(Icons.Outlined.Computer, "Host", host, item, compact)
         }
     }
 }
