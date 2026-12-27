@@ -6,6 +6,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -35,16 +37,17 @@ import java.io.File
 class LiveDelegationUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val runner = InstrumentationRegistry.getInstrumentation()
+    private val args = InstrumentationRegistry.getArguments()
     private val context = runner.targetContext
     private val model = WorkbenchViewModel(HttpConnections)
     private val ui get() = model.state.value
 
     @Test fun optInAndInspectTheFinishedAssignment() {
-        val args = InstrumentationRegistry.getArguments()
         val port = args.getString("agentPort")?.toIntOrNull()
         assumeTrue(port != null)
         check(requireNotNull(port) in 1024..65535 && BuildConfig.DEBUG && context.packageName.endsWith(".qa.pass24"))
         val mode = requireNotNull(args.getString("agentMode"))
+        val edits = args.getString("agentEdits") == "true"
         check(mode == "team" || mode == "standard")
         val file = File(context.cacheDir, "agent-lab")
         val service =
@@ -53,18 +56,92 @@ class LiveDelegationUiTest {
             } finally {
                 file.delete()
             }
-        runBlocking { model.pairing.signIn(service, "local", null) }
+        val savedId = args.getString("agentSession")
+        runBlocking { model.pairing.signIn(service, "local", savedId) }
+        compose.runOnUiThread { compose.activity.enableEdgeToEdge() }
+        compose.setContent {
+            val state = model.state.collectAsState().value
+            AppTheme { Workbench(state, model) {} }
+        }
+        if (savedId == null) start(mode, edits)
+        val session = requireNotNull(ui.selected)
+        check(session.state == "review" && session.delegation == mode && session.approval == null)
+        val refreshed = runBlocking { service.sessions.detail(session.id) }
+        val workers = requireNotNull(refreshed.history.single().activity).agents
+        check(workers.size >= 2)
+        check(workers.all { it.status == "completed" && it.name.isNotBlank() && it.task.isNotBlank() })
+        check(workers.all { (it.team != null) == (mode == "team") })
+        check(refreshed.agentEdits == edits)
+        val shared = refreshed.agentWorkspace == "shared"
+        if (edits) {
+            val workspace = if (shared) "shared" else "isolated"
+            check(workers.all { it.workspace == workspace && it.integration == "applied" })
+            val paths = workers.flatMap { it.changes }.map { it.path }.toSet()
+            if (savedId == null) check(paths == setOf("dates.md", "times.md")) else check(paths.size >= 2)
+        }
+
+        val tag =
+            when {
+                shared -> "shared-$mode"
+                edits -> "parallel-$mode"
+                else -> "live-$mode"
+            }
+        compose.onNodeWithTag("conversation-turns").performScrollToNode(hasText("Agents"))
+        compose.onNodeWithText("Agents").performScrollTo().performClick()
+        compose.onNodeWithText("Finished").assertIsDisplayed()
+        capture("$tag-list")
+        val inspector = model.tasks.agents
+        for ((index, worker) in workers.withIndex()) {
+            compose.onNodeWithText(worker.name).performScrollTo().performClick()
+            compose.waitUntil(10000) { inspector.state.value?.loaded == true }
+            val details = requireNotNull(inspector.state.value)
+            check(details.selected == worker && details.messages.isNotEmpty())
+            compose.onNodeWithTag("agent-details").assertIsDisplayed()
+            if (edits) {
+                val label = if (shared) "Changes applied" else "Imported by lead"
+                compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+            }
+            capture(if (index == 0) tag else "$tag-$index")
+            if (index == 0) {
+                val transcript = compose.onNodeWithTag("agent-transcript")
+                transcript.performScrollToNode(hasTestTag("agent-message:${details.messages.last().id}"))
+                capture("$tag-end")
+            }
+            compose.onNodeWithContentDescription("Back to agents").performClick()
+        }
+        compose.onNodeWithContentDescription("Close agents").performClick()
+        if (shared) checkSharedOptions(mode, requireNotNull(refreshed.targetId))
+    }
+
+    private fun checkSharedOptions(
+        mode: String,
+        targetId: String,
+    ) {
+        compose.runOnIdle {
+            model.tasks.compose()
+            model.tasks.draft(requireNotNull(ui.newTask).copy(targetId = targetId))
+        }
+        val label = if (mode == "team") "Agent team" else "Subagents"
+        compose.onNodeWithText("Delegation · Off").performScrollTo().performClick()
+        compose.onNodeWithText(label).performScrollTo().performClick()
+        check(ui.newTask?.agentWorkspace == "shared")
+        compose.onNode(hasText("$label · Shared workspace") and hasClickAction()).performScrollTo().performClick()
+        compose.onNodeWithText("Separate worktrees").assertIsDisplayed()
+        capture("shared-menu")
+        compose.onNodeWithText("Advice only").performScrollTo().performClick()
+        check(ui.newTask?.agentEdits == false)
+    }
+
+    private fun start(
+        mode: String,
+        edits: Boolean,
+    ) {
         val access = requireNotNull(ui.access)
         val chosen = args.getString("agentModel") ?: "openai/gpt-5.4-mini"
         val target = access.targets.single { it.id == "interactive" && !it.local }
         check(target.autoApproveTools == listOf("code_workspace"))
         check(access.supportsDelegation(mode) && chosen in access.models)
 
-        compose.runOnUiThread { compose.activity.enableEdgeToEdge() }
-        compose.setContent {
-            val state = model.state.collectAsState().value
-            AppTheme { Workbench(state, model) {} }
-        }
         compose.runOnIdle {
             model.tasks.compose()
             val auto = SessionPermissions(debug = false, autoApprove = true)
@@ -72,6 +149,16 @@ class LiveDelegationUiTest {
         }
         compose.onNodeWithText("Delegation · Off").performScrollTo().performClick()
         compose.onNodeWithText(if (mode == "team") "Agent team" else "Subagents").performClick()
+        if (edits) {
+            check(access.supportsAgentEdits(mode, target.id))
+        }
+        val requested = if (edits) "isolated" else null
+        if (ui.newTask?.agentWorkspace != requested) {
+            val label = if (mode == "team") "Agent team" else "Subagents"
+            compose.onNode(hasText("$label · ", substring = true) and hasClickAction()).performScrollTo().performClick()
+            compose.onNodeWithText(if (edits) "Separate worktrees" else "Advice only").performScrollTo().performClick()
+            check(ui.newTask?.agentWorkspace == requested)
+        }
         val delegate =
             if (mode == "team") {
                 "Use team_plan and team_assign to assign two ready tasks in the agent team. " +
@@ -81,31 +168,27 @@ class LiveDelegationUiTest {
                     "Omit assistantId entirely. Then use subagent_wait to collect their reports."
             }
         val prompt =
-            "Android review. $delegate One worker named Dates should compute 12+27. Another named Times should compute 12*27. " +
-                "No repository work or commands are needed. You must actually delegate and wait for both, " +
-                "then use code_workspace report to state both results and which worker produced each."
+            if (edits) {
+                "Android example. $delegate Each worker must create one file in its isolated workspace. " +
+                    "One named Dates creates dates.md containing Monday. One named Times creates times.md containing Noon. " +
+                    "Have both use code_agent_draft write with revision new. Review each diff with code_agent_changes, " +
+                    "then import using code_workspace write, the exact path, empty content and applyRevision for revision. " +
+                    "Check and report the changes. Do not publish."
+            } else {
+                "Android review. $delegate One worker named Dates should compute 12+27. Another named Times should compute 12*27. " +
+                    "No repository work or commands are needed. You must actually delegate and wait for both, " +
+                    "then use code_workspace report to state both results and which worker produced each."
+            }
         compose.onNodeWithText("Instructions").performScrollTo().performTextReplacement(prompt)
         compose.onNodeWithText("Start").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(210_000) { ui.selected?.resumable == true || ui.selected?.approval != null || ui.error != null }
-        val session = requireNotNull(ui.selected)
-        check(session.state == "review" && session.delegation == mode && session.approval == null)
-        val refreshed = runBlocking { service.sessions.detail(session.id) }
-        val workers = requireNotNull(refreshed.history.single().activity).agents
-        check(workers.size >= 2)
-        check(workers.all { it.status == "completed" && it.name.isNotBlank() && it.task.isNotBlank() })
-        check(workers.all { (it.team != null) == (mode == "team") })
+    }
 
-        compose.onNodeWithTag("conversation-turns").performScrollToNode(hasText("Agents"))
-        compose.onNodeWithText("Agents").performScrollTo().performClick()
-        compose.onNodeWithText("Finished").assertIsDisplayed()
-        compose.onNodeWithText(workers.first().name).performClick()
-        compose.onNodeWithText(workers.first().task).performScrollTo().assertIsDisplayed()
-        if (args.getString("conversationShots") == "true" && android.os.Build.HARDWARE == "ranchu") {
-            runner.uiAutomation.waitForIdle(250, 3000)
-            val bitmap = checkNotNull(runner.uiAutomation.takeScreenshot())
-            File(context.cacheDir, "live-$mode.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            bitmap.recycle()
-        }
-        compose.onNodeWithContentDescription("Close agents").performClick()
+    private fun capture(tag: String) {
+        if (args.getString("conversationShots") != "true" || android.os.Build.HARDWARE != "ranchu") return
+        runner.uiAutomation.waitForIdle(250, 3000)
+        val bitmap = checkNotNull(runner.uiAutomation.takeScreenshot())
+        File(context.cacheDir, "$tag.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
     }
 }

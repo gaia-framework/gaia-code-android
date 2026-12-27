@@ -29,7 +29,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.lang.ref.WeakReference
 
-/** Physical QA only. Device-wide orientation, caches and other apps are never changed. */
+/** Isolated QA build only. Device-wide orientation, caches and other apps are never changed. */
 class ViewerLifecycleUiTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
@@ -135,6 +135,7 @@ class ViewerLifecycleUiTest {
                 ui.recentFiles.size,
                 ui.parked.size,
                 ui.readingPositions.size,
+                pages.mapIndexedNotNull { index, ref -> ref.get()?.let { index + 1 } }.joinToString("|"),
             ).joinToString(",") + "\n",
         )
     }
@@ -167,7 +168,7 @@ class ViewerLifecycleUiTest {
         compose.waitUntil(10_000) { ui.files.isNotEmpty() && !ui.busy }
         report.writeText(
             "stage,pssKiB,javaKiB,nativeKiB,graphicsKiB,cacheBytes,pages,reachablePages,reachableCallbacks," +
-                "images,reachableImages,tabs,parked,positions\n",
+                "images,reachableImages,tabs,parked,positions,reachablePageNumbers\n",
         )
         sample("initial")
         val encoded = jpeg()
@@ -209,5 +210,23 @@ class ViewerLifecycleUiTest {
         sample("background")
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         sample("returned")
+        // Give Chromium and the view hierarchy time to retire any pending frame callbacks.
+        // Reachability is diagnostic only. The UI and the editor must release every preview.
+        for (delay in listOf(500L, 1500L, 3000L)) {
+            if (pages.none { it.get() != null } && callbacks.none { it.get() != null }) break
+            Thread.sleep(delay)
+            sample("idle-after-${delay}ms")
+        }
+        // Recreate an empty host separately from tab changes to distinguish a retired
+        // orientation's window from a preview still owned by the retained view model.
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
+        check(viewModel() === model)
+        sample("recreated-empty")
+        compose.runOnUiThread {
+            check(currentPage(compose.activity.window.decorView) == null)
+            check(pages.none { it.get()?.isAttachedToWindow == true })
+        }
+        check(ui.recentFiles.isEmpty() && ui.parked.isEmpty() && ui.readingPositions.isEmpty())
     }
 }

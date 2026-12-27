@@ -11,14 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,26 +29,30 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gaiaframework.code.RunAgent
 import com.gaiaframework.code.android.core.designsystem.Caption
-import com.gaiaframework.code.android.feature.tasks.AnswerText
-import com.gaiaframework.code.android.feature.tasks.ContextDetails
+import com.gaiaframework.code.android.feature.session.agents.AgentInspector
 import com.gaiaframework.code.android.feature.tasks.dateTime
-import com.gaiaframework.code.android.feature.tasks.percent
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-private val RunAgent.active get() = status == "running" || status == "queued"
+internal val RunAgent.active get() = status == "running" || status == "queued"
+
+internal val RunAgent.integrationLabel get() =
+    when (integration) {
+        "applied" -> if (workspace == "shared") "Changes applied" else "Imported by lead"
+        "pending" -> "Awaiting import"
+        "conflict" -> "Import conflict"
+        "discarded" -> "Changes discarded"
+        else -> null
+    }
 
 private fun List<RunAgent>.summary(): String =
     groupingBy { it.status }
@@ -60,44 +62,59 @@ private fun List<RunAgent>.summary(): String =
 
 @Composable
 internal fun AgentActivity(
-    runId: String,
     agents: List<RunAgent>,
+    open: () -> Unit,
 ) {
-    var open by rememberSaveable(runId) { mutableStateOf(false) }
     val jobs = remember(agents) { agents.distinctBy { it.id } }
     val info = remember(jobs) { jobs.summary() }
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClickLabel = "View agents") { open = true }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .clickable(role = Role.Button, onClickLabel = "View agents", onClick = open)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(Icons.Outlined.Groups, null, Modifier.size(20.dp))
+        Icon(Icons.Outlined.Groups, null, Modifier.size(18.dp))
         Column(Modifier.weight(1f)) {
-            Text("Agents", style = MaterialTheme.typography.titleSmall)
+            Text(jobs.singleOrNull()?.name ?: "Agents", style = MaterialTheme.typography.titleSmall)
             Caption(info)
         }
-        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp))
     }
-    if (open) AgentSheet(jobs) { open = false }
+}
+
+@Composable
+fun AgentDestination(
+    inspector: AgentInspector,
+    callControls: @Composable () -> Unit,
+) {
+    val current by inspector.state.collectAsStateWithLifecycle()
+    val panel = current ?: return
+    val agent = panel.selected
+    if (agent == null) {
+        AgentSheet(panel.agents, inspector::inspect, inspector::close, callControls)
+    } else {
+        AgentDetailPage(panel, agent, inspector, callControls)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AgentSheet(
     agents: List<RunAgent>,
+    inspect: (String) -> Unit,
     dismiss: () -> Unit,
+    callControls: @Composable () -> Unit,
 ) {
     val (active, finished) = remember(agents) { agents.partition { it.active } }
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Agents", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             IconButton(onClick = dismiss) { Icon(Icons.Outlined.Close, "Close agents") }
         }
+        callControls()
         LazyColumn(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
             for ((title, jobs) in listOf("Active" to active, "Finished" to finished)) {
                 if (jobs.isEmpty()) continue
@@ -110,9 +127,7 @@ private fun AgentSheet(
                     )
                 }
                 items(jobs, key = { "agent:" + it.id }) { agent ->
-                    AgentRow(agent, selected == agent.id) {
-                        selected = if (selected == agent.id) null else agent.id
-                    }
+                    AgentRow(agent) { inspect(agent.id) }
                     HorizontalDivider()
                 }
             }
@@ -123,8 +138,7 @@ private fun AgentSheet(
 @Composable
 private fun AgentRow(
     agent: RunAgent,
-    expanded: Boolean,
-    toggle: () -> Unit,
+    open: () -> Unit,
 ) {
     val icon =
         when (agent.status) {
@@ -138,8 +152,7 @@ private fun AgentRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-            .clickable(role = Role.Button, onClick = toggle)
+            .clickable(role = Role.Button, onClickLabel = "View assignment and transcript", onClick = open)
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -149,26 +162,17 @@ private fun AgentRow(
         Column(Modifier.weight(1f)) {
             Text(agent.name, style = MaterialTheme.typography.titleSmall)
             val status = agent.status.replaceFirstChar { it.uppercase() }
-            Caption("$status · ${dateTime(agent.updatedAt, timestamp)}")
+            if (agent.task.isNotBlank()) {
+                Text(
+                    agent.task,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(vertical = 3.dp),
+                )
+            }
+            Caption(listOfNotNull(status, agent.integrationLabel, dateTime(agent.updatedAt, timestamp)).joinToString(" · "))
         }
-        Icon(if (expanded) Icons.Outlined.KeyboardArrowDown else Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
-    }
-    if (!expanded) return
-
-    Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Caption(listOfNotNull(agent.team?.takeIf { it.isNotBlank() }, agent.model).joinToString(" · "))
-        if (agent.task.isNotBlank()) {
-            Text("Assignment", style = MaterialTheme.typography.labelLarge)
-            SelectionContainer { AnswerText(agent.task, MaterialTheme.typography.bodyMedium) }
-        }
-        agent.summary?.takeIf { it.isNotBlank() }?.let { summary ->
-            Text("Summary", style = MaterialTheme.typography.labelLarge)
-            SelectionContainer { AnswerText(summary, MaterialTheme.typography.bodyMedium) }
-        }
-        agent.context?.takeIf { it.percent != null }?.let { snapshot ->
-            HorizontalDivider()
-            Text("Agent context", style = MaterialTheme.typography.labelLarge)
-            ContextDetails(snapshot)
-        }
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
     }
 }

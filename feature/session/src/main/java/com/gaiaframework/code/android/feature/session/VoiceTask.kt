@@ -10,6 +10,7 @@ fun WorkbenchState.voiceTask(checkout: VoiceCheckout?): VoiceTask? {
     val target = catalog.targets.singleOrNull { it.id == draft.targetId } ?: return null
     if (!catalog.canCreate || dirty || shell != null || draft.attempted != null || draft.allowDebug) return null
     if (!catalog.supportsDelegation(draft.delegation)) return null
+    if (!catalog.supportsAgentWorkspace(draft.delegation, draft.targetId, draft.agentWorkspace)) return null
     val model = draft.model ?: catalog.model ?: catalog.models.singleOrNull() ?: return null
     if (model != catalog.model && model !in catalog.models) return null
     if (draft.reasoningEffort != null && draft.reasoningEffort !in catalog.effortsFor(model)) return null
@@ -23,5 +24,7 @@ fun WorkbenchState.voiceTask(checkout: VoiceCheckout?): VoiceTask? {
         project,
         if (target.local) checkout?.base ?: return null else null,
         draft.delegation,
+        draft.agentEdits,
+        draft.agentWorkspace,
     )
 }

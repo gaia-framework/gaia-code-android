@@ -57,7 +57,10 @@ import com.gaiaframework.code.android.feature.tasks.media.AttachmentField
         },
         { model.draft(null) },
         busy,
-        valid && draft.attachments.invalidFor(inputs) == null && access.supportsDelegation(draft.delegation),
+        valid &&
+            draft.attachments.invalidFor(inputs) == null &&
+            access.supportsDelegation(draft.delegation) &&
+            access.supportsAgentWorkspace(draft.delegation, draft.targetId, draft.agentWorkspace),
         customField = {
             AttachmentField(model.media, access.mediaInputs.isNotEmpty(), inputs, draft.attachments, !busy, upload) { attach ->
                 OutlinedTextField(
@@ -120,7 +123,7 @@ import com.gaiaframework.code.android.feature.tasks.media.AttachmentField
             SessionAccess(access.permissionOptions(draft.targetId), draft.permissions, draft.allowDebug, !busy, false) { turn, grant ->
                 model.draft(draft.copy(allowDebug = turn, permissions = grant))
             }
-            DelegationPicker(access, draft.delegation, !busy) { model.draft(draft.copy(delegation = it)) }
+            DelegationPicker(access, draft, !busy, model::draft)
         },
     ) {
         model.start()

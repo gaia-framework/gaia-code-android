@@ -55,14 +55,23 @@ Attachments sent while the agent is working go into a queued follow-up.
 After reconnecting, open the task to see the original files alongside the
 prompt. Unsent files remain local to the current pairing.
 
-**Delegate reviews.** When the server supports delegation, open **New task**
+**Delegate work.** When the server supports delegation, open **New task**
 and choose **Delegation**. Leave it off to work with just the lead, choose
 **Subagents** for independent assignments or **Agent team** for coordinated
 work. The choice lasts for the task and also applies when starting by voice.
-Ask the lead to delegate a specific review. Open **Agents** on the relevant
-turn to inspect active and finished jobs, their assignments, models, latest
-summaries and context usage when available. The lead controls repository
-actions and the original approval policy still applies.
+Open that same menu again to choose how agents work. **Shared workspace**
+lets agents edit task files with revision and approval checks. **Separate
+worktrees** keeps edits isolated until the lead reviews and imports them.
+**Advice only** leaves editing to the lead. Shared files are selected by
+default only on supported targets. Other targets default to advice only.
+Local repositories require separate server support. Temporary server
+worktrees for local tasks contain files read by the lead.
+
+Ask the lead to delegate a specific assignment. Tap an agent name or open
+**Agents** on the relevant turn to see the assignment, model, workspace
+results and available transcript. **Earlier messages** loads older pages.
+The refresh button returns to the latest messages. When available, the
+context button shows that agent’s own last request.
 
 Open **Settings** to check your account and server, choose a light, dark or
 system theme and select a provider, model and voice for reading and calls
@@ -724,7 +733,12 @@ grants in arguments, logs or fixtures.
   `cache/colors.mp4` (red then blue). It verifies the answer and exact bytes.
 - `LiveDelegationUiTest#optInAndInspectTheFinishedAssignment` uses `agentPort`,
   `agentMode` (`standard` or `team`), optional `agentModel` and `cache/agent-lab`.
-  It asks two workers to evaluate separate arithmetic expressions.
+  It asks two workers to evaluate separate arithmetic expressions and
+  inspects their individual transcripts. On a disposable managed target
+  with test-only edits enabled, `agentEdits=true` instead asks two workers
+  to add separate Markdown files and the lead to import the edits. Include
+  `agentSession` with an existing matching test task to inspect saved
+  assignments without starting another run.
 
 ### Project handoff on a QA handset
 

@@ -56,7 +56,10 @@ data class NewTask(
     val attachments: List<AttachmentDraft> = emptyList(),
     val sheetId: String = UUID.randomUUID().toString(),
     val delegation: String? = null,
+    val agentWorkspace: String? = null,
 ) {
+    val agentEdits get() = agentWorkspace != null
+
     val retry get() =
         attempted?.takeIf {
             it.targetId == targetId &&
@@ -65,6 +68,7 @@ data class NewTask(
                 it.prompt == prompt.trim() &&
                 it.attachmentIds == attachments.ids &&
                 it.delegation == delegation &&
+                it.agentWorkspace == agentWorkspace &&
                 (it.permissions ?: SessionPermissions.Off) == permissions &&
                 it.allowDebug == allowDebug
         }

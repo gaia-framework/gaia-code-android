@@ -20,6 +20,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.android.core.designsystem.CopyText
@@ -28,7 +29,10 @@ import kotlinx.coroutines.withContext
 import org.commonmark.node.Code
 import org.commonmark.node.Document
 import org.commonmark.node.FencedCodeBlock
+import org.commonmark.node.Heading
 import org.commonmark.node.Node
+import org.commonmark.node.Paragraph
+import org.commonmark.node.StrongEmphasis
 import org.commonmark.parser.IncludeSourceSpans
 import org.commonmark.parser.Parser
 
@@ -36,9 +40,10 @@ internal data class AnswerPart(
     val text: String,
     val code: Boolean = false,
     val block: Boolean = false,
+    val strong: Boolean = false,
 )
 
-private val codeParser by lazy {
+private val answerParser by lazy {
     Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
 }
 
@@ -61,12 +66,30 @@ private fun FencedCodeBlock.sourceBody(source: String): String? {
     return source.substring(start, end)
 }
 
-// Preserve all prose and ignore HTML, links and images. Only code notation changes in the view.
+private fun String.hasAnswerMarkup() = '`' in this || "~~~" in this || "**" in this || "__" in this
+
+// Render simple labels such as **Scope:**. Keep complex or multiline emphasis intact
+// instead of flattening nested code, links or other markup into a partial label.
+private fun StrongEmphasis.label(source: String): AnswerPart? {
+    if (parent !is Paragraph && parent !is Heading) return null
+    val text = firstChild as? org.commonmark.node.Text ?: return null
+    if (text !== lastChild) return null
+
+    val span = sourceSpans.singleOrNull() ?: return null
+    val start = span.inputIndex
+    val end = start + span.length
+    if (span.length <= 4 || start < 0 || end > source.length) return null
+
+    val marker = source.substring(start, start + 2)
+    if ((marker != "**" && marker != "__") || !source.startsWith(marker, end - 2)) return null
+    return AnswerPart(source.substring(start + 2, end - 2), strong = true)
+}
+
 // Use source offsets so a repeated string or an escaped delimiter cannot target the wrong text.
 internal fun answerParts(source: String): List<AnswerPart> {
-    if ('`' !in source && "~~~" !in source) return listOf(AnswerPart(source))
+    if (!source.hasAnswerMarkup()) return listOf(AnswerPart(source))
     val result = mutableListOf<AnswerPart>()
-    val document = codeParser.parse(source)
+    val document = answerParser.parse(source)
     var cursor = 0
     var node: Node? = document.firstChild
 
@@ -75,6 +98,7 @@ internal fun answerParts(source: String): List<AnswerPart> {
             when {
                 node is Code -> AnswerPart(node.literal, code = true)
                 node is FencedCodeBlock -> node.sourceBody(source)?.let { AnswerPart(it, code = true, block = true) }
+                node is StrongEmphasis -> node.label(source)
                 else -> null
             }
 
@@ -86,7 +110,7 @@ internal fun answerParts(source: String): List<AnswerPart> {
             cursor = last.inputIndex + last.length
         }
 
-        if (node.firstChild != null) {
+        if (node !is StrongEmphasis && node.firstChild != null) {
             node = node.firstChild
         } else {
             while (node != null && node.next == null) node = node.parent
@@ -103,7 +127,7 @@ internal fun AnswerText(
     source: String,
     style: TextStyle,
 ) {
-    if ('`' !in source && "~~~" !in source) {
+    if (!source.hasAnswerMarkup()) {
         Text(source, style = style)
         return
     }
@@ -114,6 +138,7 @@ internal fun AnswerText(
     }
     val background = MaterialTheme.colorScheme.surfaceContainerHigh
     val inline = SpanStyle(fontFamily = FontFamily.Monospace, background = background)
+    val strong = SpanStyle(fontWeight = FontWeight.Bold)
     Column {
         var start = 0
         for (end in 0..parts.size) {
@@ -125,6 +150,8 @@ internal fun AnswerText(
                             val part = parts[i]
                             if (part.code) {
                                 withStyle(inline) { append(part.text) }
+                            } else if (part.strong) {
+                                withStyle(strong) { append(part.text) }
                             } else {
                                 var text = part.text
                                 if (i == start && start > 0) text = text.trimStart('\r', '\n')

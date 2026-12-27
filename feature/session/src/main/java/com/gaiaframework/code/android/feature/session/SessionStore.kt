@@ -7,6 +7,7 @@ import com.gaiaframework.code.android.core.domain.GrantVault
 import com.gaiaframework.code.android.core.domain.SpeechDevice
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.core.model.DebugLaunch
+import com.gaiaframework.code.android.feature.session.agents.AgentInspector
 import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,7 @@ internal class SessionStore(
     device: SpeechDevice? = null,
 ) {
     val turns = TurnHistory(this)
+    val agents = AgentInspector(this)
     val speech = device?.let { SpeechActions(this, it) }
     private val value = MutableStateFlow(WorkbenchState())
     val state = value.asStateFlow()
@@ -39,6 +41,7 @@ internal class SessionStore(
                 (v.selected?.historyStart ?: 0) < (previous.selected?.historyStart ?: 0)
             ) {
                 turns.reset()
+                agents.close()
             }
             // The new-task sheet changes the call destination but leaves the conversation underneath it.
             if (changedTask || previous.newTask?.targetId != v.newTask?.targetId) {
@@ -49,6 +52,7 @@ internal class SessionStore(
             }
             if (v.access?.groupedQuestions != true || !v.access.questions) questionDrafts.clear()
             value.value = v.revealPanel()
+            if (previous.selected !== v.selected) agents.sync()
             if (!changedTask && previous.questionDrafts != null && previous.questionDrafts.groupId != v.questionDrafts?.groupId) {
                 previous.draftTarget?.let(answers::remove)
             }
@@ -74,6 +78,7 @@ internal class SessionStore(
     var api: WorkspaceRepository? = null
         set(next) {
             if (field !== next) {
+                agents.close()
                 unsent.clear()
                 questionDrafts.clear()
                 answers.cancel()
@@ -193,6 +198,7 @@ internal class SessionStore(
         fileRead?.cancel()
         rememberPrompt()
         turns.reset()
+        agents.close()
         value.value = withoutSelection().withSession(session, verification).copy(taskDraft = draft.prompt, attachments = draft.attachments)
         drafts.load()
         return true

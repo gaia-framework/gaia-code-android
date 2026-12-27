@@ -33,6 +33,21 @@ import com.gaiaframework.code.android.feature.session.ReadingPosition
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.lang.ref.WeakReference
+
+// Chromium may not deliver the next visual frame if the preview closes while loading.
+// Its pending callback must not hold the page, its WebView or the hosting activity.
+private class RestorePreviewScroll(
+    view: WebView,
+    private val y: Int,
+) : WebView.VisualStateCallback() {
+    private val target = WeakReference(view)
+
+    override fun onComplete(requestId: Long) {
+        val view = target.get() ?: return
+        if (view.isAttachedToWindow) view.scrollTo(0, y)
+    }
+}
 
 // Own only this document. Pausing WebView's global timers would affect other windows.
 private class PreviewResources(
@@ -181,14 +196,7 @@ private fun WebView.displayDocument(
                 if (!initial || position == null) return
                 initial = false
                 if (position.scrollY > 0) {
-                    view.postVisualStateCallback(
-                        0,
-                        object : WebView.VisualStateCallback() {
-                            override fun onComplete(requestId: Long) {
-                                if (view.isAttachedToWindow) view.scrollTo(0, position.scrollY)
-                            }
-                        },
-                    )
+                    view.postVisualStateCallback(0, RestorePreviewScroll(view, position.scrollY))
                 }
             }
 

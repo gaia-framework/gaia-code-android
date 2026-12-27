@@ -24,11 +24,25 @@ Media and picker URIs stay out of preferences, files and navigation state.
 ### Delegation
 
 `feature:tasks/agents` lists supported delegation modes when starting a
-task. The default leaves the wire field absent. Creation retries include
-the mode in the draft identity. Each turn carries its own optional workers.
-The sheet uses a lazy list keyed by job ID. A worker can move from active
-to finished while the sheet is open without losing its expanded assignment.
-Only the worker's own validated context can appear in the worker details.
+task. Delegation starts off. Enabling it selects shared files only when the
+server advertises `agentEdits` and `sharedAgentEdits`. Local targets also
+require `localAgentEdits`. Other deployments default to advice only.
+Text and voice task creation both revalidate the selected mode and target.
+The workspace choice controls both `agentEdits` and `agentWorkspace`, so
+advice-only requests omit both. Changing mode or target recalculates the
+default, and retries include the workspace choice in the draft identity.
+
+The turn summary opens an agent list or goes directly to a single assignment.
+`feature:session/agents` binds the detail view to the current pairing, task,
+visible activity and agent. A stale response cannot cross those boundaries.
+The detail view loads public messages on demand and follows the latest page
+only while the assignment is active and the screen is resumed. Earlier
+pages use opaque cursors. At most four pages stay in memory, and cursors
+allow page-by-page navigation back to the present. Older servers without
+transcripts still display saved assignments, summaries and agent context.
+The worker details distinguish direct edits from worktrees awaiting import.
+Changed paths in a separate checkout are never opened in the lead workspace
+by assuming both files have the same contents.
 
 ### Workspace and navigation
 

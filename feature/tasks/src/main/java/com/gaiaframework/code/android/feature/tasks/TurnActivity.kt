@@ -238,7 +238,7 @@ private fun DraftAction(
             expanded = !expanded
             if (!expanded) reasoning = false
         }
-        if (run.agents.isNotEmpty()) AgentActivity(run.id, run.agents)
+        if (run.agents.isNotEmpty()) AgentActivity(run.agents) { actions.agents.open(run.id) }
         ReasoningDisclosure(count, reasoning) {
             reasoning = !reasoning
             if (reasoning) expanded = true

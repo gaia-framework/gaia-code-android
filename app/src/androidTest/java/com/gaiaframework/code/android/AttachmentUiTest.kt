@@ -90,6 +90,8 @@ class AttachmentUiTest {
     private fun openFixture(
         overrides: String = "",
         history: String = "[]",
+        local: Boolean = false,
+        agentMessages: (String) -> CodeReply = { CodeReply(404, "{}") },
     ) {
         val task =
             """{"id":"demo","title":"Inspect the design","repository":"Example App","branch":"main",
@@ -97,9 +99,11 @@ class AttachmentUiTest {
         val capabilities =
             """{"version":1,"enabled":true,"canReview":true,"canCreate":true,"turnModels":true,
                 "model":"Vision","models":["Vision","Text"],"mediaInputs":{"Vision":["image","audio","video"]},
-                $overrides"targets":[{"id":"one","name":"Example App","branch":"main","host":"Managed Docker"}]}"""
+                $overrides"targets":[{"id":"one","name":"Example App","branch":"main",
+                    "local":$local,"host":"${if (local) "Local agent" else "Managed Docker"}"}]}"""
         val api =
             HttpWorkspace { path, _ ->
+                if (path.startsWith("code/sessions/demo/agents/")) return@HttpWorkspace agentMessages(path)
                 val response =
                     when (path) {
                         "code/capabilities" -> capabilities
@@ -113,17 +117,42 @@ class AttachmentUiTest {
     }
 
     @Test fun taskModesFollowServerOptionsAndApplyToVoice() {
-        openFixture(""""delegationModes":["team","future"],""")
+        openFixture(""""delegationModes":["team","future"],"agentEdits":true,"sharedAgentEdits":true,""")
         compose.runOnIdle { model.tasks.compose() }
         compose.onNodeWithText("Delegation · Off").performScrollTo().performClick()
         compose.onNodeWithText("Subagents").assertDoesNotExist()
         compose.onNodeWithText("Agent team").performClick()
-        compose.onNodeWithText("Only the lead", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Agents edit task files", substring = true).performScrollTo().assertIsDisplayed()
         check(ui.voiceTask(null)?.delegation == "team")
+        check(ui.voiceTask(null)?.agentEdits == true)
+        check(ui.voiceTask(null)?.agentWorkspace == "shared")
         capture("delegation")
-        compose.onNodeWithText("Delegation · Agent team").performScrollTo().performClick()
+        compose.onNodeWithText("Agent team · Shared workspace").performScrollTo().performClick()
+        capture("agent-options")
+        compose.onNodeWithText("Separate worktrees").performScrollTo().performClick()
+        check(ui.voiceTask(null)?.agentWorkspace == "isolated")
+        compose.onNodeWithText("Agent team · Separate worktrees").performScrollTo().performClick()
+        compose.onNodeWithText("Advice only").performScrollTo().performClick()
+        check(ui.voiceTask(null)?.agentEdits == false)
+        compose.onNodeWithText("Agent team · Advice only").performScrollTo().performClick()
         compose.onNodeWithText("Off").performClick()
         check(ui.voiceTask(null)?.delegation == null)
+        check(ui.voiceTask(null)?.agentEdits == false)
+        compose.onNodeWithText("Workspace").assertDoesNotExist()
+    }
+
+    @Test fun localEditingExplainsWhatGoesToTheServerBeforeConsent() {
+        openFixture(""""delegationModes":["standard"],"agentEdits":true,"localAgentEdits":true,""", local = true)
+        compose.runOnIdle { model.tasks.compose() }
+        compose.onNodeWithText("Delegation · Off").performScrollTo().performClick()
+        compose.onNodeWithText("Subagents").performClick()
+        check(ui.newTask?.agentEdits == false)
+        compose.onNodeWithText("Subagents · Advice only").performScrollTo().performClick()
+        compose.onNodeWithText("Shared workspace").assertDoesNotExist()
+        compose.onNodeWithText("Separate worktrees").performScrollTo().performClick()
+        check(ui.newTask?.agentEdits == true)
+        compose.onNodeWithText("Temporary server worktrees", substring = true).performScrollTo().assertIsDisplayed()
+        capture("local-edits")
     }
 
     @Test fun agentsKeepAssignmentsAndUsageSeparate() {
@@ -132,21 +161,68 @@ class AttachmentUiTest {
             """[{"prompt":"Review the calendar changes","summary":"Two reviews finished.",
                 "activity":{"id":"team","startedAt":"$time","status":"running","agents":[
                 {"id":"design","name":"Design","status":"running","task":"Review the phone layout.","model":"Vision",
-                "updatedAt":"$time","team":"Calendar","context":{"inputTokens":240,"windowTokens":1200,"usableTokens":1000,
+                "updatedAt":"$time","team":"Calendar","workspace":"isolated","integration":"pending",
+                "changes":[{"path":"calendar/Week.kt","additions":12,"deletions":4}],
+                "context":{"inputTokens":240,"windowTokens":1200,"usableTokens":1000,
                 "reservedOutputTokens":200,"accuracy":"measured","at":"$time"}},
                 {"id":"tests","name":"Tests","task":"Verify date handling.","model":"Text","status":"completed",
                 "updatedAt":"$time","summary":"All 12 checks passed."},
                 {"id":"docs","name":"Docs","task":"Inspect the guide.","model":"Text","status":"failed","updatedAt":"$time"}]}}]"""
-        openFixture(history = history)
+        openFixture(history = history) { path ->
+            when (path) {
+                "code/sessions/demo/agents/design?activity=team" ->
+                    CodeReply(
+                        200,
+                        """{"messages":[{"id":"m3","role":"tool","text":"Read calendar/Week.kt","at":"$time"},
+                            {"id":"m4","role":"assistant","text":"The day labels fit at larger text sizes.","at":"$time"}],
+                            "before":"page-1"}""",
+                    )
+                "code/sessions/demo/agents/design?activity=team&before=page-1" ->
+                    CodeReply(
+                        200,
+                        """{"messages":[{"id":"m1","role":"lead","text":"Check larger text sizes too.","at":"$time"},
+                            {"id":"m2","role":"status","text":"Started the review.","at":"$time"}]}""",
+                    )
+                else -> CodeReply(404, "{}")
+            }
+        }
         compose.onNodeWithText("Agents").assertIsDisplayed().performClick()
         compose.onNodeWithText("Active").assertIsDisplayed()
+        capture("agent-list")
         compose.onNodeWithText("Design").performClick()
+        compose.waitUntil(5000) {
+            model.tasks.agents.state.value
+                ?.loaded == true
+        }
         compose.onNodeWithText("Review the phone layout.").assertIsDisplayed()
-        compose.onNodeWithText("Last request · 24% measured").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Awaiting import").assertIsDisplayed()
+        compose.onNodeWithText("+12").assertIsDisplayed()
         capture("agents")
+        compose.onNodeWithContentDescription("Agent context").performClick()
+        compose.onNodeWithText("Last request · 24% measured").assertIsDisplayed()
+        capture("agent-context")
+        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithText("Earlier messages").performScrollTo().performClick()
+        compose.waitUntil(5000) {
+            model.tasks.agents.state.value
+                ?.messages
+                ?.size == 4
+        }
+        compose.onNodeWithText("Earlier messages").assertDoesNotExist()
+        compose.onNodeWithTag("agent-transcript").performScrollToNode(hasText("Check larger text sizes too."))
+        compose.onNodeWithText("Check larger text sizes too.").assertIsDisplayed()
+        compose.onNodeWithTag("agent-transcript").performScrollToNode(hasText("The day labels fit at larger text sizes."))
+        capture("agent-transcript")
+        compose.onNodeWithContentDescription("Back to agents").performClick()
         compose.onNodeWithText("Tests").performScrollTo().performClick()
+        compose.waitUntil(5000) {
+            model.tasks.agents.state.value
+                ?.unavailable == true
+        }
         compose.onNodeWithText("All 12 checks passed.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Agent context").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Agent context").assertDoesNotExist()
+        compose.onNodeWithText("No further transcript", substring = true).assertIsDisplayed()
+        capture("agent-fallback")
         compose.onNodeWithContentDescription("Close agents").performClick()
         compose.onNodeWithText("Agents").assertIsDisplayed()
     }

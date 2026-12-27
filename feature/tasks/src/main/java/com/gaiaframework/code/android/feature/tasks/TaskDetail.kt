@@ -173,9 +173,15 @@ import com.gaiaframework.code.patches
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     RepositoryIdentity(s.repository, s.branch, s.host)
+                    val mode =
+                        when {
+                            !s.agentEdits -> "Advice only"
+                            s.agentWorkspace == "shared" -> "Shared workspace"
+                            else -> "Separate worktrees"
+                        }
                     when (s.delegation) {
-                        "standard" -> Caption("Subagents enabled")
-                        "team" -> Caption("Agent team enabled")
+                        "standard" -> Caption("Subagents · $mode")
+                        "team" -> Caption("Agent team · $mode")
                     }
                 }
                 if (s.state in setOf("failed", "stopped", "queued")) {

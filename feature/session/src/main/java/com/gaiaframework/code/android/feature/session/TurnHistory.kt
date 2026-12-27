@@ -3,6 +3,7 @@ package com.gaiaframework.code.android.feature.session
 import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.CodeTurn
+import com.gaiaframework.code.RunAgent
 import com.gaiaframework.code.RunEntry
 import com.gaiaframework.code.TurnPage
 import kotlinx.coroutines.CancellationException
@@ -95,6 +96,25 @@ class TurnHistory internal constructor(
     internal fun source(entry: RunEntry): CodeSession? {
         val task = store.ui.selected ?: return null
         return cache.value.sessionFor(task, entry)
+    }
+
+    internal fun agents(activityId: String): List<RunAgent> {
+        val task = store.ui.selected ?: return emptyList()
+        val visible =
+            sequence {
+                yieldAll(task.history)
+                for ((offset, page) in cache.value.pages) {
+                    for ((index, turn) in page.history.withIndex()) {
+                        if (offset + index < task.historyStart) yield(turn)
+                    }
+                }
+            }
+        return visible
+            .firstOrNull { it.activity?.id == activityId }
+            ?.activity
+            ?.agents
+            .orEmpty()
+            .distinctBy { it.id }
     }
 
     suspend fun load(

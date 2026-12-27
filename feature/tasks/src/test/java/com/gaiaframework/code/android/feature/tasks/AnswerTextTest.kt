@@ -5,6 +5,53 @@ import org.junit.Test
 
 class AnswerTextTest {
     @Test
+    fun repeatedStrongLabelsAndUnicodeKeepTheirOwnPositions() {
+        val input = "- **Scope:** Saved\r\n- __Files:__ 草稿\r\n- **Scope:** Reviewed"
+
+        assertEquals(
+            listOf(
+                AnswerPart("- "),
+                AnswerPart("Scope:", strong = true),
+                AnswerPart(" Saved\r\n- "),
+                AnswerPart("Files:", strong = true),
+                AnswerPart(" 草稿\r\n- "),
+                AnswerPart("Scope:", strong = true),
+                AnswerPart(" Reviewed"),
+            ),
+            answerParts(input),
+        )
+    }
+
+    @Test
+    fun strongLabelsNeverRewriteCodeOrItsCopyPayload() {
+        val code = "  **Scope:**\r\n\t__filename__  "
+        val input = "**Scope:** `**Scope:**`\r\n\r\n~~~md\r\n$code\r\n~~~"
+        val parts = answerParts(input)
+
+        assertEquals("Scope:", parts.single { it.strong }.text)
+        assertEquals("**Scope:**", parts.single { it.code && !it.block }.text)
+        assertEquals(code, parts.single { it.block }.text)
+    }
+
+    @Test
+    fun unsupportedOrEscapedEmphasisKeepsTheExactSource() {
+        val examples =
+            listOf(
+                "**unfinished",
+                "file__name__suffix",
+                "\\*\\*literal\\*\\*",
+                "**one\r\ntwo**",
+                "[**link**](https://example.com)",
+                "**Read `sample.kt` and *report***",
+                "**See [the docs](docs.md)**",
+                "***nested***",
+            )
+        for (source in examples) {
+            assertEquals(listOf(AnswerPart(source)), answerParts(source))
+        }
+    }
+
+    @Test
     fun multilineFencesAndInlineCodeAreRecognizedWithoutChangingTheCode() {
         val input = "Read `hello.js`\r\n\r\n```js\r\nconsole.log('ready');\r\n```\r\nNo edits."
         val pieces = answerParts(input)

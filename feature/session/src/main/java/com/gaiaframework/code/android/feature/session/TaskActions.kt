@@ -27,6 +27,7 @@ class TaskActions internal constructor(
     private val editor: EditorActions,
 ) {
     val turns = store.turns
+    val agents = store.agents
     val media = AttachmentActions(store)
     val workflows = WorkflowActions(store, navigation)
 
@@ -342,7 +343,14 @@ class TaskActions internal constructor(
         val effort = task?.reasoningEffort?.takeIf { task.model == ui.newTask?.model && it in supported }
         val grant = task?.permissions?.takeIf { task.targetId == ui.newTask?.targetId } ?: SessionPermissions.Off
         val permissions = ui.access.permissionOptions(task?.targetId).restrict(grant)
-        store.ui = ui.copy(newTask = task?.copy(reasoningEffort = effort, permissions = permissions))
+        val workspace =
+            when {
+                task == null || ui.access == null -> null
+                task.targetId != ui.newTask?.targetId || task.delegation != ui.newTask.delegation ->
+                    "shared".takeIf { ui.access.supportsAgentWorkspace(task.delegation, task.targetId, it) }
+                else -> task.agentWorkspace?.takeIf { ui.access.supportsAgentWorkspace(task.delegation, task.targetId, it) }
+            }
+        store.ui = ui.copy(newTask = task?.copy(reasoningEffort = effort, permissions = permissions, agentWorkspace = workspace))
     }
 
     fun catalog(open: Boolean) {
@@ -403,6 +411,7 @@ class TaskActions internal constructor(
         if (!access.canCreate || access.targets.none { it.id == draft.targetId } || store.ui.dirty || store.ui.shell != null) return
         if (draft.prompt.isBlank() || draft.model != null && draft.model !in access.models) return
         if (!access.supportsDelegation(draft.delegation)) return
+        if (!access.supportsAgentWorkspace(draft.delegation, draft.targetId, draft.agentWorkspace)) return
         if (draft.allowDebug && access.targets.none { it.id == draft.targetId && it.agentDebug && !it.local }) return
         if (draft.allowDebug && draft.permissions.debug) return
         if (access.permissionOptions(draft.targetId).restrict(draft.permissions) != draft.permissions) return
@@ -419,6 +428,8 @@ class TaskActions internal constructor(
                     draft.permissions.takeIf { it.enabled },
                     draft.attachments.ids,
                     draft.delegation,
+                    draft.agentEdits,
+                    draft.agentWorkspace,
                 )
 
             store.ui = store.ui.copy(newTask = draft.copy(attempted = command))

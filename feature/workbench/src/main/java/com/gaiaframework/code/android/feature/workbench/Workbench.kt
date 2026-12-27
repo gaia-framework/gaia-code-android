@@ -77,6 +77,7 @@ import com.gaiaframework.code.android.feature.tasks.SessionActivity
 import com.gaiaframework.code.android.feature.tasks.Start
 import com.gaiaframework.code.android.feature.tasks.Task
 import com.gaiaframework.code.android.feature.tasks.WorkflowDialog
+import com.gaiaframework.code.android.feature.tasks.agents.AgentDestination
 import com.gaiaframework.code.canInspectCi
 import kotlinx.coroutines.delay
 import java.time.ZoneId
@@ -91,6 +92,9 @@ import java.time.format.FormatStyle
     val selected = ui.selected
     val speech = model.speech
     val audio = speech?.state?.collectAsStateWithLifecycle()?.value
+    AgentDestination(model.tasks.agents) {
+        if (audio?.active == true) CallBar(audio, speech)
+    }
     var settings by remember { mutableStateOf(false) }
     var voice by remember(selected?.id, selected?.targetId, selected?.host, ui.panel, ui.newTask?.targetId) { mutableStateOf(false) }
     val call: (@Composable () -> Unit)? =
