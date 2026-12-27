@@ -22,7 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,7 +49,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     val canArchive = ui.access?.archive == true && catalog != null
     val current = catalog?.projects?.find { it.id == filter.projectId }
     val enabled = !ui.busy && !ui.dirty && ui.shell == null
-    val groups = filter.groups(ui.sessions, catalog, canArchive)
+    val groups = remember(filter, ui.sessions, catalog, canArchive) { filter.groups(ui.sessions, catalog, canArchive) }
     LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (ui.access?.let { it.canCreate && it.targets.isNotEmpty() } == true) {
             item {

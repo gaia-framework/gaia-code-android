@@ -92,7 +92,7 @@ import java.time.format.FormatStyle
     val speech = model.speech
     val audio = speech?.state?.collectAsStateWithLifecycle()?.value
     var settings by remember { mutableStateOf(false) }
-    var voice by remember(selected?.id, ui.panel, ui.newTask?.targetId) { mutableStateOf(false) }
+    var voice by remember(selected?.id, selected?.targetId, selected?.host, ui.panel, ui.newTask?.targetId) { mutableStateOf(false) }
     val call: (@Composable () -> Unit)? =
         if (speech != null && audio?.callingChoice != null && !audio.active) {
             {
@@ -122,7 +122,7 @@ import java.time.format.FormatStyle
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val waiting = ui.newTask != null && audio?.active == true
     val canShowCalls = selected != null && ui.newTask == null && ui.panel == Panel.TASK && audio?.catalog != null
-    LaunchedEffect(lifecycle, selected?.id, canShowCalls) {
+    LaunchedEffect(lifecycle, selected?.id, selected?.targetId, selected?.host, canShowCalls) {
         if (canShowCalls) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 speech.loadHistory(automatic = true)
@@ -303,7 +303,7 @@ import java.time.format.FormatStyle
                     }
                 }
                 if (selected != null) {
-                    key(selected.id) {
+                    key(selected.id, selected.targetId, selected.host) {
                         val transcript = rememberLazyListState(if (selected.turnCount > 1) selected.turnCount else 0)
                         val tabs: @Composable () -> Unit = {
                             WorkspaceTabs(

@@ -205,9 +205,11 @@ import com.gaiaframework.code.patches
         }
         val latest = s.history.lastOrNull()
         if (speech != null && audio != null) {
-            val draft: ((String) -> Unit)? =
+            val draft: ((CallLine) -> Unit)? =
                 if ((s.resumable || s.canQueue) && s.question == null && ui.proposal == null && s.queuedPrompt == null && !ui.busy) {
-                    { text -> model.draft(listOf(ui.taskDraft, text).filter { it.isNotBlank() }.joinToString("\n")) }
+                    { line ->
+                        if (model.insertVoiceMessage(s, line.source, line.text)) editor.requestFocus = true
+                    }
                 } else {
                     null
                 }

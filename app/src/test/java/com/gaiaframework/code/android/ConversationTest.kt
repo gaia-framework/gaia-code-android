@@ -3,6 +3,7 @@ package com.gaiaframework.code.android
 import com.gaiaframework.code.CodeReply
 import com.gaiaframework.code.android.core.data.HttpConnections
 import com.gaiaframework.code.android.core.data.HttpWorkspace
+import com.gaiaframework.code.android.feature.session.AnswerDraft
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -16,7 +17,7 @@ import org.junit.Test
 import java.io.IOException
 
 class ConversationTest : WorkbenchFixture() {
-    private val access = permissions.dropLast(1) + ""","questions":true,"renameSessions":true}"""
+    private val access = permissions.dropLast(1) + ""","questions":true,"groupedQuestions":true,"renameSessions":true,"canCreate":true}"""
     private var current = running(version = 4)
     private val model by lazy { WorkbenchViewModel(HttpConnections) }
     private val ui get() = model.state.value
@@ -39,6 +40,58 @@ class ConversationTest : WorkbenchFixture() {
                 "code/sessions/demo" -> CodeReply(200, current)
                 else -> post(path, body)
             }
+        }
+
+    @Test fun dismissingNewTaskDoesNotEvictTheVisibleHistoryPage() =
+        runTest {
+            val turns = (0 until 40).joinToString { """{"prompt":"Message $it"}""" }
+            current = task.dropLast(1) + ""","historyStart":99960,"historyTotal":100000,"history":[$turns]}"""
+            var requests = 0
+            val service =
+                workspace { path, body ->
+                    check(path == "code/sessions/demo/history?start=0" && body == null)
+                    requests++
+                    CodeReply(200, """{"historyStart":0,"historyTotal":100000,"history":[$turns]}""")
+                }
+            model.pairing.signIn(service, "local", "demo")
+            val history = model.tasks.turns
+            history.load(1)
+            val session = requireNotNull(ui.selected)
+            val first = requireNotNull(history.window.value.turn(session, 1))
+            assertEquals("Message 1", first.prompt)
+            model.tasks.compose()
+            assertEquals("one", ui.newTask?.targetId)
+            model.tasks.draft(null)
+            assertEquals(first, history.window.value.turn(session, 1))
+            history.load(1)
+            assertEquals(1, requests)
+            model.navigation.selectId(null)
+            assertNull(history.window.value.turn(session, 1))
+        }
+
+    @Test fun groupedAnswerEditsBelongToTheOriginalHost() =
+        runTest {
+            val items = """[{"id":"a","text":"Color?"},{"id":"b","text":"Size?"}]"""
+            val original = running(4).replace(""""options":["Red","Blue"]""", """"items":$items""")
+            current = original
+            val service = workspace { path, _ -> error(path) }
+            model.pairing.signIn(service, "local", "demo")
+            model.tasks.answerDraft("q1", "a", AnswerDraft("Blue"))
+            model.tasks.questionPage("q1", 1)
+            model.navigation.selectId(null)
+
+            current = original.replace("Lab", "Other host")
+            model.navigation.selectId("demo")
+            val other = requireNotNull(ui.questionDrafts)
+            assertEquals(0, other.index)
+            assertEquals("", other.answer(other.items.first()).text)
+            model.navigation.selectId(null)
+
+            current = original
+            model.navigation.selectId("demo")
+            val restored = requireNotNull(ui.questionDrafts)
+            assertEquals(1, restored.index)
+            assertEquals("Blue", restored.answer(restored.items.first()).text)
         }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

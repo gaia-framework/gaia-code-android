@@ -16,6 +16,11 @@ selected tab occupies the available width. A short window, including one
 resized for a keyboard, prioritizes the composer while continuing to load
 visible turns.
 
+The HTTP connection decodes session lists, project catalogs and task details
+on a worker dispatcher. The session store applies those results on the UI
+thread. The sidebar reuses its grouped list until the sessions, filters,
+project catalog or archive access change.
+
 ### Long histories
 
 The transcript is a lazy list keyed by absolute turn number. Starting near
@@ -25,13 +30,17 @@ task response. The viewer loads visible turns first, then prefetches nearby
 turns on both sides in pages of 40 and retains at most four historical pages.
 During a fling, the current request can finish while the latest viewport
 replaces intermediate scroll positions. Loading does not reposition the list.
-Only finalized turns enter this cache. Switching tasks or losing access
-invalidates the cache and outstanding reads. Failed page loads offer a
+Only finalized turns enter this cache. Opening and dismissing New task
+keeps the visible pages. Switching tasks, changing host or target, or losing
+access invalidates the cache and outstanding reads. Failed page loads offer a
 retry in place. Older servers that return full histories still work with
 the lazy list, but need the paged API for bounded transfers.
 
 Recorded calls use a separate 80-message window under one collapsed
 **Call history** control. Its paging controls stay inside the disclosure.
+Returning from another tool preserves the chosen earlier page. **Add to draft**
+checks the current task, the visible transcript page and the combined
+4,000-character limit before appending a message.
 The active call transcript remains visible independently and folds into
 the history when the call ends.
 
@@ -46,9 +55,10 @@ parts sequentially. Replay requests the saved clip by message ID. Both use
 an in-memory media source. No audio or transcript is stored in preferences.
 
 `VoiceStream` exchanges 24 kHz mono PCM16 in 120 ms blocks. Only one exchange
-can run at a time. A transport failure allows one retry with the same body and
-sequence. Service rejections never trigger a retry. Mute releases capture
-and drops queued input. Playback is bounded and interruption clears pending
+can run at a time. A transient connection failure or HTTP 502, 503 or 504
+allows up to three retries with the same body and sequence within a 10-second
+deadline. Muting releases capture, drops queued input and invalidates pending
+microphone retries. Playback is bounded and interruption clears pending
 output. The call bar stays visible across the current task’s tabs. Switching
 tabs stops playback of individual clips without ending the call. Leaving
 the task, losing focus, disconnecting or backgrounding closes audio.
@@ -77,8 +87,8 @@ buttons use distinct accessibility labels for reading a task summary and
 playing a saved reply. The latter sends only the session ID and assistant
 message ID. A cancelled exchange cannot attach transcripts or a task to the
 next conversation. An orderly remote close drains the playback queue while
-a local hangup interrupts it. In-memory follow-up drafts belong to a single
-pairing and task. Changing the pairing clears them.
+a local hangup interrupts it. In-memory follow-ups and grouped answer drafts
+belong to a single pairing, host, target and task. Changing the pairing clears them.
 
 ### Activity and task permissions
 

@@ -2,11 +2,13 @@ package com.gaiaframework.code.android
 
 import com.gaiaframework.code.CodeReply
 import com.gaiaframework.code.android.core.data.HttpConnections
+import com.gaiaframework.code.android.core.data.HttpWorkspace
 import com.gaiaframework.code.android.core.domain.Appearance
 import com.gaiaframework.code.android.core.domain.PcmSpeaker
 import com.gaiaframework.code.android.core.domain.SpeechDevice
 import com.gaiaframework.code.android.core.domain.SpeechPreferences
 import com.gaiaframework.code.android.feature.session.Panel
+import com.gaiaframework.code.android.feature.session.SpeechActions
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -65,6 +67,109 @@ class VoiceWorkspaceTest : WorkbenchFixture() {
             assertFalse(speech.state.value.active)
             assertFalse(device.focused)
             assertEquals(1, stops)
+        }
+
+    @Test fun changingHostEndsTheCallEvenWhenTheTaskIdIsUnchanged() =
+        runTest {
+            val device = SilentDevice()
+            val model = WorkbenchViewModel(HttpConnections, device)
+            var detail = task
+            var stops = 0
+            val backend =
+                HttpWorkspace { path, _ ->
+                    when (path) {
+                        "code/capabilities" -> CodeReply(200, permissions)
+                        "code/sessions" -> CodeReply(200, """{"sessions":[$task]}""")
+                        "code/sessions/demo" -> CodeReply(200, detail)
+                        "code/speech" -> CodeReply(200, catalog)
+                        "code/voice/start" -> CodeReply(200, """{"id":"call"}""")
+                        "code/voice/exchange" -> awaitCancellation()
+                        "code/voice/stop" -> {
+                            stops++
+                            CodeReply(200, """{"closed":true}""")
+                        }
+                        else -> error(path)
+                    }
+                }
+            model.pairing.signIn(backend, "local", "demo")
+            val speech = requireNotNull(model.speech)
+            speech.start()
+            assertTrue(device.focused)
+            detail = task.replace("Lab", "Other host")
+            model.navigation.poll()
+            val selected = requireNotNull(model.state.value.selected)
+            assertEquals("Other host", selected.host)
+            assertFalse(speech.state.value.active)
+            assertFalse(device.focused)
+            assertEquals(1, stops)
+        }
+
+    private suspend fun SpeechActions.loadedCalls() = state.first { !it.loadingHistory }.messages
+
+    @Test fun returningFromAnotherTabKeepsTheEarlierCallPage() =
+        runTest {
+            val model = WorkbenchViewModel(HttpConnections, SilentDevice())
+            val history = "code/voice/history?sessionId=demo&limit=80"
+            val latest = """{"id":"new","speaker":"user","text":"Recent message"}"""
+            val earlier = """{"id":"old","speaker":"user","text":"Earlier message"}"""
+            val backend =
+                service { path, _ ->
+                    when (path) {
+                        "code/speech" -> CodeReply(200, catalog)
+                        history -> CodeReply(200, """{"messages":[$latest],"before":"new"}""")
+                        "$history&before=new" -> CodeReply(200, """{"messages":[$earlier],"after":"old"}""")
+                        "$history&after=old" -> CodeReply(200, """{"messages":[$latest],"before":"new"}""")
+                        else -> error(path)
+                    }
+                }
+            model.pairing.signIn(backend, "local", "demo")
+            val speech = requireNotNull(model.speech)
+
+            suspend fun visible() = speech.loadedCalls().single().id
+            speech.loadHistory(automatic = true)
+            assertEquals("new", visible())
+            speech.previousCalls()
+            assertEquals("old", visible())
+            model.editor.panel(Panel.CHANGES)
+            model.editor.panel(Panel.TASK)
+            speech.loadHistory(automatic = true)
+            assertEquals("old", visible())
+            speech.nextCalls()
+            assertEquals("new", visible())
+        }
+
+    @Test fun addingASavedMessageRechecksTheTaskCurrentPageAndDraftLength() =
+        runTest {
+            val model = WorkbenchViewModel(HttpConnections, SilentDevice())
+            var rows = """{"id":"reply","speaker":"assistant","text":"Code · Done"}"""
+            val backend =
+                service { path, _ ->
+                    when (path) {
+                        "code/speech" -> CodeReply(200, catalog)
+                        "code/voice/history?sessionId=demo&limit=80" -> CodeReply(200, """{"messages":[$rows]}""")
+                        else -> error(path)
+                    }
+                }
+            model.pairing.signIn(backend, "local", "demo")
+            val session = requireNotNull(model.state.value.selected)
+            val speech = requireNotNull(model.speech)
+            speech.loadHistory()
+            val row = speech.loadedCalls().single()
+            val draft = "a".repeat(3995)
+            model.tasks.draft(draft)
+            assertFalse(model.tasks.insertVoiceMessage(session.copy(host = "Other"), row, "Done"))
+            assertTrue(model.tasks.insertVoiceMessage(session, row, "Done"))
+            assertEquals("$draft\nDone", model.state.value.taskDraft)
+            assertFalse(model.tasks.insertVoiceMessage(session, row, "Done"))
+            assertEquals("$draft\nDone", model.state.value.taskDraft)
+            assertTrue("4,000" in requireNotNull(model.state.value.error))
+
+            model.tasks.draft("Keep")
+            rows = ""
+            speech.loadHistory()
+            assertTrue(speech.loadedCalls().isEmpty())
+            assertFalse(model.tasks.insertVoiceMessage(session, row, "Done"))
+            assertEquals("Keep", model.state.value.taskDraft)
         }
 
     @Test fun refreshingVoicesKeepsRemovedReaderInactiveAndPreservesSavedChoice() =

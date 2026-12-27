@@ -142,7 +142,7 @@ internal fun LazyListScope.callRows(
     rows: List<CallLine>,
     state: SpeechState,
     actions: SpeechActions,
-    draft: ((String) -> Unit)?,
+    draft: ((CallLine) -> Unit)?,
 ) {
     items(rows, key = { "voice-" + it.key }) { line ->
         val message = line.source
@@ -186,7 +186,7 @@ internal fun LazyListScope.callRows(
                                 ) { actions.replay(message) }
                             }
                             if (!state.active && draft != null && line.text.isNotBlank()) {
-                                Tool(Icons.Outlined.Edit, "Add to draft") { draft(line.text) }
+                                Tool(Icons.Outlined.Edit, "Add to draft") { draft(line) }
                             }
                         }
                     }

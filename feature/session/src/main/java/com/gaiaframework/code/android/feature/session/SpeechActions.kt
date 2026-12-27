@@ -215,6 +215,8 @@ class SpeechActions internal constructor(
         val owner = store.api ?: return
         val api = owner.speech
         if (ui.active || ui.loadingHistory) return
+        // Returning from another tool must not replace the older page the reader chose.
+        if (automatic && ui.after != null) return
         val draft = store.ui.newTask
         val local =
             store.ui.access

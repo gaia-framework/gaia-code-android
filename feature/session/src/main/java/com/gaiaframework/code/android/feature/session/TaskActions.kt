@@ -11,6 +11,7 @@ import com.gaiaframework.code.RunEntry
 import com.gaiaframework.code.SessionPermissions
 import com.gaiaframework.code.ToolApproval
 import com.gaiaframework.code.ToolDecision
+import com.gaiaframework.code.VoiceMessage
 import com.gaiaframework.code.canInspectCi
 import com.gaiaframework.code.sameWorkAs
 import com.gaiaframework.code.stopAndRefresh
@@ -272,6 +273,27 @@ class TaskActions internal constructor(
         }
 
         draft(combined)
+        return true
+    }
+
+    /** A saved call can change pages between composition and a tap. Keep the displayed receipt formatting. */
+    fun insertVoiceMessage(
+        session: CodeSession,
+        source: VoiceMessage,
+        text: String,
+    ): Boolean {
+        val selected = editableSession(session, null) ?: return false
+        val audio = store.speech?.state?.value ?: return false
+        if (audio.active || selected.question != null || selected.queuedPrompt != null || source !in audio.messages || text.isBlank()) {
+            return false
+        }
+        val ui = store.ui
+        val prefix = if (ui.taskDraft.isBlank()) "" else ui.taskDraft + "\n"
+        if (text.length > FOLLOW_UP_LIMIT - prefix.length) {
+            store.ui = ui.copy(error = "Adding this message would exceed 4,000 characters. Your draft is unchanged.")
+            return false
+        }
+        draft(prefix + text)
         return true
     }
 

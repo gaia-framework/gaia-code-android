@@ -31,16 +31,16 @@ internal class SessionStore(
             val previous = value.value
             val changedTask =
                 previous.selected?.id != v.selected?.id ||
-                    previous.newTask?.targetId != v.newTask?.targetId
+                    previous.selected?.host != v.selected?.host ||
+                    previous.selected?.targetId != v.selected?.targetId
             if (changedTask ||
-                previous.selected?.host != v.selected?.host ||
-                previous.selected?.targetId != v.selected?.targetId ||
                 previous.access?.canReview != v.access?.canReview ||
                 (v.selected?.historyStart ?: 0) < (previous.selected?.historyStart ?: 0)
             ) {
                 turns.reset()
             }
-            if (changedTask) {
+            // The new-task sheet changes the call destination but leaves the conversation underneath it.
+            if (changedTask || previous.newTask?.targetId != v.newTask?.targetId) {
                 speech?.leave()
             } else if (previous.panel != v.panel) {
                 // A call belongs to the task. Only one-off playback belongs to a panel.
@@ -62,7 +62,7 @@ internal class SessionStore(
 
     private val CodeSession.draftOwner get() = DraftOwner(id, targetId, host)
     private val unsent = mutableMapOf<DraftOwner, String>()
-    private val questionDrafts = mutableMapOf<Pair<String, String?>, QuestionDrafts>()
+    private val questionDrafts = mutableMapOf<DraftOwner, QuestionDrafts>()
 
     var api: WorkspaceRepository? = null
         set(next) {
@@ -152,7 +152,7 @@ internal class SessionStore(
     private fun rememberPrompt() {
         val selected = ui.selected ?: return
         if (ui.taskDraft.isNotBlank()) unsent[selected.draftOwner] = ui.taskDraft
-        ui.questionDrafts?.let { questionDrafts[selected.id to selected.targetId] = it }
+        ui.questionDrafts?.let { questionDrafts[selected.draftOwner] = it }
     }
 
     fun clearSelection() {
@@ -211,7 +211,7 @@ internal class SessionStore(
         val current = if (restored == null) ui else ui.copy(taskDraft = restored)
         val updated = current.withSession(next, verification)
         if (ui.selected?.version != next.version) fileRead?.cancel()
-        val drafts = if (ui.selected == null) questionDrafts.remove(next.id to next.targetId) else null
+        val drafts = if (ui.selected == null) questionDrafts.remove(next.draftOwner) else null
         ui =
             if (drafts != null && updated.questionDrafts != null && next.question != null) {
                 updated.copy(questionDrafts = drafts.sync(requireNotNull(next.question)))

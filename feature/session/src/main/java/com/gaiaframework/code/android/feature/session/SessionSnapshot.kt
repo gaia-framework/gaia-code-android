@@ -39,10 +39,11 @@ internal fun WorkbenchState.withSession(
         }
     val summary = visible.asSummary()
     val status = hosted?.takeIf { visible.canInspectCi(access) && it.sha == visible.pushed }
-    val sameQuestion = access?.questions == true && next.question != null && previous?.question?.id == next.question?.id
+    val sameOwner = previous?.host == next.host && previous.targetId == next.targetId
+    val sameQuestion = sameOwner && access?.questions == true && next.question != null && previous.question?.id == next.question?.id
     val group =
         next.question?.takeIf { access?.questions == true && access.groupedQuestions && it.items != null }?.let { question ->
-            if (previous?.targetId == next.targetId && questionDrafts != null) {
+            if (sameOwner && questionDrafts != null) {
                 questionDrafts.sync(question)
             } else {
                 QuestionDrafts.start(question)
