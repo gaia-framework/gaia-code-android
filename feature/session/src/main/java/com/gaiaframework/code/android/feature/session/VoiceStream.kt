@@ -6,6 +6,7 @@ import com.gaiaframework.code.SpeechChoice
 import com.gaiaframework.code.VoiceMessage
 import com.gaiaframework.code.VoiceResponse
 import com.gaiaframework.code.VoiceTask
+import com.gaiaframework.code.android.core.domain.PcmSpeaker
 import com.gaiaframework.code.android.core.domain.SpeechDevice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -36,6 +37,12 @@ internal class VoiceStream(
     private val microphone = Channel<ByteArray>(3, BufferOverflow.DROP_OLDEST)
     private var ready = false
     private var muted = false
+    private var playback: PcmSpeaker? = null
+
+    fun useLoudspeaker(
+        enabled: Boolean,
+        onReset: () -> Unit,
+    ) = playback?.useLoudspeaker(enabled, onReset) == true
 
     fun mute(value: Boolean) {
         muted = value
@@ -90,11 +97,16 @@ internal class VoiceStream(
             val play =
                 launch {
                     device.speaker().use { speaker ->
-                        for (bytes in output) {
-                            if (bytes.isEmpty()) speaker.flush() else speaker.write(bytes)
+                        playback = speaker
+                        try {
+                            for (bytes in output) {
+                                if (bytes.isEmpty()) speaker.flush() else speaker.write(bytes)
+                            }
+                            currentCoroutineContext().ensureActive()
+                            speaker.drain()
+                        } finally {
+                            playback = null
                         }
-                        currentCoroutineContext().ensureActive()
-                        speaker.drain()
                     }
                 }
             var sequence = 0L

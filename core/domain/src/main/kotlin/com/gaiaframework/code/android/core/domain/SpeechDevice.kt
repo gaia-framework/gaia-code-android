@@ -36,6 +36,12 @@ interface SpeechDevice {
 }
 
 interface PcmSpeaker : Closeable {
+    /** This output only. Clearing the preference returns control to the system. */
+    fun useLoudspeaker(
+        enabled: Boolean,
+        onReset: () -> Unit,
+    ): Boolean = false
+
     fun flush()
 
     suspend fun write(samples: ByteArray)

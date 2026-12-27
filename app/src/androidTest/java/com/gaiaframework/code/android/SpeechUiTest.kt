@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
@@ -272,6 +273,10 @@ class SpeechUiTest {
         compose.runOnIdle { actions.start() }
         compose.waitUntil(5000) { actions.state.value.status == CallStatus.LIVE }
         compose.onNodeWithText("Changes").performClick()
+        compose.onNodeWithContentDescription("Use speaker").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Speaker").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Use system audio").performClick()
+        compose.onNodeWithContentDescription("Use speaker").assertIsDisplayed()
         compose.onNodeWithContentDescription("Mute").assertIsDisplayed().performClick()
         compose.waitUntil(5000) { actions.state.value.muted && media.inputs.get() == 0 }
         capture("call-review")
@@ -284,8 +289,11 @@ class SpeechUiTest {
         compose.onNodeWithText("Task").performClick()
         compose.onNodeWithContentDescription("Unmute").assertIsDisplayed()
         check(fixture.starts == 1 && fixture.stops == 0)
+        compose.onNodeWithContentDescription("Use speaker").performClick()
+        capture("speaker-mode")
         compose.onNodeWithContentDescription("End call").performClick()
         compose.waitUntil(5000) { fixture.stops == 1 && media.focus.get() == 0 }
+        check(!actions.state.value.loudspeaker && media.outputs.get() == 0)
     }
 
     @Test fun spokenAnswersAdvanceToReviewWithoutSending() {
@@ -315,6 +323,30 @@ class SpeechUiTest {
                 model.state.value.questionDrafts
                     ?.reviewing == true,
         )
+    }
+
+    @Test fun focusedReplyStaysOnItsQuestionWhileVoiceArrivesAndImeNeverSubmits() {
+        fixture.pending = "group"
+        open()
+        compose.waitUntil(5000) { !actions.state.value.loadingHistory }
+        compose.runOnIdle { actions.start() }
+        compose.waitUntil(5000) { actions.state.value.status == CallStatus.LIVE }
+        compose.onNodeWithText("Your reply").performScrollTo().performClick()
+        compose.runOnIdle {
+            fixture.pending = "groupVoice"
+            runBlocking { model.navigation.poll(forceDetail = true) }
+        }
+        compose.onNodeWithText("1 of 3").assertExists()
+        compose.onNodeWithText("Your reply").performTextReplacement("Staging")
+        compose.onNodeWithText("Your reply").assertIsDisplayed()
+        capture("voice-group-typing")
+        compose.onNodeWithText("Your reply").performImeAction()
+        compose.onNodeWithText("Review answers").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Staging").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Submit all").performScrollTo().assertIsDisplayed()
+        check(!fixture.groupSubmitted)
+        compose.onNodeWithContentDescription("End call").performClick()
+        compose.waitUntil(5000) { !actions.state.value.active && media.focus.get() == 0 }
     }
 
     @Test fun voiceDraftsMergeWithoutReplacingLocalEditsAndEndCallLeavesTheGroupOpen() {

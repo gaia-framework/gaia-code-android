@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CallEnd
 import androidx.compose.material.icons.outlined.Edit
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -74,12 +76,19 @@ fun CallBar(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Headphones, null)
-            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(label, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleSmall)
-                if (voice != null) {
-                    Text(voice.label, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (voice != null || state.loudspeaker) {
+                    val detail = if (state.loudspeaker) "Speaker" else voice?.label.orEmpty()
+                    Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+            IconToggleButton(
+                checked = state.loudspeaker,
+                onCheckedChange = actions::useLoudspeaker,
+                enabled = state.status == CallStatus.LIVE,
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.VolumeUp, if (state.loudspeaker) "Use system audio" else "Use speaker")
             }
             Tool(
                 if (state.muted) Icons.Outlined.MicOff else Icons.Outlined.Mic,

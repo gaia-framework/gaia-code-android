@@ -83,8 +83,11 @@ import kotlinx.coroutines.launch
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             val title = if (question.items != null) "Questions" else "Question"
                             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            if (moreBelow && ui.canAnswer && jumpFits && ui.questionDrafts?.reviewing != true) {
-                                TextButton({ scope.launch { scroll.animateScrollTo(scroll.maxValue) } }) { Text("Go to reply") }
+                            if (moreBelow && ui.canAnswer && jumpFits) {
+                                val reviewing = ui.questionDrafts?.reviewing == true
+                                TextButton({ scope.launch { scroll.animateScrollTo(scroll.maxValue) } }) {
+                                    Text(if (reviewing) "Go to submit" else "Go to reply")
+                                }
                             }
                             Tool(Icons.Outlined.Close, "Close question", click = close)
                         }

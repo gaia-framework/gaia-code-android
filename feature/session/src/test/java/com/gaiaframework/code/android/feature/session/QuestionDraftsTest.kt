@@ -67,6 +67,22 @@ class QuestionDraftsTest {
         assertEquals(listOf("Red", "Small", "Square"), requireNotNull(restored.response()).answers.map { it.answer })
     }
 
+    @Test fun matchingTypedAnswersAndSkippedEditsDoNotConflictWithSpokenDrafts() {
+        val incoming = request.copy(items = listOf(items[0].copy(draft = "Blue"), items[1].copy(skipped = true), items[2]))
+        val merged = requireNotNull(empty.sync(incoming))
+        val local =
+            merged
+                .move(0)
+                .edit("a", AnswerDraft(" Blue "))
+                .move(1)
+                .edit("b", AnswerDraft("Before skipping", skipped = true))
+
+        assertFalse(local.items.any(local::differsFromVoice))
+        val changed = local.move(0).edit("a", AnswerDraft("Red"))
+        assertTrue(changed.differsFromVoice(changed.items.first()))
+        assertTrue(changed.move(1).edit("b", AnswerDraft()).differsFromVoice(changed.items[1]))
+    }
+
     @Test fun locksSubmissionToTheVisibleGroupAndPairing() {
         val active = WorkbenchState(access = access).withSession(task, Checkout.CURRENT)
         val editing = active.copy(questionDrafts = empty.edit("a", AnswerDraft("Blue")).move(1))

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
@@ -62,7 +63,7 @@ internal fun openMicrophone(context: Context): Microphone {
     }
 }
 
-internal fun openSpeaker(): PcmSpeaker {
+internal fun openSpeaker(audio: AudioManager): PcmSpeaker {
     val channel = AudioFormat.CHANNEL_OUT_MONO
     val player =
         AudioTrack
@@ -73,6 +74,12 @@ internal fun openSpeaker(): PcmSpeaker {
             .build()
     return object : PcmSpeaker {
         private var queuedFrames = 0L
+        private val route = CallSpeakerRoute(audio, player)
+
+        override fun useLoudspeaker(
+            enabled: Boolean,
+            onReset: () -> Unit,
+        ) = route.select(enabled, onReset)
 
         override fun flush() {
             player.pause()
@@ -103,7 +110,11 @@ internal fun openSpeaker(): PcmSpeaker {
         }
 
         override fun close() {
-            player.release()
+            try {
+                route.close()
+            } finally {
+                player.release()
+            }
         }
     }
 }

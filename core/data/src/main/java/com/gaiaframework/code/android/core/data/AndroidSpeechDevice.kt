@@ -109,7 +109,7 @@ class AndroidSpeechDevice(
 
     override fun microphone() = openMicrophone(app)
 
-    override fun speaker() = openSpeaker()
+    override fun speaker() = openSpeaker(audio)
 }
 
 internal fun attributes(call: Boolean): AudioAttributes =

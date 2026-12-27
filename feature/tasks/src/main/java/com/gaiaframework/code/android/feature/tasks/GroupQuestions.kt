@@ -5,9 +5,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -22,19 +28,25 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.android.core.designsystem.Tool
@@ -91,7 +103,7 @@ internal fun GroupQuestions(
         if (fullScreen) Text("Review answers", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
         ReviewAnswers(group, enabled, page)
         val followUp = ui.selected?.state == "review" && ui.proposal == null
-        val localEdits = group.items.any(group::edited)
+        val localEdits = group.items.any(group::differsFromVoice)
         val canSpeak = inCall && group.complete && !localEdits
         if (inCall && localEdits) {
             Hint("Submit here to include edits on this device. “Code submit answers” sends only the voice drafts.")
@@ -118,6 +130,12 @@ internal fun GroupQuestions(
     val draft = group.answer(item)
     val spoken = group.voice(item)
     val edit = { value: AnswerDraft? -> model.answerDraft(group.groupId, item.id, value) }
+    val focus = LocalFocusManager.current
+    val review = group.complete || index + 1 == count
+    val advance = {
+        focus.clearFocus()
+        page(if (review) count else index + 1)
+    }
     if (fullScreen) QuestionPager(group, model, enabled, Modifier.fillMaxWidth())
     key(item.id) {
         Text(item.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
@@ -127,7 +145,7 @@ internal fun GroupQuestions(
                 Icon(Icons.Outlined.Mic, null, Modifier.padding(end = 6.dp))
                 Hint(if (spoken.skipped) "Skipped by voice" else "Draft from voice call")
             }
-        } else if (spoken.resolved && spoken != draft) {
+        } else if (spoken.resolved && group.differsFromVoice(item)) {
             if (!spoken.skipped) Hint("Voice draft · ${spoken.text}")
             TextButton({ edit(null) }, enabled = enabled) {
                 Text(if (spoken.skipped) "Use skip from voice call" else "Use voice draft")
@@ -147,40 +165,64 @@ internal fun GroupQuestions(
                     }
                 }
             }
-            val tooLong = draft.text.trim().length > 4000
-            OutlinedTextField(
-                value = draft.text,
-                onValueChange = { edit(AnswerDraft(it)) },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = enabled,
-                label = { Text("Your reply") },
-                isError = tooLong,
-                maxLines = 4,
-                shape = MaterialTheme.shapes.medium,
-            )
-            if (tooLong) Text("Use up to 4,000 characters.", color = MaterialTheme.colorScheme.error)
-        } else if (group.edited(item)) {
-            Hint("Skipped")
         }
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(
-                { edit(draft.copy(skipped = !draft.skipped)) },
-                enabled = enabled,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(if (draft.skipped) "Undo skip" else "Skip")
+
+        // Bring the actions into view with the field when the keyboard opens.
+        val reveal = remember { BringIntoViewRequester() }
+        var focused by remember { mutableStateOf(false) }
+        val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+        LaunchedEffect(focused, keyboard, spoken, review, group.differsFromVoice(item)) {
+            if (focused && keyboard > 0) {
+                // Wait for the text field’s own cursor reveal and the new window insets.
+                withFrameNanos { }
+                reveal.bringIntoView()
             }
-            val review = group.complete || index + 1 == count
-            Button(
-                { page(if (review) count else index + 1) },
-                enabled = enabled,
-                modifier = Modifier.heightIn(min = 48.dp),
+        }
+        Column(
+            Modifier.fillMaxWidth().bringIntoViewRequester(reveal),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (!draft.skipped) {
+                val tooLong = draft.text.trim().length > 4000
+                OutlinedTextField(
+                    value = draft.text,
+                    onValueChange = { edit(AnswerDraft(it)) },
+                    modifier =
+                        Modifier.fillMaxWidth().onFocusChanged {
+                            focused = it.isFocused
+                            if (it.isFocused) model.focusQuestion(group.groupId, item.id)
+                        },
+                    enabled = enabled,
+                    label = { Text("Your reply") },
+                    keyboardOptions = KeyboardOptions(imeAction = if (review) ImeAction.Done else ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { advance() }, onDone = { advance() }),
+                    isError = tooLong,
+                    maxLines = 4,
+                    shape = MaterialTheme.shapes.medium,
+                )
+                if (tooLong) Text("Use up to 4,000 characters.", color = MaterialTheme.colorScheme.error)
+            } else if (group.edited(item)) {
+                Hint("Skipped")
+            }
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(if (review) "Review answers" else "Next")
+                TextButton(
+                    { edit(draft.copy(skipped = !draft.skipped)) },
+                    enabled = enabled,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(if (draft.skipped) "Undo skip" else "Skip")
+                }
+                Button(
+                    advance,
+                    enabled = enabled,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(if (review) "Review answers" else "Next")
+                }
             }
         }
     }

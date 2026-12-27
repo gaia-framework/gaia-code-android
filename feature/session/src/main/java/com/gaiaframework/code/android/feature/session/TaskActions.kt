@@ -82,6 +82,17 @@ class TaskActions internal constructor(
         }
     }
 
+    /** A late voice draft must not switch questions as the keyboard opens, before the first keystroke. */
+    fun focusQuestion(
+        groupId: String,
+        itemId: String,
+    ) {
+        val ui = store.ui
+        val drafts = ui.questionDrafts ?: return
+        if (!ui.canAnswer || groupId != drafts.groupId || drafts.current?.id != itemId) return
+        store.ui = ui.copy(questionDrafts = drafts.move(drafts.index))
+    }
+
     /** A null edit selects the current spoken answer, while an empty edit deliberately clears the field. */
     fun answerDraft(
         groupId: String,

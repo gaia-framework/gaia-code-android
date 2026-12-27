@@ -34,6 +34,12 @@ data class QuestionDrafts private constructor(
 
     fun edited(item: QuestionItem) = item.id in local
 
+    fun differsFromVoice(item: QuestionItem): Boolean {
+        val typed = local[item.id] ?: return false
+        val spoken = voice(item)
+        return typed.skipped != spoken.skipped || (!typed.skipped && typed.text.trim() != spoken.text.trim())
+    }
+
     internal fun move(to: Int) = if (to in 0..items.size) copy(index = to, browsing = true) else this
 
     internal fun edit(

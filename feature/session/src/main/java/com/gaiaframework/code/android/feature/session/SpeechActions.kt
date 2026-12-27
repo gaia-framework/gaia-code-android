@@ -35,6 +35,7 @@ data class SpeechState(
     val replaying: String? = null,
     val status: CallStatus = CallStatus.IDLE,
     val muted: Boolean = false,
+    val loudspeaker: Boolean = false,
     val messages: List<VoiceMessage> = emptyList(),
     val firstLiveId: String? = null,
     val checkout: VoiceCheckout? = null,
@@ -281,6 +282,7 @@ class SpeechActions internal constructor(
             ui.copy(
                 status = CallStatus.CONNECTING,
                 muted = false,
+                loudspeaker = false,
                 problem = null,
                 firstLiveId = null,
                 created = null,
@@ -321,7 +323,7 @@ class SpeechActions internal constructor(
                 } finally {
                     if (owner == generation) {
                         stream = null
-                        ui = ui.copy(status = CallStatus.IDLE, muted = false)
+                        ui = ui.copy(status = CallStatus.IDLE, muted = false, loudspeaker = false)
                         if (store.ui.newTask == null) loadHistory()
                     }
                 }
@@ -332,6 +334,23 @@ class SpeechActions internal constructor(
         val stream = stream ?: return
         stream.mute(!ui.muted)
         ui = ui.copy(muted = !ui.muted)
+    }
+
+    fun useLoudspeaker(enabled: Boolean) {
+        val current = stream ?: return
+        if (ui.status != CallStatus.LIVE || enabled == ui.loudspeaker) return
+        val changed =
+            runCatching {
+                current.useLoudspeaker(enabled) {
+                    if (stream === current) ui = ui.copy(loudspeaker = false)
+                }
+            }.getOrDefault(false)
+        ui =
+            if (changed) {
+                ui.copy(loudspeaker = enabled)
+            } else {
+                ui.copy(problem = "Couldn’t switch the call audio output.")
+            }
     }
 
     fun hangUp() {
@@ -364,6 +383,7 @@ class SpeechActions internal constructor(
                 after = null,
                 firstLiveId = null,
                 muted = false,
+                loudspeaker = false,
                 loadingHistory = false,
                 problem = null,
                 created = null,
