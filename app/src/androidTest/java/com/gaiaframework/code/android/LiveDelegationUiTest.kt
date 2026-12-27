@@ -90,6 +90,7 @@ class LiveDelegationUiTest {
                 else -> "live-$mode"
             }
         compose.onNodeWithTag("conversation-turns").performScrollToNode(hasText("Agents"))
+        capture("$tag-task")
         compose.onNodeWithText("Agents").performScrollTo().performClick()
         compose.onNodeWithText("Finished").assertIsDisplayed()
         capture("$tag-list")
@@ -128,6 +129,7 @@ class LiveDelegationUiTest {
         compose.onNodeWithText("Delegation · Off").performScrollTo().performClick()
         compose.onNodeWithText(label).performScrollTo().performClick()
         check(ui.newTask?.agentWorkspace == "shared")
+        capture("shared-options")
         compose.onNode(hasText("$label · Shared workspace") and hasClickAction()).performScrollTo().performClick()
         compose.onNodeWithText("Separate worktrees").assertIsDisplayed()
         capture("shared-menu")
@@ -192,9 +194,16 @@ class LiveDelegationUiTest {
     }
 
     private fun capture(tag: String) {
-        if (args.getString("conversationShots") != "true" || android.os.Build.HARDWARE != "ranchu") return
-        runner.uiAutomation.waitForIdle(250, 3000)
-        val bitmap = checkNotNull(runner.uiAutomation.takeScreenshot())
+        if (args.getString("conversationShots") != "true") return
+        compose.waitForIdle()
+        val bitmap =
+            if (android.os.Build.HARDWARE == "ranchu") {
+                runner.uiAutomation.waitForIdle(250, 3000)
+                checkNotNull(runner.uiAutomation.takeScreenshot())
+            } else {
+                if (tag == "shared-menu") return
+                compose.captureQaWindow()
+            }
         File(context.cacheDir, "$tag.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }

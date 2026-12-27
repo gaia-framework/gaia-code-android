@@ -5,11 +5,13 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.os.MemoryFile
 import android.text.format.Formatter
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -48,6 +50,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -123,10 +128,20 @@ internal fun SavedFiles(
 ) {
     var opened by remember(source, file.id) { mutableStateOf(false) }
     val spacing = if (compactWidth == null) 8.dp else 4.dp
-    val iconSize = if (file.kind == "image") 44.dp else 20.dp
     // Leave the 48 dp remove action intact, even in a narrow creation sheet.
-    val labelWidth = compactWidth?.let { (it - 48.dp - spacing * 3 - iconSize).coerceIn(36.dp, 132.dp) } ?: 132.dp
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    val available = compactWidth?.let { it - 48.dp - spacing * 3 }
+    val iconSize =
+        if (file.kind == "image") {
+            available?.let { (it - 44.dp).coerceIn(28.dp, 44.dp) } ?: 44.dp
+        } else {
+            20.dp
+        }
+    val labelWidth = available?.let { (it - iconSize).coerceIn(36.dp, 132.dp) } ?: 132.dp
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier
@@ -137,18 +152,12 @@ internal fun SavedFiles(
                 horizontalArrangement = Arrangement.spacedBy(spacing),
             ) {
                 if (file.kind == "image") {
-                    ImagePreview(file, source, thumbnail = true, pending = pending)
+                    ImagePreview(file, source, thumbnail = true, pending = pending, thumbnailSize = iconSize)
                 } else {
                     val icon = if (file.kind == "audio") Icons.Outlined.AudioFile else Icons.Outlined.VideoFile
                     Icon(icon, file.kind, Modifier.size(iconSize))
                 }
-                Text(
-                    file.name,
-                    maxLines = if (compactWidth == null) 2 else 1,
-                    overflow = if (compactWidth == null) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis,
-                    modifier = Modifier.widthIn(max = labelWidth),
-                    style = if (compactWidth == null) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall,
-                )
+                FileLabel(file.name, labelWidth, compactWidth != null)
             }
             action()
         }
@@ -172,11 +181,45 @@ internal fun SavedFiles(
     }
 }
 
+@Composable
+private fun FileLabel(
+    name: String,
+    width: Dp,
+    compact: Boolean,
+) {
+    val modifier = Modifier.widthIn(max = width)
+    val dot = name.lastIndexOf('.')
+    if (!compact || dot <= 0 || name.lastIndex - dot !in 1..5) {
+        Text(
+            name,
+            modifier,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium,
+        )
+        return
+    }
+
+    // Wrap before the extension, preserving the entire filename for TalkBack and the preview.
+    val label = MaterialTheme.typography.labelSmall
+    Column(modifier.clearAndSetSemantics { text = AnnotatedString(name) }) {
+        Text(name.substring(0, dot), maxLines = 1, overflow = TextOverflow.Ellipsis, style = label)
+        Text(
+            name.substring(dot + 1).uppercase(),
+            style = label,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @Composable private fun ImagePreview(
     file: CodeAttachment,
     source: AttachmentSource,
     thumbnail: Boolean,
     pending: Boolean,
+    thumbnailSize: Dp = 44.dp,
 ) {
     key(file, source) {
         var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -198,7 +241,7 @@ internal fun SavedFiles(
                 loading = false
             }
         }
-        val box = if (thumbnail) Modifier.size(44.dp) else Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 450.dp)
+        val box = if (thumbnail) Modifier.size(thumbnailSize) else Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 450.dp)
         Box(box.clip(MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
             val value = bitmap
             when {

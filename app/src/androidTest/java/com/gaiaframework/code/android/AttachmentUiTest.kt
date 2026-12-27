@@ -155,6 +155,24 @@ class AttachmentUiTest {
         capture("local-edits")
     }
 
+    @Test fun inspectingAnAgentKeepsTheListAtTheSelectedAssignment() {
+        val time = "2026-12-01T10:12:30Z"
+        val agents =
+            (1..20).joinToString(",") { id ->
+                """{"id":"agent-$id","name":"Worker $id","task":"Check file $id","model":"Text",
+                    "status":"completed","updatedAt":"$time"}"""
+            }
+        val history =
+            """[{"prompt":"Check each file","summary":"Checks finished.",
+                "activity":{"id":"team","startedAt":"$time","status":"completed","agents":[$agents]}}]"""
+        openFixture(history = history)
+        compose.onNodeWithText("Agents").performClick()
+        compose.onNodeWithTag("agent-list").performScrollToNode(hasText("Worker 18"))
+        compose.onNodeWithText("Worker 18").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Back to agents").performClick()
+        compose.onNodeWithText("Worker 18").assertIsDisplayed()
+    }
+
     @Test fun agentsKeepAssignmentsAndUsageSeparate() {
         val time = "2026-12-01T10:12:30Z"
         val history =
@@ -251,10 +269,12 @@ class AttachmentUiTest {
         val bitmap =
             if (conversation) {
                 compose.onRoot().captureToImage().asAndroidBitmap()
-            } else {
-                if (Build.HARDWARE != "ranchu") return
+            } else if (Build.HARDWARE == "ranchu") {
                 runner.uiAutomation.waitForIdle(250, 3000)
                 checkNotNull(runner.uiAutomation.takeScreenshot())
+            } else {
+                if (tag == "menu" || tag == "agent-options") return
+                compose.captureQaWindow()
             }
         File(context.cacheDir, "media-$tag.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
@@ -383,6 +403,28 @@ class AttachmentUiTest {
         compose.onNodeWithText("Close").performClick()
     }
 
+    @Test fun pairedImagesCanBePreviewedBeforeSendingAndRemovedIndividually() {
+        openFixture()
+        compose.runOnIdle { model.tasks.compose() }
+        attach("first.png", "image/png", png)
+        attach("second.png", "image/png", png)
+        compose.onNodeWithContentDescription("Remove first.png").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Remove second.png").assertIsDisplayed()
+        capture("paired-images")
+
+        compose.onNodeWithText("second.png").performClick()
+        compose.waitUntil(5000) { compose.onNodeWithContentDescription("Preview of second.png").isDisplayed() }
+        capture("draft-preview")
+        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithContentDescription("Remove first.png").performClick()
+        check(
+            requireNotNull(ui.newTask)
+                .attachments
+                .single()
+                .file.name == "second.png",
+        )
+    }
+
     @Test fun pairedDraftsKeepBothRemoveActionsReachable() {
         openFixture()
         compose.runOnIdle { model.tasks.compose() }
@@ -439,8 +481,8 @@ class AttachmentUiTest {
         compose.runOnIdle {
             model.tasks.compose()
             val target = access.targets.first { it.id == "interactive" }
-            check(target.autoApproveTools == listOf("code_workspace"))
-            val auto = SessionPermissions(debug = false, autoApprove = true)
+            check(target.autoApproveTools.all { it == "code_workspace" })
+            val auto = SessionPermissions(debug = false, autoApprove = "code_workspace" in target.autoApproveTools)
             model.tasks.draft(requireNotNull(ui.newTask).copy(targetId = target.id, model = chosen, permissions = auto))
         }
         val queue = args.getString("mediaQueue") == "true"

@@ -199,6 +199,18 @@ internal fun GroupQuestions(
                         },
                     enabled = enabled,
                     label = { Text("Your reply") },
+                    suffix =
+                        if (focused && keyboard > 0 && !fullScreen) {
+                            {
+                                Text(
+                                    "${index + 1} / $count",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.semantics { contentDescription = "Reply to question ${index + 1} of $count" },
+                                )
+                            }
+                        } else {
+                            null
+                        },
                     keyboardOptions = KeyboardOptions(imeAction = if (review) ImeAction.Done else ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { advance() }, onDone = { advance() }),
                     isError = tooLong,

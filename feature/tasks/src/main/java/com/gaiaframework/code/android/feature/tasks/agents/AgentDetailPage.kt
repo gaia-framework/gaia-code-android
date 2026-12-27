@@ -266,14 +266,24 @@ private fun AgentPanel.includesPreview(
     role: AgentRole,
     text: String,
 ): Boolean {
-    val preview =
-        text
-            .trim()
-            .removeSuffix("…")
-            .removeSuffix("...")
-            .replace(whitespace, " ")
+    val preview = text.trim().replace(whitespace, " ")
     if (preview.isBlank()) return false
-    return messages.any { it.role == role && it.text.replace(whitespace, " ").contains(preview) }
+    return messages.any { it.role == role && matchesAgentPreview(it.text, preview) }
+}
+
+internal fun matchesAgentPreview(
+    message: String,
+    preview: String,
+): Boolean {
+    val prefix = preview.removeSuffix("…").removeSuffix("...")
+    if (prefix.isBlank()) return false
+    val body = message.trim().replace(whitespace, " ")
+    val truncated = preview != prefix
+
+    // The status preview can join paragraphs with a middle dot. Keep the original message intact.
+    fun matches(candidate: String) = if (truncated) body.startsWith(candidate) else body == candidate
+
+    return matches(prefix) || ('·' in prefix && matches(prefix.replace(" · ", " ")))
 }
 
 @Composable

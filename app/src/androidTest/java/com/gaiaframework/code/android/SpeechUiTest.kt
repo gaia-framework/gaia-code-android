@@ -28,6 +28,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gaiaframework.code.CodeReply
 import com.gaiaframework.code.SpeechChoice
@@ -355,6 +357,10 @@ class SpeechUiTest {
         compose.onNodeWithText("Your reply").performTextReplacement("Staging")
         compose.onNodeWithText("Your reply").assertIsDisplayed()
         capture("voice-group-typing")
+        val insets = compose.runOnIdle { ViewCompat.getRootWindowInsets(compose.activity.window.decorView) }
+        if (insets?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+            compose.onNodeWithText("1 / 3").assertIsDisplayed()
+        }
         compose.onNodeWithText("Your reply").performImeAction()
         compose.onNodeWithText("Review answers").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Staging").performScrollTo().assertIsDisplayed()
