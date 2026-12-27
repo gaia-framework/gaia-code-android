@@ -17,7 +17,7 @@ internal fun WorkbenchState.withSession(
     val previous = selected
     if (previous != null && (next.id != previous.id || next.version < previous.version)) throw CodeFailure(409)
     if (previous != null &&
-        (dirty || recovered.isNotEmpty()) &&
+        (dirty || recovered.isNotEmpty() || taskDraft.isNotBlank()) &&
         (next.host != previous.host || next.targetId != previous.targetId)
     ) {
         throw CodeFailure(409)

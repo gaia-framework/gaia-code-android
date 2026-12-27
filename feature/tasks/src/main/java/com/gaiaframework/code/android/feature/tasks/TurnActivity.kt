@@ -14,8 +14,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Schedule
@@ -23,10 +25,16 @@ import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,6 +57,7 @@ import com.gaiaframework.code.RunEntry
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.core.designsystem.CopyText
 import com.gaiaframework.code.android.core.designsystem.Tool
+import com.gaiaframework.code.android.feature.session.HistoryMessage
 import com.gaiaframework.code.android.feature.session.SpeechActions
 import com.gaiaframework.code.android.feature.session.TaskActions
 
@@ -59,9 +68,19 @@ import com.gaiaframework.code.android.feature.session.TaskActions
     canOpenFile: Boolean,
     index: Int,
     speech: SpeechActions?,
+    showActions: Boolean,
+    enabled: Boolean,
+    insert: (HistoryMessage) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Prompt(turn.prompt)
+        if (showActions && turn.prompt.isNotBlank()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
+                DraftAction(HistoryMessage.PROMPT, enabled, insert)
+                Prompt(turn.prompt, Modifier.weight(1f, fill = false))
+            }
+        } else {
+            Prompt(turn.prompt)
+        }
         val run = turn.activity
         if (run != null) {
             ActivitySummary(run, turn, working && run.status == "running" && run.finishedAt == null, model, canOpenFile)
@@ -78,6 +97,7 @@ import com.gaiaframework.code.android.feature.session.TaskActions
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CopyText("Copy answer", turn.summary)
                         if (speech != null) AnswerPlayback(speech, index)
+                        if (showActions) DraftAction(HistoryMessage.REPLY, enabled, insert)
                         if (run != null) RunMenu(run, turn)
                     }
                 }
@@ -120,8 +140,31 @@ import com.gaiaframework.code.android.feature.session.TaskActions
     }
 }
 
-@Composable private fun Prompt(text: String) {
-    Box(Modifier.fillMaxWidth().padding(start = 32.dp), contentAlignment = Alignment.TopEnd) {
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DraftAction(
+    message: HistoryMessage,
+    enabled: Boolean,
+    insert: (HistoryMessage) -> Unit,
+) {
+    val reuse = message == HistoryMessage.PROMPT
+    val label = if (reuse) "Reuse prompt" else "Quote reply"
+    val icon = if (reuse) Icons.AutoMirrored.Outlined.Redo else Icons.Outlined.FormatQuote
+
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        Tool(icon, label, enabled) { insert(message) }
+    }
+}
+
+@Composable private fun Prompt(
+    text: String,
+    modifier: Modifier = Modifier.fillMaxWidth().padding(start = 32.dp),
+) {
+    Box(modifier, contentAlignment = Alignment.TopEnd) {
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             SelectionContainer {
                 Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium)

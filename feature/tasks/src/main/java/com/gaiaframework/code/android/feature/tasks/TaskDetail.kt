@@ -43,6 +43,7 @@ import com.gaiaframework.code.android.feature.session.SpeechActions
 import com.gaiaframework.code.android.feature.session.SpeechState
 import com.gaiaframework.code.android.feature.session.TaskActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.showsFollowUp
 import com.gaiaframework.code.canInspectCi
 import com.gaiaframework.code.patches
 
@@ -81,9 +82,10 @@ import com.gaiaframework.code.patches
         val audio = speech?.state?.collectAsState()?.value
         val inCall = audio?.active == true
         val available = maxHeight
+        val editor = rememberFollowUpEditor(s)
         Column {
             ObserveTranscript(s, model.turns, transcript)
-            TaskTranscript(s, ui, model, navigation, review, onPanel, speech, audio, transcript, Modifier.weight(1f))
+            TaskTranscript(s, ui, model, navigation, review, onPanel, speech, audio, transcript, editor, Modifier.weight(1f))
             Column(
                 Modifier
                     .heightIn(
@@ -106,7 +108,7 @@ import com.gaiaframework.code.patches
                     } else {
                         null
                     }
-                TaskComposer(s, ui, model, if (inCall) null else call, liveControls)
+                TaskComposer(s, ui, model, editor, if (inCall) null else call, liveControls)
             }
         }
     }
@@ -122,9 +124,11 @@ import com.gaiaframework.code.patches
     speech: SpeechActions?,
     audio: SpeechState?,
     state: LazyListState,
+    editor: FollowUpEditor,
     modifier: Modifier,
 ) {
     val window by model.turns.window.collectAsState()
+    val showActions = ui.access?.canReview == true && ui.showsFollowUp(editor.deferredQuestionId)
     var turns by remember(s.id) { mutableIntStateOf(s.turnCount) }
     val messages = audio?.messages.orEmpty()
     val start =
@@ -187,7 +191,11 @@ import com.gaiaframework.code.patches
                     canOpenFile = ui.interactive && ui.verified && !ui.busy && ui.shell == null,
                     index = index,
                     speech = speech,
-                )
+                    showActions = showActions,
+                    enabled = !ui.busy,
+                ) { message ->
+                    if (model.insertMessage(s, index, message, editor.deferredQuestionId)) editor.requestFocus = true
+                }
             }
         }
         val latest = s.history.lastOrNull()

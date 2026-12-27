@@ -21,7 +21,6 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +38,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.android.feature.session.FOLLOW_UP_LIMIT
 import com.gaiaframework.code.android.feature.session.StopState
 import com.gaiaframework.code.android.feature.session.TaskActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
@@ -46,11 +46,13 @@ import com.gaiaframework.code.android.feature.session.manualPermissions
 import com.gaiaframework.code.android.feature.session.nextPermissions
 import com.gaiaframework.code.android.feature.session.permissionOptions
 import com.gaiaframework.code.android.feature.session.savedPermissions
+import com.gaiaframework.code.android.feature.session.showsFollowUp
 
 @Composable internal fun TaskComposer(
     session: CodeSession,
     ui: WorkbenchState,
     model: TaskActions,
+    editor: FollowUpEditor,
     call: (@Composable () -> Unit)?,
     liveControls: (@Composable () -> Unit)?,
 ) {
@@ -65,20 +67,15 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
         remember(session.compaction?.state, latest?.activity) {
             if (session.compaction?.state == "compacting") null else latest?.activity?.currentContext
         }
-    var later by rememberSaveable(question?.id) { mutableStateOf(false) }
+    val later = editor.later
     var reading by rememberSaveable(session.id, question?.id, request?.id) { mutableStateOf(false) }
     if (reading && question != null) {
         QuestionReader(ui, model, question, liveControls) { reading = false }
     }
-    val composing =
-        when {
-            stopping || request != null || queued != null -> false
-            question == null -> session.canQueue || session.resumable
-            else -> later && session.canQueue
-        }
+    val composing = ui.showsFollowUp(editor.deferredQuestionId)
     val ready = !ui.busy && !ui.dirty && ui.shell == null
     val length = ui.taskDraft.trim().length
-    val submit = ready && length in 1..4000
+    val submit = ready && length in 1..FOLLOW_UP_LIMIT
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val density = LocalDensity.current
         val scale = density.fontScale.coerceAtLeast(1f)
@@ -134,7 +131,7 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
                 }
                 if (question != null && !showApproval && !shortcut && !reading) {
                     InlineQuestion(ui, model, question, request != null || !later, liveControls != null, expand = { reading = true }) {
-                        if (request != null) viewingQuestion = false else later = !later
+                        if (request != null) viewingQuestion = false else editor.later = !later
                     }
                 }
                 if (queued != null) {
@@ -151,18 +148,7 @@ import com.gaiaframework.code.android.feature.session.savedPermissions
                     }
                 }
                 if (composing) {
-                    OutlinedTextField(
-                        ui.taskDraft,
-                        model::draft,
-                        Modifier.fillMaxWidth(),
-                        enabled = !ui.busy,
-                        label = { Text(if (session.canQueue) "Queue a follow-up" else "Follow-up instructions") },
-                        isError = length > 4000,
-                        maxLines = 4,
-                        shape = MaterialTheme.shapes.large,
-                        trailingIcon = call,
-                    )
-                    if (length > 4000) Text("Use up to 4,000 characters.", color = MaterialTheme.colorScheme.error)
+                    FollowUpField(editor, session, ui, call) { model.editFollowUp(session, editor.deferredQuestionId, it) }
                 }
                 if (stacked) picker()
             }

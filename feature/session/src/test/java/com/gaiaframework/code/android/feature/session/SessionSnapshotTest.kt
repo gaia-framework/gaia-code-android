@@ -42,6 +42,19 @@ class SessionSnapshotTest {
         assertEquals(Checkout.CHANGED, refreshed.checkout)
     }
 
+    @Test fun unsentFollowUpStaysOnItsOriginalHostAndTargetAcrossRefreshes() {
+        val draft = original.copy(taskDraft = "> Earlier reply\n\nPlease check the tests.")
+        val refreshed = task.copy(version = 3)
+
+        for (other in listOf(refreshed.copy(host = "other"), refreshed.copy(targetId = "different"))) {
+            val error = assertThrows(CodeFailure::class.java) { draft.withSession(other, Checkout.CURRENT) }
+            assertEquals(409, error.status)
+            assertEquals(other, original.withSession(other, Checkout.CURRENT).selected)
+        }
+
+        assertEquals(draft.taskDraft, draft.withSession(refreshed, Checkout.CURRENT).taskDraft)
+    }
+
     @Test fun snapshotsWithoutReviewPermissionNeverExposeDiffOrHistory() {
         val restricted = original.copy(access = CodeCapabilities(canReview = false))
         val next = restricted.withSession(task.copy(version = 3, checkpoints = listOf("private")), Checkout.CURRENT)

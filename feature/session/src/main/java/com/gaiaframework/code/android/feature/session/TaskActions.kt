@@ -228,6 +228,52 @@ class TaskActions internal constructor(
         store.ui = store.ui.copy(taskDraft = text)
     }
 
+    private fun editableSession(
+        session: CodeSession,
+        deferredQuestionId: String?,
+    ): CodeSession? {
+        val ui = store.ui
+        val selected = ui.selected ?: return null
+        if (ui.busy || ui.newTask != null || !ui.showsFollowUp(deferredQuestionId)) return null
+
+        return selected.takeIf { it.id == session.id && it.targetId == session.targetId && it.host == session.host }
+    }
+
+    /** Ignore a late IME callback after leaving the task or opening an approval. */
+    fun editFollowUp(
+        session: CodeSession,
+        deferredQuestionId: String?,
+        text: String,
+    ) {
+        if (editableSession(session, deferredQuestionId) != null) draft(text)
+    }
+
+    /** Resolve by absolute row again on tap. Never carry text from a stale or evicted row. */
+    fun insertMessage(
+        session: CodeSession,
+        index: Int,
+        message: HistoryMessage,
+        deferredQuestionId: String?,
+    ): Boolean {
+        val ui = store.ui
+        val selected = editableSession(session, deferredQuestionId) ?: return false
+        if (ui.access?.canReview != true || index !in 0 until selected.turnCount) return false
+
+        val turn = turns.window.value.turn(selected, index) ?: return false
+        val activeTurn = selected.active && index == selected.turnCount - 1
+        if (message == HistoryMessage.REPLY && (turn.summary.isBlank() || activeTurn)) return false
+        if (message == HistoryMessage.PROMPT && turn.prompt.isBlank()) return false
+
+        val combined = appendMessage(ui.taskDraft, turn, message)
+        if (combined == null) {
+            store.ui = ui.copy(error = "Adding this message would exceed 4,000 characters. Your draft is unchanged.")
+            return false
+        }
+
+        draft(combined)
+        return true
+    }
+
     fun ask(text: String) {
         store.ui = store.ui.copy(question = text)
     }
@@ -334,7 +380,7 @@ class TaskActions internal constructor(
         val session = ui.selected ?: return
         val service = store.api ?: return
         val text = ui.taskDraft.trim()
-        if (ui.dirty || ui.shell != null || !session.canQueue || session.attempt != attempt || text.length !in 1..4000) return
+        if (ui.dirty || ui.shell != null || !session.canQueue || session.attempt != attempt || text.length !in 1..FOLLOW_UP_LIMIT) return
         val model = ui.access?.turnModel(ui.turnModel)
         val command =
             ui.attemptedQueue?.takeIf {
@@ -387,6 +433,7 @@ class TaskActions internal constructor(
         if (store.ui.proposal != null || s.question != null && store.ui.access?.questions == true) return
         if (!s.resumable || store.ui.dirty || store.ui.shell != null || store.ui.taskDraft.isBlank()) return
         val prompt = store.ui.taskDraft.trim()
+        if (prompt.length > FOLLOW_UP_LIMIT) return
         val model = store.ui.access?.turnModel(store.ui.turnModel)
         val effort = store.ui.turnEffort
         val allowDebug = store.ui.allowDebug

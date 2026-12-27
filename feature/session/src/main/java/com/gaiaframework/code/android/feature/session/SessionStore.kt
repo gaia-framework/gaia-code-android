@@ -33,6 +33,7 @@ internal class SessionStore(
                 previous.selected?.id != v.selected?.id ||
                     previous.newTask?.targetId != v.newTask?.targetId
             if (changedTask ||
+                previous.selected?.host != v.selected?.host ||
                 previous.selected?.targetId != v.selected?.targetId ||
                 previous.access?.canReview != v.access?.canReview ||
                 (v.selected?.historyStart ?: 0) < (previous.selected?.historyStart ?: 0)
@@ -53,7 +54,14 @@ internal class SessionStore(
         }
 
     // Keep unsent follow-ups in this pairing only. Permissions and one-turn overrides never travel with them.
-    private val unsent = mutableMapOf<Pair<String, String?>, String>()
+    private data class DraftOwner(
+        val sessionId: String,
+        val targetId: String?,
+        val host: String,
+    )
+
+    private val CodeSession.draftOwner get() = DraftOwner(id, targetId, host)
+    private val unsent = mutableMapOf<DraftOwner, String>()
     private val questionDrafts = mutableMapOf<Pair<String, String?>, QuestionDrafts>()
 
     var api: WorkspaceRepository? = null
@@ -143,7 +151,7 @@ internal class SessionStore(
 
     private fun rememberPrompt() {
         val selected = ui.selected ?: return
-        if (ui.taskDraft.isNotBlank()) unsent[selected.id to selected.targetId] = ui.taskDraft
+        if (ui.taskDraft.isNotBlank()) unsent[selected.draftOwner] = ui.taskDraft
         ui.questionDrafts?.let { questionDrafts[selected.id to selected.targetId] = it }
     }
 
@@ -199,7 +207,7 @@ internal class SessionStore(
         next: CodeSession,
         verification: Checkout,
     ) {
-        val restored = if (ui.selected == null) unsent.remove(next.id to next.targetId) else null
+        val restored = if (ui.selected == null) unsent.remove(next.draftOwner) else null
         val current = if (restored == null) ui else ui.copy(taskDraft = restored)
         val updated = current.withSession(next, verification)
         if (ui.selected?.version != next.version) fileRead?.cancel()

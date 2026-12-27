@@ -21,6 +21,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
@@ -40,8 +41,10 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -805,6 +808,36 @@ class ConversationUiTest {
         compose.onNodeWithText("Basic").performClick()
         compose.onNodeWithText("Debug on").assertDoesNotExist()
         compose.runOnIdle { check(!model.state.value.allowDebug) }
+    }
+
+    @Test
+    fun quotingAReplyFocusesTheEditableDraftAfterTheQuote() {
+        summary = "Line one\n\nLine three"
+        open(finished = true)
+        val draft = compose.onNodeWithText("Follow-up instructions")
+        draft.performTextReplacement("Draft")
+        val quote = compose.onNodeWithContentDescription("Quote reply")
+        quote.performScrollTo().assertIsDisplayed().performClick()
+
+        val expected = "Draft\n\n> Line one\n> \n> Line three\n\n"
+        draft.assertIsFocused().assert(hasText(expected))
+        draft.assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(expected.length)))
+        draft.performTextInput("Next")
+        compose.runOnIdle { check(model.state.value.taskDraft == expected + "Next") }
+    }
+
+    @Test
+    fun reusingAnActivePromptStartsAnEditableQueueDraftWithoutSendingIt() {
+        open()
+        val expected = requireNotNull(model.state.value.selected).history.single().prompt
+        val reuse = compose.onNodeWithContentDescription("Reuse prompt")
+        reuse.performScrollTo().assertIsDisplayed().performClick()
+
+        val draft = compose.onNodeWithText("Queue a follow-up")
+        draft.assertIsFocused().assert(hasText(expected))
+        draft.assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(expected.length)))
+        compose.onNodeWithContentDescription("Queue follow-up").assertIsDisplayed()
+        compose.runOnIdle { check(model.state.value.taskDraft == expected && !queued) }
     }
 
     @Test fun activitySurvivesCompletionAndInspectReportsCounts() {
