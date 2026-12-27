@@ -38,6 +38,7 @@ import com.gaiaframework.code.android.core.designsystem.AppTheme
 import com.gaiaframework.code.android.core.domain.Appearance
 import com.gaiaframework.code.android.core.domain.Microphone
 import com.gaiaframework.code.android.core.domain.PcmSpeaker
+import com.gaiaframework.code.android.core.domain.PlaybackStalledException
 import com.gaiaframework.code.android.core.domain.SpeechDevice
 import com.gaiaframework.code.android.core.domain.SpeechPreferences
 import com.gaiaframework.code.android.feature.session.CallStatus
@@ -418,7 +419,7 @@ class SpeechUiTest {
         compose.waitUntil(5000) { media.samples.get() > 0 && actions.state.value.status == CallStatus.LIVE }
 
         compose.onNodeWithContentDescription("Mute").performClick()
-        compose.waitUntil(5000) { media.inputs.get() == 0 && media.pauses.get() == 1 }
+        compose.waitUntil(5000) { media.inputs.get() == 0 && media.drains.get() == 1 }
         val polls = fixture.polls.get()
         SystemClock.sleep(pauseMillis)
         check(fixture.polls.get() > polls && fixture.starts == 1 && fixture.stops == 0)
@@ -427,7 +428,7 @@ class SpeechUiTest {
         val before = media.samples.get()
         fixture.resumePlayback = true
         compose.waitUntil(5000) { media.samples.get() >= before + 3 }
-        compose.waitUntil(5000) { media.pauses.get() == 2 }
+        compose.waitUntil(5000) { media.drains.get() == 2 }
         check(actions.state.value.muted && media.outputs.get() == 1)
 
         compose.onNodeWithContentDescription("Unmute").performClick()
@@ -595,12 +596,97 @@ class SpeechUiTest {
     }
 
     @Test
+    fun aDroppedExchangeAndTwoGatewayErrorsKeepTheSameCallAndPacket() {
+        fixture.gatewayErrors = true
+        media.numberedPackets = true
+        open()
+        compose.waitUntil(5000) { !actions.state.value.loadingHistory }
+        compose.runOnIdle { actions.start() }
+        compose.waitUntil(6000) { fixture.frames.get() >= 8 && media.samples.get() > 0 }
+
+        check(actions.state.value.status == CallStatus.LIVE)
+        check(fixture.gatewayAttempts == 2 && fixture.retried)
+        check(fixture.starts == 1 && fixture.stops == 0 && media.samples.get() == 1)
+        compose.runOnIdle { actions.hangUp() }
+        compose.waitUntil(3000) { !actions.state.value.active && fixture.stops == 1 }
+        check(media.inputs.get() == 0 && media.outputs.get() == 0 && media.focus.get() == 0)
+    }
+
+    @Test
+    fun mutingThenResumingDoesNotReplayUnacknowledgedMicrophoneData() {
+        val pending = CompletableDeferred<Unit>()
+        fixture.holdDroppedPacket = pending
+        open()
+        compose.waitUntil(5000) { !actions.state.value.loadingHistory }
+        compose.runOnIdle { actions.start() }
+        compose.waitUntil(5000) { fixture.received.get() == 1 }
+
+        compose.runOnIdle {
+            actions.mute()
+            actions.mute()
+            pending.complete(Unit)
+        }
+        compose.waitUntil(5000) { !actions.state.value.active && fixture.stops == 1 }
+
+        check(fixture.received.get() == 1 && !fixture.retried)
+        check("microphone" in requireNotNull(actions.state.value.problem))
+        check(media.inputs.get() == 0 && media.outputs.get() == 0 && media.focus.get() == 0)
+    }
+
+    @Test
+    fun playbackFailureUnblocksAFullQueueAndReleasesTheMicrophone() {
+        val stalled = CompletableDeferred<Unit>()
+        media.failOutputAfter = stalled
+        fixture.bufferedSlices = 128
+        open()
+        compose.waitUntil(5000) { !actions.state.value.loadingHistory }
+        compose.runOnIdle { actions.start() }
+        compose.waitUntil(5000) { media.waitingForOutput.isCompleted && media.inputs.get() == 1 }
+
+        // Let the producer fill its 96-slice channel before failing the playback child.
+        compose.runOnIdle { stalled.complete(Unit) }
+        compose.waitUntil(5000) { !actions.state.value.active && fixture.stops == 1 }
+
+        check("audio output" in requireNotNull(actions.state.value.problem))
+        check(media.inputs.get() == 0 && media.outputs.get() == 0 && media.focus.get() == 0)
+    }
+
+    @Test
+    fun hangingUpWhileBufferedDiscardsTheUnplayedResponse() {
+        fixture.bufferedSlices = 60
+        open()
+        compose.waitUntil(5000) { !actions.state.value.loadingHistory }
+        compose.runOnIdle { actions.start() }
+        compose.waitUntil(5000) { media.samples.get() >= 3 && media.outputs.get() == 1 }
+
+        compose.runOnIdle { actions.hangUp() }
+        compose.waitUntil(2000) { !actions.state.value.active && fixture.stops == 1 }
+
+        check(media.samples.get() < 60 && media.drains.get() == 0)
+        check(media.inputs.get() == 0 && media.outputs.get() == 0 && media.focus.get() == 0)
+    }
+
+    @Test
     fun providerCloseDeliversTheLastAudioInFull() {
         fixture.remoteClose = true
         open()
         compose.waitUntil(5000) { !actions.state.value.loadingHistory }
         compose.runOnIdle { actions.start() }
         compose.waitUntil(6000) { fixture.stops == 1 && !actions.state.value.active }
+        check(media.samples.get() == 1 && media.drains.get() == 1)
+        check(media.inputs.get() == 0 && media.outputs.get() == 0 && media.focus.get() == 0)
+    }
+
+    @Test
+    fun providerErrorFinishesReceivedAudioAndReportsTheDisconnect() {
+        fixture.remoteClose = true
+        fixture.providerError = true
+        open()
+        compose.waitUntil(5000) { !actions.state.value.loadingHistory }
+        compose.runOnIdle { actions.start() }
+        compose.waitUntil(6000) { fixture.stops == 1 && !actions.state.value.active }
+
+        check("disconnected" in requireNotNull(actions.state.value.problem))
         check(media.samples.get() == 1 && media.drains.get() == 1)
         check(media.inputs.get() == 0 && media.outputs.get() == 0 && media.focus.get() == 0)
     }
@@ -670,9 +756,14 @@ private class SilentAudio(
     val finished = AtomicInteger()
     val samples = AtomicInteger()
     val drains = AtomicInteger()
-    val pauses = AtomicInteger()
 
     @Volatile var holdPlayback = false
+
+    @Volatile var numberedPackets = false
+
+    val waitingForOutput = CompletableDeferred<Unit>()
+
+    @Volatile var failOutputAfter: CompletableDeferred<Unit>? = null
 
     override fun focus(
         call: Boolean,
@@ -695,10 +786,13 @@ private class SilentAudio(
 
     override fun microphone(): Microphone {
         inputs.incrementAndGet()
+        var serial = 0
         return object : Microphone {
             override fun read(): ByteArray {
                 Thread.sleep(120)
-                return ByteArray(5760)
+                val packet = ByteArray(5760)
+                if (numberedPackets) packet[0] = (++serial).toByte()
+                return packet
             }
 
             override fun close() {
@@ -712,6 +806,11 @@ private class SilentAudio(
         outputs.incrementAndGet()
         return object : PcmSpeaker by sink {
             override suspend fun write(samples: ByteArray) {
+                failOutputAfter?.let { stalled ->
+                    waitingForOutput.complete(Unit)
+                    stalled.await()
+                    throw PlaybackStalledException()
+                }
                 sink.write(samples)
                 this@SilentAudio.samples.incrementAndGet()
             }
@@ -719,11 +818,6 @@ private class SilentAudio(
             override suspend fun drain() {
                 sink.drain()
                 this@SilentAudio.drains.incrementAndGet()
-            }
-
-            override fun pauseIfDrained() {
-                sink.pauseIfDrained()
-                this@SilentAudio.pauses.incrementAndGet()
             }
 
             override fun close() {
@@ -775,6 +869,8 @@ private class VoiceServer {
     @Volatile var saved = false
 
     @Volatile var holdResponse: CompletableDeferred<Unit>? = null
+
+    @Volatile var holdDroppedPacket: CompletableDeferred<Unit>? = null
 
     @Volatile var stops = 0
 
@@ -831,7 +927,12 @@ private class VoiceServer {
             {"provider":"azure","model":"azure/live-mini","label":"Azure/Live Mini",
             "voices":[{"id":"sky","label":"Sky"},{"id":"echo","label":"Echo"}]}"""
     var remoteClose = false
+    var providerError = false
+    var bufferedSlices = 0
+    var gatewayErrors = false
+    var gatewayAttempts = 0
     var replayed = 0
+    val received = AtomicInteger()
     val frames = AtomicInteger()
     var retried = false
     private var retry: String? = null
@@ -921,15 +1022,23 @@ private class VoiceServer {
                     val index = requireNotNull(request).getInt("sequence")
                     check(index == sequence)
                     if (request.has("pcm")) {
+                        received.incrementAndGet()
                         if (!retried && retry == null) {
                             retry = raw
+                            holdDroppedPacket?.await()
                             throw IOException("Synthetic interrupted transport")
                         }
                         if (!retried) {
                             check(retry == raw)
+                            if (gatewayErrors && gatewayAttempts < 2) {
+                                gatewayAttempts++
+                                return CodeReply(if (gatewayAttempts == 1) 502 else 503, "")
+                            }
                             retried = true
                         }
-                        check(Base64.getDecoder().decode(request.getString("pcm")).size == 5760)
+                        val packet = Base64.getDecoder().decode(request.getString("pcm"))
+                        check(packet.size == 5760)
+                        if (gatewayErrors) check(packet[0] == (frames.get() + 1).toByte())
                         frames.incrementAndGet()
                         holdResponse?.let { pending ->
                             // This transport returns even if its request was cancelled by switching tasks.
@@ -937,9 +1046,15 @@ private class VoiceServer {
                         }
                     }
                     polls.incrementAndGet()
+                    sequence++
                     val events =
                         when {
-                            sequence++ == 1 -> """{"type":"interrupted"},{"type":"audio","pcm":"AAAAAA=="},$messages"""
+                            bufferedSlices > 0 && index == 1 -> {
+                                val silence = Base64.getEncoder().encodeToString(ByteArray(bufferedSlices * 4800))
+                                """{"type":"audio","pcm":"$silence"}"""
+                            }
+                            providerError && index == 1 -> """{"type":"audio","pcm":"AAAAAA=="},{"type":"error","message":"Interrupted"}"""
+                            index == 1 -> """{"type":"interrupted"},{"type":"audio","pcm":"AAAAAA=="},$messages"""
                             resumePlayback -> {
                                 resumePlayback = false
                                 val silence = Base64.getEncoder().encodeToString(ByteArray(14400))

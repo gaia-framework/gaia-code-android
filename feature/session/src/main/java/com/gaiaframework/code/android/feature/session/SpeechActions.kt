@@ -8,6 +8,7 @@ import com.gaiaframework.code.SpeechClip
 import com.gaiaframework.code.SpeechModel
 import com.gaiaframework.code.VoiceCheckout
 import com.gaiaframework.code.VoiceMessage
+import com.gaiaframework.code.android.core.domain.PlaybackStalledException
 import com.gaiaframework.code.android.core.domain.SpeechDevice
 import com.gaiaframework.code.android.core.domain.SpeechPreferences
 import kotlinx.coroutines.CancellationException
@@ -412,6 +413,8 @@ class SpeechActions internal constructor(
         val message =
             when {
                 error is SecurityException -> "Microphone unavailable. Check Android permissions."
+                error is PlaybackStalledException -> "Call ended because audio output stopped responding. Check your speaker and try again."
+                error is VoiceInputChangedException -> "Call ended during a microphone change to protect your privacy. Start a new call."
                 status == 403 -> "Your account doesn’t have access to this speech feature."
                 status == 404 -> "Audio is unavailable for this task."
                 status == 429 -> "Speech is busy. Try again in a moment."

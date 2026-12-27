@@ -2,6 +2,7 @@ package com.gaiaframework.code.android.core.domain
 
 import com.gaiaframework.code.SpeechChoice
 import java.io.Closeable
+import java.io.IOException
 
 enum class Appearance { SYSTEM, LIGHT, DARK }
 
@@ -35,6 +36,8 @@ interface SpeechDevice {
     fun microphone(): Microphone
 }
 
+class PlaybackStalledException : IOException("Audio output stopped responding")
+
 interface PcmSpeaker : Closeable {
     /** This output only. Clearing the preference returns control to the system. */
     fun useLoudspeaker(
@@ -44,12 +47,12 @@ interface PcmSpeaker : Closeable {
 
     fun flush()
 
-    /** A quiet turn is still an active call. Only pause playback that has already drained. */
-    fun pauseIfDrained() = Unit
+    /** Time to wait for a continuation before protecting the end of this packet burst. */
+    val idleDelayMillis: Long get() = 500
 
     suspend fun write(samples: ByteArray)
 
-    /** Finish buffered samples only on an orderly remote close. Local hangup must stay immediate. */
+    /** Finish the current burst and pause. Interruption and local hangup bypass this wait. */
     suspend fun drain() = Unit
 }
 

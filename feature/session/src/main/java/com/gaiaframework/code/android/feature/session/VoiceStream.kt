@@ -1,10 +1,8 @@
 package com.gaiaframework.code.android.feature.session
 
-import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeSpeech
 import com.gaiaframework.code.SpeechChoice
 import com.gaiaframework.code.VoiceMessage
-import com.gaiaframework.code.VoiceResponse
 import com.gaiaframework.code.VoiceTask
 import com.gaiaframework.code.android.core.domain.PcmSpeaker
 import com.gaiaframework.code.android.core.domain.SpeechDevice
@@ -36,8 +34,18 @@ internal class VoiceStream(
     private val onTask: (String) -> Unit,
     private val onTranscript: (VoiceMessage) -> Unit,
 ) {
-    private val capture = MutableStateFlow(false)
-    private val microphone = Channel<ByteArray>(3, BufferOverflow.DROP_OLDEST)
+    private class Capture
+
+    private class Packet(
+        val capture: Capture,
+        val bytes: ByteArray,
+    )
+
+    private val capture = MutableStateFlow<Capture?>(null)
+
+    // Ten 120 ms packets absorb the short retry window. Keep latency and memory
+    // bounded if the provider stalls for longer, and purge the queue on mute.
+    private val microphone = Channel<Packet>(10, BufferOverflow.DROP_OLDEST)
     private var ready = false
     private var muted = false
     private var playback: PcmSpeaker? = null
@@ -53,11 +61,15 @@ internal class VoiceStream(
     }
 
     private fun updateCapture() {
-        capture.value = ready && !muted
-        if (!capture.value) {
-            while (microphone.tryReceive().isSuccess) {
-                // Discard audio captured before mute.
-            }
+        if (ready && !muted) {
+            // A quick mute and unmute must invalidate both in-flight reads and scheduled retries.
+            if (capture.value == null) capture.value = Capture()
+            return
+        }
+
+        capture.value = null
+        while (microphone.tryReceive().isSuccess) {
+            // Discard audio captured before mute.
         }
     }
 
@@ -98,8 +110,8 @@ internal class VoiceStream(
             next =
                 select {
                     output.onReceiveCatching { it }
-                    onTimeout(500) {
-                        speaker.pauseIfDrained()
+                    onTimeout(speaker.idleDelayMillis) {
+                        speaker.drain()
                         output.receiveCatching()
                     }
                 }
@@ -114,14 +126,14 @@ internal class VoiceStream(
             val output = Channel<ByteArray>(96)
             val input =
                 launch {
-                    capture.collectLatest { enabled ->
-                        if (enabled) {
+                    capture.collectLatest { active ->
+                        if (active != null) {
                             withContext(Dispatchers.IO) {
                                 device.microphone().use { recorder ->
-                                    while (capture.value && currentCoroutineContext().isActive) {
+                                    while (capture.value === active && currentCoroutineContext().isActive) {
                                         val bytes = recorder.read()
                                         currentCoroutineContext().ensureActive()
-                                        if (capture.value) microphone.trySend(bytes)
+                                        if (capture.value === active) microphone.trySend(Packet(active, bytes))
                                     }
                                 }
                             }
@@ -133,7 +145,8 @@ internal class VoiceStream(
                     device.speaker().use { speaker ->
                         playback = speaker
                         try {
-                            playOutput(speaker, output)
+                            // Audio deadlines should not depend on Compose layout or rendering.
+                            withContext(Dispatchers.IO) { playOutput(speaker, output) }
                         } finally {
                             playback = null
                         }
@@ -142,9 +155,10 @@ internal class VoiceStream(
             var sequence = 0L
             try {
                 while (isActive) {
-                    val bytes = if (capture.value) withTimeoutOrNull(200) { microphone.receive() } else null
-                    val pcm = if (bytes != null && capture.value) Base64.getEncoder().encodeToString(bytes) else null
-                    val response = exchange(id, sequence++, pcm)
+                    val packet = if (capture.value != null) withTimeoutOrNull(200) { microphone.receive() } else null
+                    val current = packet?.takeIf { it.capture === capture.value }
+                    val pcm = current?.let { Base64.getEncoder().encodeToString(it.bytes) }
+                    val response = api.exchangeWithRecovery(id, sequence++, pcm) { current?.capture === capture.value }
                     // A transport can finish an exchange after hangup or a change of task.
                     currentCoroutineContext().ensureActive()
                     response.sessionId?.takeIf(String::isNotBlank)?.let(onTask)
@@ -153,6 +167,7 @@ internal class VoiceStream(
                         onReady(ready)
                         updateCapture()
                     }
+                    var providerFailed = false
                     for (event in response.events) {
                         when (event.type) {
                             "audio" -> {
@@ -169,38 +184,25 @@ internal class VoiceStream(
                                 output.send(ByteArray(0))
                             }
                             "transcript" -> event.transcript()?.let(onTranscript)
-                            "error" -> throw IOException("Voice provider unavailable")
+                            "error" -> providerFailed = true
                         }
                     }
-                    if (response.closed) {
-                        // A final exchange can contain audio. Let the speaker consume it before disposal.
+                    if (response.closed || providerFailed) {
+                        // A terminal error can share the last batch with playable audio.
+                        // Release the microphone now, but finish the reply unless the user hangs up.
                         input.cancel()
                         output.close()
                         play.join()
+                        if (providerFailed) throw IOException("Voice provider unavailable")
                         break
                     }
-                    if (!capture.value) delay(200)
+                    if (capture.value == null) delay(200)
                 }
             } finally {
                 input.cancel()
                 play.cancel()
                 microphone.cancel()
                 output.cancel()
-            }
-        }
-
-    private suspend fun exchange(
-        id: String,
-        sequence: Long,
-        pcm: String?,
-    ): VoiceResponse =
-        withTimeout(10_000) {
-            try {
-                api.exchange(id, sequence, pcm)
-            } catch (error: IOException) {
-                if (error is CodeFailure) throw error
-                currentCoroutineContext().ensureActive()
-                api.exchange(id, sequence, pcm)
             }
         }
 }
