@@ -1,0 +1,23 @@
+workflow: GitFlow/v1
+calculation:
+  # Release tags use a v prefix. The optional prefix also lets GitVersion read the
+  # version from release/X.Y.Z branch names and their merge messages.
+  tag-prefix: '[vV]?'
+  branches:
+    main:
+      mode: ContinuousDeployment
+    feature:
+      regex: '^features?[/-](?<BranchName>.+)'
+    develop:
+      label: alpha
+    release:
+      label: beta
+      mode: ContinuousDelivery
+      source-branches:
+        - develop
+        - main
+    hotfix:
+      label: beta
+      mode: ContinuousDelivery
+      source-branches:
+        - main

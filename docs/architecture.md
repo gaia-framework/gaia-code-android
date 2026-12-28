@@ -1,6 +1,43 @@
 # Android architecture
 
-The [module catalog](README.md#architecture) lists the eleven Gradle modules and their owners. Keep the two application entry points narrow. `MainActivity` supplies implementation dependencies and `CodeApp` collects state with the activity lifecycle. The handoff activity checks the source before routing a request.
+The application uses Kotlin, Jetpack Compose and MVVM. The [build guide](development.md) explains how to resolve the Kotlin SDK independently of the Assistant application.
+
+## Modules
+
+`MainActivity` constructs the two
+view models and injects the connection factory and encrypted preference
+store. `CodeApp` collects their state with the activity lifecycle and routes
+an authorized Android handoff. The Android Assistant and this app can be
+built and installed independently.
+
+| Module | Responsibility |
+| --- | --- |
+| `:app` | Activity entry points, signature checks, lifecycle binding and integration tests |
+| `:core:model` | JVM types for files, paging, terminal leases and paired grants alongside the versioned Kotlin SDK |
+| `:core:domain` | JVM interfaces for workspace operations, connection creation and device storage |
+| `:core:data` | OkHttp transport, file decoding, SDK adapter, Android Keystore and navigation preferences |
+| `:core:designsystem` | Theme, toolbar buttons, captions and confirmation dialogs |
+| `:feature:auth` | Pairing form, server selection, opt-in and safe resume selection |
+| `:feature:session` | Workbench state, snapshot reconciliation, access checks and action handlers |
+| `:feature:tasks` | Session navigation, projects, linked tasks, task creation, history, follow-ups, side questions, routines and CI |
+| `:feature:review` | Diff rendering, hunk controls, approval and interrupted checkout recovery |
+| `:feature:editor` | Paged repository search, file editor and remote terminal |
+| `:feature:workbench` | Adaptive navigation, tabs, foreground polling and unsaved-change dialogs |
+
+`PairingViewModel` retains the server and opt-in selection. The one-time
+code stays in the screen and clears on pause. A saved selection can resume
+only on the same server, after a fresh authorization check. An incoming
+handoff takes precedence over that selection.
+
+`WorkbenchViewModel` exposes a read-only `StateFlow<WorkbenchState>`.
+Its pairing, navigation, linked task, task, review and editor handlers share one
+session store and the view model's coroutine scope. The store accepts one
+operation at a time. A paired rerun submits two independent checks within
+one operation. Search cancels superseded reads. Polling observes server
+state without resubmitting commands. The snapshot reducer rejects stale or
+unrelated revisions and keeps unsaved text attached to its original revision.
+The feature modules depend on the domain contracts through the session
+module. Only the app assembles the concrete HTTP and storage adapters.
 
 ## Conversation
 
@@ -163,15 +200,6 @@ chat, linked handoffs and routines never copy session permissions.
 Revocation sends only two false flags and the displayed task version.
 A conflict refreshes the task without replaying the decision.
 
-The opt-in Android test `LiveSessionAccessUiTest` requires an isolated debug
-package, a disposable loopback lab on the `sessionAccessPort` runner argument,
-and a temporary lab grant in the app’s private cache. The runner reads and
-deletes the cache file before connecting. The fixture must expose a single
-interactive synthetic target with `code_workspace` as its only eligible tool.
-The test creates a read-only request, verifies an automatic approval and
-checks the saved permissions are gone after revoking. The harness signs
-out the disposable pairing in its cleanup path.
-
 The activity disclosure inserts public reasoning summaries in their server
 order. A count belongs to one run. The inspector and timeline save their
 open state independently. The elapsed timer updates only the turn header.
@@ -260,14 +288,35 @@ sibling Android Kotlin module. The standalone SDK build reads the same
 version catalog and source files as the Assistant’s `:sdk:code` project.
 Its output directory is separate so both applications can build at once.
 Explicit `pilotRepo` builds consume the local Maven publication instead.
-See the README for checkout layout and path overrides.
+See [Development](development.md) for checkout layout and path overrides.
+
+### SDK and managed workspace boundaries
+
+The sibling Android repository’s `:sdk:code` module owns the Kotlin wire
+types and validation for the Debug Adapter Protocol (DAP) and rebase plans.
+The app’s `HttpWorkspace` sends `DebugRequest` payloads only for a shell
+advertising `dap: true`. It verifies that each action advances the sequence
+on the same lease and revision. `DebugActions` uses a read to reconcile a
+lost response. The controls use structured snapshots from actions and reads,
+without parsing terminal output or sending debugger commands as shell text.
+The host advertises installed adapters with runtime IDs, supported file
+extensions, run or test modes and feature flags. A legacy DAP lease with no
+catalog offers Node.js and Python. An empty catalog offers no launches.
+Android packages no debugger, compiler or browser engine.
+
+The SDK’s `CodeClient` requires the rebase capability and a clean, unpublished
+managed task. `RebasePlan` pins the task version, review revision, head,
+base and target. `RebaseActions` retains conflict choices across preview
+rounds. Only a ready preview with a changed target can reach the separate
+approval step. The host validates the plan again before rewriting the task
+branch. The Android app never pushes that branch as part of a rebase.
 
 ## Dependency direction
 
-- [app](app) wires the SDK adapter, storage and feature view models. The Assistant is a separate installation.
-- [core:model](core/model) holds values. [core:domain](core/domain) defines workspace and device storage contracts. [core:data](core/data) implements them. Keep transport and Keystore access out of composables.
-- [core:designsystem](core/designsystem) owns shared presentation. [feature:workbench](feature/workbench) composes the [tasks](feature/tasks), [review](feature/review) and [editor](feature/editor) surfaces for phone and larger windows.
-- [feature:auth](feature/auth) owns pairing UI. [feature:session](feature/session) coordinates state and workspace actions. Neither a project label nor a deep link confers access.
+- [app](../app) wires the SDK adapter, storage and feature view models. The Assistant is a separate installation.
+- [core:model](../core/model) holds values. [core:domain](../core/domain) defines workspace and device storage contracts. [core:data](../core/data) implements them. Keep transport and Keystore access out of composables.
+- [core:designsystem](../core/designsystem) owns shared presentation. [feature:workbench](../feature/workbench) composes the [tasks](../feature/tasks), [review](../feature/review) and [editor](../feature/editor) surfaces for phone and larger windows.
+- [feature:auth](../feature/auth) owns pairing UI. [feature:session](../feature/session) coordinates state and workspace actions. Neither a project label nor a deep link confers access.
 
 ## Linked reviews
 
@@ -361,5 +410,3 @@ reach the apply endpoint. A task version change invalidates the plan.
 3. Render immutable state in Compose. Send user intent back to the view model. Rotation and resize may rebuild UI without repeating a submission.
 4. Handle session changes before updating the visible task. Keep a typed pairing code ephemeral. Recheck authorization on resume before displaying private data. A rejected handoff must issue no task detail request.
 5. Test state with an injected adapter and exercise the public entry point in instrumented tests. Check narrow windows, tablet resizing, background completion, process restart, wrong account and revocation. Use synthetic repositories for scale tests.
-
-See [the build guide](README.md) for producing the companion Kotlin SDK from the Android Assistant checkout and running the verification tasks.

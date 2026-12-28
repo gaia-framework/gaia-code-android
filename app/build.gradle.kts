@@ -4,6 +4,19 @@ plugins {
     alias(libs.plugins.ktlint)
 }
 
+val appVersion = providers.gradleProperty("gaiaVersionName").get()
+
+// Reserve three decimal digits each for minor and patch to preserve Android update ordering.
+fun versionCodeFor(version: String): Int {
+    val match =
+        Regex("""(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})""").matchEntire(version)
+            ?: throw GradleException("gaiaVersionName must be MAJOR.MINOR.PATCH with parts below 1000")
+    val (major, minor, patch) = match.destructured
+    val code = major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt()
+    require(code > 0) { "gaiaVersionName must be greater than 0.0.0" }
+    return code
+}
+
 android {
     namespace = "com.gaiaframework.code.android"
     compileSdk = 37
@@ -11,8 +24,8 @@ android {
         applicationId = "com.gaiaframework.code.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0-local"
+        versionCode = versionCodeFor(appVersion)
+        versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {

@@ -1,0 +1,138 @@
+name: Release
+
+# Pushes to release/X.Y.Z or hotfix/X.Y.Z check the version early. Merging that branch
+# into main with a merge commit verifies the version, builds the release, tags vX.Y.Z
+# and creates the GitHub Release. Releases are source-only: no APK is attached, and
+# the workflow needs no secrets or repository variables.
+on:
+  push:
+    branches: ['release/*', 'hotfix/*']
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Verify the release version
+    # Only the upstream repository releases; forks build and test through CI instead.
+    # Stable releases need a release or hotfix PR from this repository merged into main.
+    if: >-
+      github.repository == 'gaia-framework/gaia-code-android' && !github.event.repository.fork &&
+      (github.event_name == 'push' ||
+       (github.event.pull_request.merged &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      channel: ${{ steps.version.outputs.channel }}
+      tag: ${{ steps.version.outputs.tag }}
+      revision: ${{ steps.version.outputs.revision }}
+    env:
+      RELEASE_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+      BRANCH_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+    steps:
+      - name: Check out the exact release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the .NET SDK for GitVersion
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install GitVersion
+        uses: gittools/actions/gitversion/setup@389fe43e6b0189b98c40c43553070ac029304635 # v5.0.0
+        with:
+          versionSpec: '7.0.1'
+
+      - name: Calculate and verify the version
+        id: version
+        run: |
+          export GITVERSION="$GITVERSION_PATH/dotnet-gitversion"
+          bash .github/scripts/release-version.sh "$RELEASE_BRANCH" "$BRANCH_SHA" ${MERGE_SHA:+"$MERGE_SHA"}
+          echo "revision=${MERGE_SHA:-$BRANCH_SHA}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build the release
+    needs: version
+    if: needs.version.outputs.channel == 'latest'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.version.outputs.revision }}
+          persist-credentials: false
+      - uses: ./.github/actions/android
+      - name: Build and verify the unsigned release APK
+        run: |
+          bash gradlew --no-daemon --stacktrace -PpilotSdk="$GITHUB_WORKSPACE/.sdk-source/sdk/code" :app:assembleRelease
+          bash .github/scripts/verify-apk.sh "$VERSION"
+
+  github-release:
+    name: Tag and create the GitHub Release
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.version }}
+      REVISION: ${{ needs.version.outputs.revision }}
+      BUILD_GUIDE: ${{ github.server_url }}/${{ github.repository }}/tree/${{ needs.version.outputs.revision }}#build
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.revision }}
+          persist-credentials: false
+
+      - name: Write the release notes from the changelog
+        run: bash .github/scripts/release-notes.sh "$VERSION" "$BUILD_GUIDE" > "$RUNNER_TEMP/notes.md"
+
+      - name: Create the tag and release at the merge commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")
+          if [[ -n "$tagged" && "$tagged" != "$REVISION" ]]; then
+            echo "::error::$TAG already exists at $tagged, not $REVISION" >&2
+            exit 1
+          fi
+          if gh release view "$TAG" --json isDraft,isPrerelease > "$RUNNER_TEMP/existing-release.json" 2>/dev/null; then
+            if [[ -z "$tagged" ]] || ! jq -e '(.isDraft or .isPrerelease) | not' "$RUNNER_TEMP/existing-release.json" >/dev/null; then
+              echo "::error::Inspect the existing release and tag for $TAG before retrying." >&2
+              exit 1
+            fi
+            echo "$TAG already has a GitHub Release."
+            exit 0
+          fi
+          gh release create "$TAG" --target "$REVISION" --title "GAIA Code for Android $TAG" --notes-file "$RUNNER_TEMP/notes.md"
+
+  sync-develop:
+    needs: github-release
+    if: github.event_name == 'pull_request' && github.event.pull_request.merged
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: gaia-framework/.github/.github/workflows/sync-release.yml@857a29848d566ed737126f5d39b10b83fc7e8132
+    with:
+      source-branch: main
+      target-branch: develop
