@@ -3,8 +3,8 @@ package com.gaiaframework.code.android.feature.auth
 import androidx.lifecycle.ViewModel
 import com.gaiaframework.code.android.core.domain.GrantVault
 import com.gaiaframework.code.android.core.domain.WorkspaceConnections
-import com.gaiaframework.code.android.feature.session.PairingActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.connection.PairingActions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 

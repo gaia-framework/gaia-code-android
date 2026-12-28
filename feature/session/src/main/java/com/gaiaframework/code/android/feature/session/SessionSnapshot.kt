@@ -5,6 +5,8 @@ import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ReviewScope
 import com.gaiaframework.code.android.core.model.FileBrowser
+import com.gaiaframework.code.android.feature.session.conversation.QuestionDrafts
+import com.gaiaframework.code.android.feature.session.conversation.receipt
 import com.gaiaframework.code.android.feature.session.media.ids
 import com.gaiaframework.code.canInspectCi
 import com.gaiaframework.code.sameWorkAs

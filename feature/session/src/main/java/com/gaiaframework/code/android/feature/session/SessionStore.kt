@@ -9,7 +9,15 @@ import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.core.model.DebugLaunch
 import com.gaiaframework.code.android.feature.session.agents.AgentInspector
 import com.gaiaframework.code.android.feature.session.browser.BrowserController
+import com.gaiaframework.code.android.feature.session.connection.PairingLifetime
+import com.gaiaframework.code.android.feature.session.connection.RECONNECT
+import com.gaiaframework.code.android.feature.session.conversation.QuestionDrafts
+import com.gaiaframework.code.android.feature.session.conversation.QuestionRecovery
+import com.gaiaframework.code.android.feature.session.conversation.TurnHistory
+import com.gaiaframework.code.android.feature.session.editor.DraftRecovery
+import com.gaiaframework.code.android.feature.session.editor.draftTarget
 import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
+import com.gaiaframework.code.android.feature.session.speech.SpeechActions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job

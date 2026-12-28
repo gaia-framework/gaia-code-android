@@ -46,7 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gaiaframework.code.RunAgent
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.feature.session.agents.AgentInspector
-import com.gaiaframework.code.android.feature.tasks.dateTime
+import com.gaiaframework.code.android.feature.tasks.activity.dateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 

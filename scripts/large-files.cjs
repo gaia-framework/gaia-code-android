@@ -58,7 +58,7 @@ async function main() {
     adb('reverse','--no-rebind',address,address)
     bound = true
     const {stdout} = await promisify(execFile)('adb',['-s',serial,'shell','am','instrument','-w','-e','class',
-      app+'.FileNavigationTest','-e','peerPort',port,app+'.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:90000})
+      app+'.editor.FileNavigationTest','-e','peerPort',port,app+'.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:90000})
     console.log({paths:files.length,reads,searched,opens,rejected,invalid})
     if (!stdout.includes('OK (1 test)') || invalid || !searched || !rejected || opens !== 1) {
       console.log(stdout.slice(0,1000))

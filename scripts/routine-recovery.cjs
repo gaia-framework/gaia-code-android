@@ -69,7 +69,7 @@ async function main() {
   let bound=false
   async function instrument(method) {
     const {stdout}=await promisify(execFile)('adb',['-s',serial,'shell','am','instrument','-w','-e','class',
-      app+'.PairingTest#'+method,'-e','authPort',port,'-e','nonce',nonce,'-e','recovery','true',
+      app+'.connection.PairingTest#'+method,'-e','authPort',port,'-e','nonce',nonce,'-e','recovery','true',
       app+'.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:90000})
     if(!stdout.includes('OK (1 test)')){
       console.error('Failure',method,stdout.match(/PairingTest\.kt:\d+/g)??[])

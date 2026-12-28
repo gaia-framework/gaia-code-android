@@ -1,0 +1,188 @@
+package com.gaiaframework.code.android.feature.tasks.activity
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import com.gaiaframework.code.android.core.designsystem.CopyText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.commonmark.node.Code
+import org.commonmark.node.Document
+import org.commonmark.node.FencedCodeBlock
+import org.commonmark.node.Heading
+import org.commonmark.node.Node
+import org.commonmark.node.Paragraph
+import org.commonmark.node.StrongEmphasis
+import org.commonmark.parser.IncludeSourceSpans
+import org.commonmark.parser.Parser
+
+internal data class AnswerPart(
+    val text: String,
+    val code: Boolean = false,
+    val block: Boolean = false,
+    val strong: Boolean = false,
+)
+
+private val answerParser by lazy {
+    Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
+}
+
+// CommonMark's literal normalizes newlines and strips indentation. Display and copy the
+// original body instead, omitting only the line break that introduces the closing fence.
+private fun FencedCodeBlock.sourceBody(source: String): String? {
+    if (parent !is Document || closingFenceLength == null || sourceSpans.size < 2) return null
+
+    val opening = sourceSpans.first()
+    val ending = sourceSpans.last()
+    var start = opening.inputIndex + opening.length
+    var end = ending.inputIndex
+    if (start >= end || end > source.length) return null
+
+    if (source[start] == '\r') start++
+    if (start < end && source[start] == '\n') start++
+    if (end > start && source[end - 1] == '\n') end--
+    if (end > start && source[end - 1] == '\r') end--
+
+    return source.substring(start, end)
+}
+
+private fun String.hasAnswerMarkup() = '`' in this || "~~~" in this || "**" in this || "__" in this
+
+// Render simple labels such as **Scope:**. Keep complex or multiline emphasis intact
+// instead of flattening nested code, links or other markup into a partial label.
+private fun StrongEmphasis.label(source: String): AnswerPart? {
+    if (parent !is Paragraph && parent !is Heading) return null
+    val text = firstChild as? org.commonmark.node.Text ?: return null
+    if (text !== lastChild) return null
+
+    val span = sourceSpans.singleOrNull() ?: return null
+    val start = span.inputIndex
+    val end = start + span.length
+    if (span.length <= 4 || start < 0 || end > source.length) return null
+
+    val marker = source.substring(start, start + 2)
+    if ((marker != "**" && marker != "__") || !source.startsWith(marker, end - 2)) return null
+    return AnswerPart(source.substring(start + 2, end - 2), strong = true)
+}
+
+// Use source offsets so a repeated string or an escaped delimiter cannot target the wrong text.
+internal fun answerParts(source: String): List<AnswerPart> {
+    if (!source.hasAnswerMarkup()) return listOf(AnswerPart(source))
+    val result = mutableListOf<AnswerPart>()
+    val document = answerParser.parse(source)
+    var cursor = 0
+    var node: Node? = document.firstChild
+
+    while (node != null) {
+        val part =
+            when {
+                node is Code -> AnswerPart(node.literal, code = true)
+                node is FencedCodeBlock -> node.sourceBody(source)?.let { AnswerPart(it, code = true, block = true) }
+                node is StrongEmphasis -> node.label(source)
+                else -> null
+            }
+
+        if (part != null && node.sourceSpans.isNotEmpty()) {
+            val start = node.sourceSpans.first().inputIndex
+            val last = node.sourceSpans.last()
+            if (cursor < start) result += AnswerPart(source.substring(cursor, start))
+            result += part
+            cursor = last.inputIndex + last.length
+        }
+
+        if (node !is StrongEmphasis && node.firstChild != null) {
+            node = node.firstChild
+        } else {
+            while (node != null && node.next == null) node = node.parent
+            node = node?.next
+        }
+    }
+
+    if (cursor < source.length) result += AnswerPart(source.substring(cursor))
+    return result
+}
+
+@Composable
+internal fun AnswerText(
+    source: String,
+    style: TextStyle,
+) {
+    if (!source.hasAnswerMarkup()) {
+        Text(source, style = style)
+        return
+    }
+    val plain = remember(source) { listOf(AnswerPart(source)) }
+    var parts by remember(source) { mutableStateOf(plain) }
+    LaunchedEffect(source) {
+        parts = withContext(Dispatchers.Default) { runCatching { answerParts(source) }.getOrDefault(plain) }
+    }
+    val background = MaterialTheme.colorScheme.surfaceContainerHigh
+    val inline = SpanStyle(fontFamily = FontFamily.Monospace, background = background)
+    val strong = SpanStyle(fontWeight = FontWeight.Bold)
+    Column {
+        var start = 0
+        for (end in 0..parts.size) {
+            if (end < parts.size && !parts[end].block) continue
+            if (end > start) {
+                val prose =
+                    buildAnnotatedString {
+                        for (i in start until end) {
+                            val part = parts[i]
+                            if (part.code) {
+                                withStyle(inline) { append(part.text) }
+                            } else if (part.strong) {
+                                withStyle(strong) { append(part.text) }
+                            } else {
+                                var text = part.text
+                                if (i == start && start > 0) text = text.trimStart('\r', '\n')
+                                if (i == end - 1 && end < parts.size) text = text.trimEnd('\r', '\n')
+                                append(text)
+                            }
+                        }
+                    }
+                if (prose.isNotEmpty()) Text(prose, style = style)
+            }
+            if (end < parts.size) CodeSample(parts[end].text)
+            start = end + 1
+        }
+    }
+}
+
+@Composable
+private fun CodeSample(text: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                text,
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(12.dp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            )
+
+            if (text.isNotEmpty()) CopyText("Copy code", text, "Code copied")
+        }
+    }
+}

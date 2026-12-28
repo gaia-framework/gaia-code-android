@@ -25,10 +25,10 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gaiaframework.code.android.BuildConfig
-import com.gaiaframework.code.android.core.data.CodeHttp
-import com.gaiaframework.code.android.core.data.HttpConnections
-import com.gaiaframework.code.android.core.data.HttpWorkspace
-import com.gaiaframework.code.android.core.data.endpoint
+import com.gaiaframework.code.android.core.data.network.CodeHttp
+import com.gaiaframework.code.android.core.data.network.HttpConnections
+import com.gaiaframework.code.android.core.data.network.HttpWorkspace
+import com.gaiaframework.code.android.core.data.network.endpoint
 import com.gaiaframework.code.android.core.designsystem.AppTheme
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.workbench.Workbench

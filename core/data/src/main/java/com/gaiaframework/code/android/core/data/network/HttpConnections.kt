@@ -1,0 +1,33 @@
+package com.gaiaframework.code.android.core.data.network
+
+import com.gaiaframework.code.CodeSessions
+import com.gaiaframework.code.android.core.domain.WorkspaceConnections
+import com.gaiaframework.code.android.core.domain.WorkspaceRepository
+import com.gaiaframework.code.android.core.model.Grant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+object HttpConnections : WorkspaceConnections {
+    override fun normalize(server: String): String = endpoint(server).toString()
+
+    override fun open(
+        server: String,
+        grant: Grant?,
+    ): WorkspaceRepository {
+        val workspace = HttpWorkspace(CodeHttp(endpoint(server), grant?.token))
+        return object : WorkspaceRepository by workspace {
+            override val sessions = SessionReads(workspace.sessions)
+        }
+    }
+}
+
+/** OkHttp reads bytes asynchronously. The SDK then decodes JSON and assembles pages in the caller's context. */
+internal class SessionReads(
+    private val client: CodeSessions,
+) : CodeSessions by client {
+    override suspend fun sessions() = withContext(Dispatchers.Default) { client.sessions() }
+
+    override suspend fun projects() = withContext(Dispatchers.Default) { client.projects() }
+
+    override suspend fun detail(id: String) = withContext(Dispatchers.Default) { client.detail(id) }
+}

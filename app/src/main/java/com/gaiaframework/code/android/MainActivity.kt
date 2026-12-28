@@ -12,9 +12,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.gaiaframework.code.android.core.data.AndroidSpeechDevice
-import com.gaiaframework.code.android.core.data.GrantStore
-import com.gaiaframework.code.android.core.data.HttpConnections
+import com.gaiaframework.code.android.core.data.network.HttpConnections
+import com.gaiaframework.code.android.core.data.speech.AndroidSpeechDevice
+import com.gaiaframework.code.android.core.data.storage.GrantStore
 import com.gaiaframework.code.android.core.designsystem.AppTheme
 import com.gaiaframework.code.android.core.domain.Appearance
 import com.gaiaframework.code.android.feature.auth.PairingViewModel

@@ -33,8 +33,8 @@ import com.gaiaframework.code.agents.AgentRole
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.feature.session.agents.AgentPanel
 import com.gaiaframework.code.android.feature.session.agents.TranscriptRequest
-import com.gaiaframework.code.android.feature.tasks.AnswerText
-import com.gaiaframework.code.android.feature.tasks.dateTime
+import com.gaiaframework.code.android.feature.tasks.activity.AnswerText
+import com.gaiaframework.code.android.feature.tasks.activity.dateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 

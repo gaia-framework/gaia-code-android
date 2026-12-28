@@ -31,11 +31,18 @@ import com.gaiaframework.code.CodeDecision
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ReviewScope
 import com.gaiaframework.code.android.core.designsystem.Caption
-import com.gaiaframework.code.android.feature.session.ReviewActions
+import com.gaiaframework.code.android.feature.review.diff.DiffOptions
+import com.gaiaframework.code.android.feature.review.diff.DiffSettings
+import com.gaiaframework.code.android.feature.review.diff.PatchView
+import com.gaiaframework.code.android.feature.review.diff.RangePicker
+import com.gaiaframework.code.android.feature.review.diff.diffSaver
+import com.gaiaframework.code.android.feature.review.recovery.RebaseDialog
+import com.gaiaframework.code.android.feature.review.recovery.RecoveryDecision
 import com.gaiaframework.code.android.feature.session.WorkbenchState
-import com.gaiaframework.code.android.feature.session.canRebase
-import com.gaiaframework.code.android.feature.session.canStage
-import com.gaiaframework.code.android.feature.session.hunks
+import com.gaiaframework.code.android.feature.session.review.ReviewActions
+import com.gaiaframework.code.android.feature.session.review.canRebase
+import com.gaiaframework.code.android.feature.session.review.canStage
+import com.gaiaframework.code.android.feature.session.review.hunks
 import com.gaiaframework.code.patches
 
 @Composable fun Changes(

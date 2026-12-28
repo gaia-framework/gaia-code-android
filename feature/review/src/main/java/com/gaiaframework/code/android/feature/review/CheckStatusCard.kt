@@ -28,11 +28,11 @@ import com.gaiaframework.code.CodeDecision
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ReviewScope
 import com.gaiaframework.code.android.core.designsystem.Caption
-import com.gaiaframework.code.android.feature.session.CheckOutcome
-import com.gaiaframework.code.android.feature.session.CheckReport
-import com.gaiaframework.code.android.feature.session.ReviewActions
 import com.gaiaframework.code.android.feature.session.WorkbenchState
-import com.gaiaframework.code.android.feature.session.resultLabel
+import com.gaiaframework.code.android.feature.session.checks.CheckOutcome
+import com.gaiaframework.code.android.feature.session.checks.CheckReport
+import com.gaiaframework.code.android.feature.session.checks.resultLabel
+import com.gaiaframework.code.android.feature.session.review.ReviewActions
 
 @Composable fun CheckStatusCard(
     ui: WorkbenchState,

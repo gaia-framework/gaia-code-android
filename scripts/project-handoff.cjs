@@ -60,7 +60,7 @@ async function main() {
     const data = { sessionId, name, projectId, version: session.version, revision: session.review.revision, token }
     adb(['shell', '-T', "run-as " + app + " sh -c 'umask 077; mkdir -p cache && cat > cache/project-handoff'"], JSON.stringify(data))
     const result = adb([
-      'shell', 'am', 'instrument', '-w', '-e', 'class', 'com.gaiaframework.code.android.ProjectHandoffUiTest',
+      'shell', 'am', 'instrument', '-w', '-e', 'class', 'com.gaiaframework.code.android.projects.ProjectHandoffUiTest',
       '-e', 'qaProjectPort', port, app + '.test/androidx.test.runner.AndroidJUnitRunner'
     ])
     if (!result.includes('OK (1 test)')) {

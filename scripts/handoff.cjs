@@ -85,7 +85,7 @@ async function main() {
     bound = true
     shell('input','keyevent','KEYCODE_WAKEUP')
     shell('wm','dismiss-keyguard')
-    await run('shell','am','instrument','-w','-e','class',app+'.PairingTest#optIn',
+    await run('shell','am','instrument','-w','-e','class',app+'.connection.PairingTest#optIn',
       '-e','nonce',nonce,'-e','authPort',port,app+'.test/androidx.test.runner.AndroidJUnitRunner')
     shell('am','force-stop',app)
     await open()

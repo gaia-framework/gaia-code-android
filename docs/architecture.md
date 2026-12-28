@@ -39,6 +39,21 @@ unrelated revisions and keeps unsaved text attached to its original revision.
 The feature modules depend on the domain contracts through the session
 module. Only the app assembles the concrete HTTP and storage adapters.
 
+## Source layout
+
+Each module uses Kotlin packages beneath its namespace. The workbench state,
+store and ViewModel are the entry points in `feature:session`. Open the related
+packages for `conversation`, `projects`, `checks`, `connection`, `review`,
+`editor`, `browser`, `agents`, `media` or `speech` when changing how an action
+updates state. The corresponding Compose surfaces are in `feature:tasks`,
+`feature:editor` and `feature:review`. The shared remote browser and live app
+preview have separate `browser` and `preview` packages.
+
+`core:data` separates the network adapter, encrypted storage and speech
+device. Module tests follow their feature packages. Cross-module unit and
+device tests live under `app/src/test` and `app/src/androidTest`, grouped by
+workflow with reusable test scaffolding in `fixtures`.
+
 ## Conversation
 
 ### Attachments

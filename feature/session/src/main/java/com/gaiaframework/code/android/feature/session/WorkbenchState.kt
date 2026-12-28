@@ -19,15 +19,21 @@ import com.gaiaframework.code.android.core.model.Exchange
 import com.gaiaframework.code.android.core.model.FileBrowser
 import com.gaiaframework.code.android.core.model.Shell
 import com.gaiaframework.code.android.core.model.Source
+import com.gaiaframework.code.android.feature.session.conversation.QuestionDrafts
+import com.gaiaframework.code.android.feature.session.editor.DraftStorage
+import com.gaiaframework.code.android.feature.session.editor.FileEdit
+import com.gaiaframework.code.android.feature.session.editor.GuestReport
+import com.gaiaframework.code.android.feature.session.editor.ReadingPosition
 import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
 import com.gaiaframework.code.android.feature.session.media.UploadProgress
-import com.gaiaframework.code.android.feature.session.media.ids
+import com.gaiaframework.code.android.feature.session.projects.LinkedTasks
+import com.gaiaframework.code.android.feature.session.projects.WorkflowEditor
+import com.gaiaframework.code.android.feature.session.review.RebaseReview
 import com.gaiaframework.code.browser.supportsBrowser
 import com.gaiaframework.code.browser.workspacePreviewReady
 import com.gaiaframework.code.extensions
 import com.gaiaframework.code.managed
 import java.time.Instant
-import java.util.UUID
 
 enum class Panel(
     val title: String,
@@ -47,35 +53,6 @@ data class RestoreDecision(
     val checkpoint: String,
     val preview: CodeReview,
 )
-
-data class NewTask(
-    val targetId: String,
-    val model: String?,
-    val prompt: String = "",
-    val attempted: CodeCommand.Start? = null,
-    val allowDebug: Boolean = false,
-    val reasoningEffort: String? = null,
-    val permissions: SessionPermissions = SessionPermissions.Off,
-    val attachments: List<AttachmentDraft> = emptyList(),
-    val sheetId: String = UUID.randomUUID().toString(),
-    val delegation: String? = null,
-    val agentWorkspace: String? = null,
-) {
-    val agentEdits get() = agentWorkspace != null
-
-    val retry get() =
-        attempted?.takeIf {
-            it.targetId == targetId &&
-                it.model == model &&
-                it.reasoningEffort == reasoningEffort &&
-                it.prompt == prompt.trim() &&
-                it.attachmentIds == attachments.ids &&
-                it.delegation == delegation &&
-                it.agentWorkspace == agentWorkspace &&
-                (it.permissions ?: SessionPermissions.Off) == permissions &&
-                it.allowDebug == allowDebug
-        }
-}
 
 enum class StopState {
     REQUESTED,

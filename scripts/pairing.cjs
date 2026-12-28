@@ -64,7 +64,7 @@ async function main() {
     bound=true
     for (const test of ['optIn','afterOutage','reopen','afterRevocation']) {
       adb('shell','am','force-stop',app)
-      const args=['-s',serial,'shell','am','instrument','-w','-e','class',app+'.PairingTest#'+test,
+      const args=['-s',serial,'shell','am','instrument','-w','-e','class',app+'.connection.PairingTest#'+test,
         '-e','nonce',nonce,'-e','authPort',port,app+'.test/androidx.test.runner.AndroidJUnitRunner']
       const {stdout}=await promisify(execFile)('adb',args,{timeout:100000})
       if(!stdout.includes('OK (1 test)')) {
