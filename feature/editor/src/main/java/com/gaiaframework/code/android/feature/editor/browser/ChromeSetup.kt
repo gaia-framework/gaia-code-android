@@ -2,7 +2,6 @@ package com.gaiaframework.code.android.feature.editor.browser
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -44,12 +43,12 @@ internal fun ChromeSetup(
         title = { Text("Share Chrome tabs") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Step("1", "Install GAIA Code in Chrome on your paired desktop, in the profile with your tabs.")
+                Text("Install GAIA Code in Chrome on your paired desktop, in the profile with your tabs.")
+                Caption(
+                    "Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text, " +
+                        "to GAIA Code. Your model may receive this data and it may be saved with the run.",
+                )
                 if (BuildConfig.CHROME_LISTING.isNotEmpty()) {
-                    Caption(
-                        "Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text, " +
-                            "to GAIA Code. Your model may receive this data and it may be saved with the run.",
-                    )
                     Text("Open the link on that computer. Review the permissions and confirm in Chrome.")
                     CopyText("Copy Chrome Web Store link", BuildConfig.CHROME_LISTING, showLabel = true)
                 } else {
@@ -60,9 +59,20 @@ internal fun ChromeSetup(
                     )
                 }
                 Text("Register the extension ID with the desktop bridge and pair it with your Code server.")
-                Step("2", "If prompted, enable Toolbar sharing in Chrome access. Click GAIA Code on each tab from one site in one window.")
-                Step("3", "Refresh here, choose your computer and tap Connect. Review the tabs before giving control.")
-                Text("If direct access is enabled, try a task prompt like “@chrome youtube.com describe this tab”.")
+
+                SetupSection("Connect from chat") {
+                    Text(
+                        "If available, enable Connect from chat in the extension. In a task, try " +
+                            "“Use my open YouTube tab and summarize it” or “@chrome youtube.com Summarize this page”.",
+                    )
+                    Caption("Your desktop matches one tab for this turn. Chrome may ask for permission.")
+                    Caption("“List my open Chrome tabs” or @chrome tabs shares eligible tab titles and sites with your model.")
+                }
+
+                SetupSection("Or share tabs manually") {
+                    Text("Enable Toolbar sharing if prompted. Click GAIA Code on each tab from one site in one window.")
+                    Text("Refresh here, choose your computer and tap Connect. Review the tabs before giving control.")
+                }
                 Caption("Tabs can stay shared in the background. Stop sharing from a shared tab or choose Stop browser here.")
             }
         },
@@ -80,12 +90,12 @@ internal fun ChromeSetup(
 }
 
 @Composable
-private fun Step(
-    number: String,
-    text: String,
+private fun SetupSection(
+    title: String,
+    content: @Composable () -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(number, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
-        Text(text)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        content()
     }
 }

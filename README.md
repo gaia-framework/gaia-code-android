@@ -254,7 +254,7 @@ the reader theme.
 
 Open **+ → Browser** in a paired task to share a page or take control.
 See [Browser on Android](docs/shared-browser.md) to set up desktop Chrome
-without the Store, enable `@chrome` requests or share tabs manually.
+without the Store, ask for an open tab in plain English, use `@chrome` or share tabs manually.
 
 ### Run a web app
 
