@@ -17,14 +17,18 @@ The server decides which destinations and actions are available. The app only of
 Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text, to GAIA Code. Your model may receive this data and it may be saved with the run. Avoid sharing sensitive pages.
 
 1. Tap **Install Chrome extension** in **Open browser** on your phone or tablet. When available, choose **Copy Chrome Web Store link** and open that link in Chrome on your paired Mac or Windows desktop. Review the permissions there. No extension is needed on Android.
-2. On that desktop, follow [the Local Agent Chrome installation guide](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md) to register the bridge. For local builds, load the reviewed `apps/local-agent/browser/extension` folder for toolbar sharing only, or prepare a separate folder for **Connect from chat** as shown in the guide. Use the Chrome profile with the pages you need. The paired server and desktop bridge must both permit the site.
+2. For local development or while Store approval is pending, follow the [Windows and macOS developer guide](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md#install-a-development-build). Prepare the combined build for **Connect from chat**. The checked-in `apps/local-agent/browser/extension` folder supports toolbar sharing only. In `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder. Register the native host on the desktop with the ID shown by Chrome. The paired server and desktop bridge must both permit the site.
 3. For the store or chat build, enable **Toolbar sharing** in **Chrome access**. Click the GAIA Code extension on each tab you want to share from one approved site in the same window. Use only the tabs needed for the task. Sharing one tab does not share other tabs in its Chrome group.
 4. On Android, tap **Refresh destinations**, then select the desktop, **Connect** and **Connect now**. This retrieves the shared view. Check **Browser tabs** before using **Give control**. Switching here does not bring Chrome to the foreground.
 5. **Stop browser** ends the entire share and leaves the tabs open on the computer. The app removes the expired entry. To use a new selection, share the tabs from Chrome again and refresh on Android.
 
 For published builds, set `GAIA_CODE_CHROME_EXTENSION_ID` to the verified listing ID as a Gradle property or environment variable when building the app. Only 32 lowercase letters from a through p enable the copy action. Otherwise the dialog shows local setup.
 
-When the desktop is configured for direct access and the task is paired, you can also start an instruction with a site or quoted title, such as `@chrome youtube.com describe this tab` or `@chrome "Trip planning" summarize this page`. The setup sheet explains both options. Use manual sharing to select a particular group.
+### Choose a tab in chat
+
+Enable **Connect from chat** in the desktop extension options. In a paired interactive task, start a new turn with a site or quoted title, such as `@chrome youtube.com describe this tab` or `@chrome "Trip planning" summarize this page`. This grants control of the selected tab for that turn. Use manual sharing to select a particular group.
+
+Use `@chrome active Read the heading.` for the active tab in the last focused normal Chrome window. For automatic selection, try `@chrome tabs Find the calendar demo and check the date.` This requires [tab discovery](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible site names and tab titles with the model. Chat needs no toolbar click. The desktop can still ask for a website or list decision.
 
 The desktop extension controls website permissions for every paired client. New setups ask before using an unapproved site. **Allow once** authorizes this request. **Allow for this site** remembers the exact origin on that Chrome profile. **Allow for all sites** also allows future tab lists without prompting, within the desktop and server policies. Manage saved sites in the extension options. A prompt for the tab directory covers titles and sites only.
 
@@ -36,9 +40,11 @@ If Chrome is missing from the list, check the desktop extension and native bridg
 - Tap the address to navigate where supported. Use the tab button to select, open or close tabs. **Browser options** also contains activity, navigation, **Fit to pane** and **Pause view**. On short screens more controls move into this menu.
 - With connected Chrome, the tab picker only switches between tabs explicitly shared from the same site. You cannot create or close Chrome tabs here. Giving control covers the whole shared group, even in the background. If the group changes, check the tabs again before sharing.
 - For a wide desktop tab, choose **Browser options → Zoom in**. Swipes pan the enlarged image locally. Choose **Fit page** to return to normal and resume sending scroll gestures to the page. This does not resize the shared browser.
-- You start in control. **Give control** requires confirmation. The agent can interact with the tabs when you send your next instruction. Screenshots and page content may go to your model and be saved with the run. **Take over** returns input to you. Chrome can keep sharing the tab in the background until you stop sharing it in Chrome.
+- You start in control when opening a destination manually. **Give control** requires confirmation. The agent can interact with the tabs when you send your next instruction. Screenshots and page content may go to your model and be saved with the run. **Take over** returns input to you. Chrome can keep sharing the tab in the background until you stop sharing it in Chrome.
 - **Pause view** suspends local updates. The agent can continue working. **Take over** and **Stop browser** remain available while paused. Switching workspace tabs or leaving the app releases the displayed frame and stops polling. Reopening the Browser tab checks the current state.
 - Closing the workspace tab hides the view. **Stop browser** ends the shared browser after confirmation and leaves the coding task running.
+
+When a vision-capable model takes a screenshot of a saved project, open **Task** to review the latest workspace capture and revision. Stopping the browser preserves the capture until your next prompt. Chrome and private-site screenshots stay out of this section but can still be saved with the model run.
 
 ## Recovery
 

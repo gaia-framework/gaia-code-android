@@ -250,6 +250,12 @@ checkout API. An HTML file at the checkout root can also reference a
 stylesheet such as `/style.css` in that checkout. The stylesheet budget is 256 KiB. Markdown always uses
 the reader theme.
 
+### Share a browser
+
+Open **+ → Browser** in a paired task to share a page or take control.
+See [Browser on Android](docs/shared-browser.md) to set up desktop Chrome
+without the Store, enable `@chrome` requests or share tabs manually.
+
 ### Run a web app
 
 Open **Live app** from the task tabs or tap **Run app** (▶) beside an HTML
