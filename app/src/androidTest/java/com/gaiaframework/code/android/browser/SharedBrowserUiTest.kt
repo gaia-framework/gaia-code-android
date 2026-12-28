@@ -459,6 +459,40 @@ class SharedBrowserUiTest {
     }
 
     @Test
+    fun chromeSetupRefreshesWithoutSendingOrDiscardingASiteDraft() {
+        open()
+        select("Private browser")
+        val draft = "https://preview.example/trip"
+        compose.onNodeWithText("Web address").performTextReplacement(draft)
+        compose.onNodeWithText("Chrome setup").assertIsDisplayed().performClick()
+        compose.waitUntil(5000) { compose.onNodeWithText("Share Chrome tabs").isDisplayed() }
+        compose.onNodeWithText("@chrome youtube.com", substring = true).performScrollTo().assertIsDisplayed()
+        shot("chrome-setup")
+        confirm("Refresh destinations")
+        compose.waitUntil(5000) { state.ready && lab.ops.count { it == "list" } >= 2 }
+        compose.onNodeWithText(draft).performScrollTo().assertIsDisplayed()
+        check(lab.ops.all { it == "list" })
+    }
+
+    @Test
+    fun disconnectedShareMustBeDiscoveredAgain() {
+        open()
+        compose.onNodeWithText("Connected Chrome").performScrollTo().performClick()
+        compose.onNodeWithText("Connect").performScrollTo().performClick()
+        select("Connect now")
+        waitForFrame()
+        lab.inputFailure.set(410)
+        canvas.performTouchInput { click() }
+        compose.waitUntil(5000) { state.page == null && state.notice != null }
+        compose.onNodeWithText("Connected Chrome").assertDoesNotExist()
+        check(lab.ops.count { it == "click" } == 1)
+        button("Refresh destinations")
+        compose.waitUntil(5000) { state.ready && state.catalog?.targets?.any { it.kind == "chrome" } == true }
+        compose.onNodeWithText("Connected Chrome").performScrollTo().assertIsDisplayed()
+        check(lab.ops.count { it == "open" } == 1)
+    }
+
+    @Test
     fun connectedChromeOnlySwitchesAmongSharedTabs() {
         val group = BrowserFixture(chromeGroup = true)
         start(group)
@@ -471,9 +505,12 @@ class SharedBrowserUiTest {
         button("Browser tabs")
         compose.onNodeWithText("New tab").assertDoesNotExist()
         compose.onNodeWithContentDescription("Close Guide").assertDoesNotExist()
+        compose.onNodeWithText("Shared Chrome tabs").assertIsDisplayed()
         shot("connected-group")
         select("Guide")
         compose.waitUntil(5000) { state.page?.activeTab?.id == "new" }
+        compose.onNodeWithText("Guide").assertIsDisplayed()
+        shot("chrome-selected")
         select("Give control")
         compose.onNodeWithText("2 Chrome tabs you explicitly shared", substring = true).assertIsDisplayed()
         compose.onNodeWithText("shared in the background", substring = true).assertIsDisplayed()
@@ -483,6 +520,10 @@ class SharedBrowserUiTest {
         select("Take over")
         compose.waitUntil(5000) { state.page?.human == true }
         stop()
+        compose.onNodeWithText("Connected Chrome").assertDoesNotExist()
+        compose.onNodeWithText("Sharing ended.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Refresh").assertDoesNotExist()
+        shot("chrome-stopped")
         check(group.ops.count { it == "selectTab" } == 1)
         check(group.ops.none { it in setOf("newTab", "closeTab") })
     }

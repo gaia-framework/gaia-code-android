@@ -35,7 +35,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.BrowserViewport
@@ -53,64 +56,84 @@ internal fun BrowserDestinations(
     viewport: BrowserViewport,
     workspaceBlocker: String?,
 ) {
-    val targets = state.catalog?.targets.orEmpty()
-    var selected by remember(targets) { mutableStateOf(targets.firstOrNull()?.id) }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .widthIn(max = 600.dp)
                 .fillMaxWidth()
                 .imePadding()
-                .verticalScroll(rememberScrollState())
                 .padding(6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Open browser", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                ChromeSetup(state.ready, controller::refresh)
                 Tool(Icons.Outlined.Refresh, "Refresh destinations", state.ready, controller::refresh)
             }
-            if (targets.isEmpty()) {
-                Text("No browser destinations are available for this task.")
-                return@Column
+            DestinationForm(state, controller, viewport, workspaceBlocker)
+        }
+    }
+}
+
+@Composable
+private fun DestinationForm(
+    state: BrowserState,
+    controller: BrowserController,
+    viewport: BrowserViewport,
+    workspaceBlocker: String?,
+) {
+    val targets = state.catalog?.targets.orEmpty()
+    var picked by remember { mutableStateOf<String?>(null) }
+    val selected = targets.firstOrNull { it.id == picked }?.id ?: targets.firstOrNull()?.id
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        when {
+            state.notice != null ->
+                Text(
+                    state.notice.orEmpty(),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            targets.isEmpty() -> Caption("No destinations available. Shared a tab on your computer? Refresh to check again.")
+            else -> Caption("Choose where to browse. You stay in control until you give the agent access.")
+        }
+        if (targets.isEmpty()) return@Column
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (item in targets) {
+                Destination(item, item.id == selected, state.ready) { picked = item.id }
             }
-            Caption("Choose where to browse. You stay in control until you give the agent access.")
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (item in targets) {
-                    Destination(item, item.id == selected, state.ready) { selected = item.id }
-                }
+        }
+        val target = targets.singleOrNull { it.id == selected } ?: return@Column
+        key(target) {
+            val blocker = workspaceBlocker.takeIf { target.kind == "workspace" }
+            var address by remember {
+                mutableStateOf(if (target.kind == "workspace") "index.html" else target.origins.firstOrNull().orEmpty())
             }
-            val target = targets.singleOrNull { it.id == selected } ?: return@Column
-            key(target) {
-                val blocker = workspaceBlocker.takeIf { target.kind == "workspace" }
-                var address by remember {
-                    mutableStateOf(if (target.kind == "workspace") "index.html" else target.origins.firstOrNull().orEmpty())
-                }
-                var confirm by remember { mutableStateOf(false) }
-                if (!target.connected) {
-                    AddressField(target, address, state.ready) { address = it }
-                }
-                if (blocker != null) Caption(blocker)
-                Button(
-                    {
-                        if (target.connected) confirm = true else controller.open(target, address, viewport)
-                    },
-                    enabled = state.ready && blocker == null && (target.connected || target.accepts(address)),
-                    modifier = Modifier.fillMaxWidth(),
+            var confirm by remember { mutableStateOf(false) }
+            if (!target.connected) {
+                AddressField(target, address, state.ready) { address = it }
+            }
+            if (blocker != null) Caption(blocker)
+            Button(
+                {
+                    if (target.connected) confirm = true else controller.open(target, address, viewport)
+                },
+                enabled = state.ready && blocker == null && (target.connected || target.accepts(address)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (target.connected) "Connect" else "Open page")
+            }
+            if (confirm) {
+                Confirm(
+                    "Open ${target.label}?",
+                    "The connected view may contain signed-in pages or personal information. Check what is visible first. " +
+                        "The agent can’t interact until you give control." +
+                        if (target.kind == "chrome") " Tabs can stay shared in the background. Stop sharing in Chrome." else "",
+                    "Connect now",
+                    { confirm = false },
                 ) {
-                    Text(if (target.connected) "Connect" else "Open page")
-                }
-                if (confirm) {
-                    Confirm(
-                        "Open ${target.label}?",
-                        "The connected view may contain signed-in pages or personal information. Check what is visible first. " +
-                            "The agent can’t interact until you give control." +
-                            if (target.kind == "chrome") " Tabs can stay shared in the background. Stop sharing in Chrome." else "",
-                        "Connect now",
-                        { confirm = false },
-                    ) {
-                        confirm = false
-                        controller.open(target, null, viewport)
-                    }
+                    confirm = false
+                    controller.open(target, null, viewport)
                 }
             }
         }
@@ -128,7 +151,7 @@ private fun Destination(
         when (target.kind) {
             "workspace" -> Icons.Outlined.Description to "A saved page in the task workspace."
             "private" -> Icons.Outlined.Lock to "A private session on an approved site."
-            "chrome" -> Icons.Outlined.Language to "An existing browser on a connected device."
+            "chrome" -> Icons.Outlined.Language to "Tabs shared from desktop Chrome."
             else -> Icons.Outlined.Computer to "A view shared by a connected computer."
         }
     val colors = MaterialTheme.colorScheme

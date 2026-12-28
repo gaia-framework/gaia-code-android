@@ -47,8 +47,7 @@ fun SharedBrowser(
         val viewport = BrowserViewport.fit(maxWidth.value.toInt(), (maxHeight.value - if (compact) 52 else 105).toInt())
         val page = state.page
         Column(Modifier.fillMaxSize()) {
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            val alert = state.error ?: state.notice
+            val alert = state.error ?: state.notice?.takeIf { page != null || state.catalog == null }
             if (alert != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val color = if (state.error == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
@@ -85,10 +84,15 @@ fun SharedBrowser(
                                     TextButton({ zoom = false }) { Text("Fit page") }
                                 }
                             }
-                            BrowserCanvas(page, state.ready, zoom, controller)
+                            // Do not retain another tab's image while its replacement decodes.
+                            key(page.activeTab?.id, page.address) {
+                                BrowserCanvas(page, state.ready, zoom, controller)
+                            }
                         }
                     }
             }
         }
+        // Keep progress out of the layout so in-flight input never shifts the target frame.
+        if (state.busy && state.catalog != null) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }

@@ -164,13 +164,20 @@ class BrowserController internal constructor(
         val previous = request
         val mutating = open != null || command != null
         value.value = current.copy(busy = mutating || force, paused = false, notice = if (mutating || force) null else current.notice)
+        // A workspace may need to stage a guest before Chromium's launch window starts.
+        val timeout =
+            when {
+                open?.target?.kind == "workspace" -> 140_000L
+                mutating -> 65_000L
+                else -> 18_000L
+            }
         request =
             scope.launch {
                 // Gestures take precedence over background reads. Never overlap or retry a mutation.
                 previous?.cancelAndJoin()
                 try {
                     val result =
-                        withTimeoutOrNull(if (mutating) 65_000L else 18_000L) {
+                        withTimeoutOrNull(timeout) {
                             withContext(Dispatchers.IO) {
                                 val page = current.page
                                 val catalog = current.catalog
@@ -189,7 +196,7 @@ class BrowserController internal constructor(
                             }
                         } ?: throw CodeFailure(408)
                     ensureActive()
-                    if (owner === scope) apply(result, value.value.notice)
+                    if (owner === scope) apply(result, value.value.notice, current.page)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -203,8 +210,19 @@ class BrowserController internal constructor(
     private fun apply(
         catalog: BrowserCatalog,
         notice: String?,
+        previous: BrowserSession?,
     ) {
-        value.value = BrowserState(catalog = catalog, notice = notice)
+        // A Chrome share is one-use. Never offer a cached desktop after Stop or a lost connection.
+        val endedShare = previous?.takeIf { it.kind == "chrome" && catalog.session == null }
+        value.value =
+            if (endedShare == null) {
+                BrowserState(catalog = catalog, notice = notice)
+            } else {
+                BrowserState(
+                    catalog = catalog.copy(targets = catalog.targets.filterNot { it.id == endedShare.targetId }),
+                    notice = notice ?: "Sharing ended. To reconnect, share the tabs in Chrome and refresh.",
+                )
+            }
         card.value =
             catalog.session?.let { page ->
                 val title = page.activeTab?.title?.takeIf { it.isNotBlank() } ?: page.events.lastOrNull()?.title ?: "Browser open"
@@ -262,7 +280,7 @@ class BrowserController internal constructor(
                         }
                     }
                 if (result != null) {
-                    apply(result, message)
+                    apply(result, message, current.page)
                     return
                 }
             } catch (cancelled: CancellationException) {

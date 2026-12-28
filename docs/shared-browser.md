@@ -12,6 +12,18 @@ Open an interactive task and choose **+ → Browser**. On a tablet, the page ope
 
 The server decides which destinations and actions are available. The app only offers Browser if the paired server advertises browser sessions and review access for the selected interactive target. It never requests a second set of credentials or opens a local Android WebView.
 
+## Share tabs that are already open in desktop Chrome
+
+1. Use **Chrome setup** at the top of **Open browser** on your phone or tablet. The extension runs on the Windows or Mac computer. No extension is needed on Android.
+2. On that desktop, follow [the Local Agent Chrome installation guide](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md). Use the Chrome profile with the pages you need. The paired server and desktop bridge must both permit the site.
+3. Click the GAIA Code extension on each tab you want to share from one approved site in the same window. Use only the tabs needed for the task. Sharing one tab does not share other tabs in its Chrome group.
+4. On Android, tap **Refresh destinations**, then select the desktop, **Connect** and **Connect now**. This retrieves the shared view. Check **Browser tabs** before using **Give control**. Switching here does not bring Chrome to the foreground.
+5. **Stop browser** ends the entire share and leaves the tabs open on the computer. The app removes the expired entry. To use a new selection, share the tabs from Chrome again and refresh on Android.
+
+When the desktop is configured for direct access and the task is paired, you can also start an instruction with a site or quoted title, such as `@chrome youtube.com describe this tab` or `@chrome "Trip planning" summarize this page`. The setup sheet explains both options. Use manual sharing to select a particular group.
+
+If Chrome is missing from the list, check the desktop extension and native bridge, the allowed site, the paired account and the desktop connection. A stopped or disconnected share requires a new selection. Refreshing does not grant access or send tab input.
+
 ## Working together
 
 - Tap to click. Swipe to scroll. Tap an input on the page, then open the keyboard to send text or a special key. Avoid entering passwords or other sensitive data.

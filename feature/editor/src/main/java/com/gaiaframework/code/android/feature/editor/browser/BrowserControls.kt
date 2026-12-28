@@ -1,5 +1,6 @@
 package com.gaiaframework.code.android.feature.editor.browser
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -14,12 +16,12 @@ import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.StopCircle
-import androidx.compose.material.icons.outlined.Tab
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,8 +33,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.BrowserViewport
@@ -156,7 +161,11 @@ internal fun BrowserControls(
             ) {
                 Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
                     Text(
-                        page.address.ifBlank { page.label },
+                        if (page.kind == "chrome") {
+                            page.activeTab?.title?.takeIf { it.isNotBlank() } ?: page.address.ifBlank { page.label }
+                        } else {
+                            page.address.ifBlank { page.label }
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.MiddleEllipsis,
@@ -164,7 +173,7 @@ internal fun BrowserControls(
                 }
             }
             if (typing) Tool(Icons.Outlined.Keyboard, "Browser keyboard", state.ready) { sheet = Sheet.TYPE }
-            if (tabs) Tool(Icons.Outlined.Tab, "Browser tabs", state.ready) { sheet = Sheet.TABS }
+            if (tabs) TabCount(page.tabs.size, state.ready) { sheet = Sheet.TABS }
         }
     }
     when (sheet) {
@@ -179,7 +188,11 @@ internal fun BrowserControls(
         Sheet.STOP ->
             Confirm(
                 "Stop this browser?",
-                "This ends the browser for everyone on this task. The coding task continues.",
+                if (page.kind == "chrome") {
+                    "This ends sharing for all selected tabs. Your tabs stay open in Chrome and the coding task continues."
+                } else {
+                    "This ends the browser for everyone on this task. The coding task continues."
+                },
                 "Stop browser",
                 dismiss,
             ) { send(BrowserCommand.close) }
@@ -187,5 +200,27 @@ internal fun BrowserControls(
         Sheet.ACTIVITY -> BrowserEvents(page, dismiss)
         Sheet.TYPE -> BrowserTyping(page, dismiss, ::send)
         Sheet.NEW_TAB, Sheet.ADDRESS -> if (target != null) BrowserAddress(page, target, sheet == Sheet.NEW_TAB, dismiss, ::send)
+    }
+}
+
+@Composable
+private fun TabCount(
+    count: Int,
+    enabled: Boolean,
+    show: () -> Unit,
+) {
+    IconButton(onClick = show, enabled = enabled) {
+        Box(
+            Modifier
+                .clearAndSetSemantics {
+                    contentDescription = "Browser tabs"
+                    stateDescription = if (count == 1) "1 tab" else "$count tabs"
+                }.sizeIn(minWidth = 22.dp, minHeight = 22.dp)
+                .border(2.dp, LocalContentColor.current, MaterialTheme.shapes.extraSmall)
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(count.toString(), style = MaterialTheme.typography.labelSmall)
+        }
     }
 }

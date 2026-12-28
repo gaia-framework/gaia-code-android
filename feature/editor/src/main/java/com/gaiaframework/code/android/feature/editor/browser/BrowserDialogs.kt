@@ -86,9 +86,14 @@ internal fun BrowserTabs(
         }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("Browser tabs") },
+        title = { Text(if (page.kind == "chrome") "Shared Chrome tabs" else "Browser tabs") },
         text = {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
+                if (page.kind == "chrome") {
+                    item {
+                        Caption("Only shared tabs appear here. Switching here leaves Chrome on the same tab.")
+                    }
+                }
                 itemsIndexed(page.tabs) { index, tab ->
                     val label = tab.title.ifBlank { "Untitled page" }
                     val title = if (tab.title in duplicates) "Tab ${index + 1} · $label" else label
@@ -98,7 +103,7 @@ internal fun BrowserTabs(
                                 Text(title, Modifier.fillMaxWidth())
                             }
                         } else {
-                            Column(Modifier.weight(1f).padding(12.dp)) {
+                            Column(Modifier.weight(1f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(title)
                                 if (tab.active) Caption("Current tab")
                             }
