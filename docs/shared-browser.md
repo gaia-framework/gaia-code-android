@@ -22,6 +22,8 @@ The server decides which destinations and actions are available. The app only of
 
 When the desktop is configured for direct access and the task is paired, you can also start an instruction with a site or quoted title, such as `@chrome youtube.com describe this tab` or `@chrome "Trip planning" summarize this page`. The setup sheet explains both options. Use manual sharing to select a particular group.
 
+The desktop extension controls website permissions for every paired client. New setups ask before using an unapproved site. **Allow once** authorizes this request. **Allow for this site** remembers the exact origin on that Chrome profile. **Allow for all sites** also allows future tab lists without prompting, within the desktop and server policies. Manage saved sites in the extension options. A prompt for the tab directory covers titles and sites only.
+
 If Chrome is missing from the list, check the desktop extension and native bridge, the allowed site, the paired account and the desktop connection. A stopped or disconnected share requires a new selection. Refreshing does not grant access or send tab input.
 
 ## Working together
