@@ -67,7 +67,6 @@ internal fun BrowserDestinations(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Open browser", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                ChromeSetup(state.ready, controller::refresh)
                 Tool(Icons.Outlined.Refresh, "Refresh destinations", state.ready, controller::refresh)
             }
             DestinationForm(state, controller, viewport, workspaceBlocker)
@@ -86,6 +85,7 @@ private fun DestinationForm(
     var picked by remember { mutableStateOf<String?>(null) }
     val selected = targets.firstOrNull { it.id == picked }?.id ?: targets.firstOrNull()?.id
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ChromeSetup(state.ready, controller::refresh)
         when {
             state.notice != null ->
                 Text(

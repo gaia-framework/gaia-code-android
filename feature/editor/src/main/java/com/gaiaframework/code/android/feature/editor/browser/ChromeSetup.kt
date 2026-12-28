@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.android.core.designsystem.Caption
+import com.gaiaframework.code.android.core.designsystem.CopyText
+import com.gaiaframework.code.android.feature.editor.BuildConfig
 
 @Composable
 internal fun ChromeSetup(
@@ -33,7 +35,7 @@ internal fun ChromeSetup(
     TextButton({
         focus.clearFocus()
         show = true
-    }) { Text("Chrome setup") }
+    }) { Text("Install Chrome extension") }
     if (!show) return
 
     AlertDialog(
@@ -42,8 +44,23 @@ internal fun ChromeSetup(
         title = { Text("Share Chrome tabs") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Step("1", "Set up the GAIA Code extension and bridge in your desktop Chrome profile.")
-                Step("2", "Click GAIA Code on each tab to share from one approved site in the same window.")
+                Step("1", "Install GAIA Code in Chrome on your paired desktop, in the profile with your tabs.")
+                if (BuildConfig.CHROME_LISTING.isNotEmpty()) {
+                    Caption(
+                        "Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text, " +
+                            "to GAIA Code. Your model may receive this data and it may be saved with the run.",
+                    )
+                    Text("Open the link on that computer. Review the permissions and confirm in Chrome.")
+                    CopyText("Copy Chrome Web Store link", BuildConfig.CHROME_LISTING, showLabel = true)
+                } else {
+                    Text("Open chrome://extensions on that computer, enable Developer mode and choose Load unpacked.")
+                    Caption(
+                        "For toolbar sharing only, choose apps/local-agent/browser/extension in a trusted framework checkout. " +
+                            "For Connect from chat, prepare the folder as described in apps/local-agent/docs/chrome.md.",
+                    )
+                }
+                Text("Register the extension ID with the desktop bridge and pair it with your Code server.")
+                Step("2", "If prompted, enable Toolbar sharing in Chrome access. Click GAIA Code on each tab from one site in one window.")
                 Step("3", "Refresh here, choose your computer and tap Connect. Review the tabs before giving control.")
                 Text("If direct access is enabled, try a task prompt like “@chrome youtube.com describe this tab”.")
                 Caption("Tabs can stay shared in the background. Stop sharing from a shared tab or choose Stop browser here.")

@@ -464,8 +464,13 @@ class SharedBrowserUiTest {
         select("Private browser")
         val draft = "https://preview.example/trip"
         compose.onNodeWithText("Web address").performTextReplacement(draft)
-        compose.onNodeWithText("Chrome setup").assertIsDisplayed().performClick()
+        compose
+            .onNodeWithText("Install Chrome extension")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
         compose.waitUntil(5000) { compose.onNodeWithText("Share Chrome tabs").isDisplayed() }
+        compose.onNodeWithText("paired desktop", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("@chrome youtube.com", substring = true).performScrollTo().assertIsDisplayed()
         shot("chrome-setup")
         confirm("Refresh destinations")

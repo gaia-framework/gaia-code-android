@@ -7,12 +7,23 @@ plugins {
 android {
     namespace = "com.gaiaframework.code.android.feature.editor"
     compileSdk = 37
-    defaultConfig { minSdk = 26 }
+    defaultConfig {
+        minSdk = 26
+        val extensionId =
+            providers
+                .gradleProperty("GAIA_CODE_CHROME_EXTENSION_ID")
+                .orElse(providers.environmentVariable("GAIA_CODE_CHROME_EXTENSION_ID"))
+                .orNull
+                ?.takeIf { it.matches(Regex("[a-p]{32}")) }
+        val listing = extensionId?.let { "https://chromewebstore.google.com/detail/$it" }.orEmpty()
+        buildConfigField("String", "CHROME_LISTING", "\"$listing\"")
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures.compose = true
+    buildFeatures.buildConfig = true
 }
 
 dependencies {

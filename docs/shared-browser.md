@@ -14,11 +14,15 @@ The server decides which destinations and actions are available. The app only of
 
 ## Share tabs that are already open in desktop Chrome
 
-1. Use **Chrome setup** at the top of **Open browser** on your phone or tablet. The extension runs on the Windows or Mac computer. No extension is needed on Android.
-2. On that desktop, follow [the Local Agent Chrome installation guide](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md). Use the Chrome profile with the pages you need. The paired server and desktop bridge must both permit the site.
-3. Click the GAIA Code extension on each tab you want to share from one approved site in the same window. Use only the tabs needed for the task. Sharing one tab does not share other tabs in its Chrome group.
+Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text, to GAIA Code. Your model may receive this data and it may be saved with the run. Avoid sharing sensitive pages.
+
+1. Tap **Install Chrome extension** in **Open browser** on your phone or tablet. When available, choose **Copy Chrome Web Store link** and open that link in Chrome on your paired Mac or Windows desktop. Review the permissions there. No extension is needed on Android.
+2. On that desktop, follow [the Local Agent Chrome installation guide](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md) to register the bridge. For local builds, load the reviewed `apps/local-agent/browser/extension` folder for toolbar sharing only, or prepare a separate folder for **Connect from chat** as shown in the guide. Use the Chrome profile with the pages you need. The paired server and desktop bridge must both permit the site.
+3. For the store or chat build, enable **Toolbar sharing** in **Chrome access**. Click the GAIA Code extension on each tab you want to share from one approved site in the same window. Use only the tabs needed for the task. Sharing one tab does not share other tabs in its Chrome group.
 4. On Android, tap **Refresh destinations**, then select the desktop, **Connect** and **Connect now**. This retrieves the shared view. Check **Browser tabs** before using **Give control**. Switching here does not bring Chrome to the foreground.
 5. **Stop browser** ends the entire share and leaves the tabs open on the computer. The app removes the expired entry. To use a new selection, share the tabs from Chrome again and refresh on Android.
+
+For published builds, set `GAIA_CODE_CHROME_EXTENSION_ID` to the verified listing ID as a Gradle property or environment variable when building the app. Only 32 lowercase letters from a through p enable the copy action. Otherwise the dialog shows local setup.
 
 When the desktop is configured for direct access and the task is paired, you can also start an instruction with a site or quoted title, such as `@chrome youtube.com describe this tab` or `@chrome "Trip planning" summarize this page`. The setup sheet explains both options. Use manual sharing to select a particular group.
 
