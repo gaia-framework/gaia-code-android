@@ -60,6 +60,7 @@ import com.gaiaframework.code.android.feature.editor.BrowserRefresh
 import com.gaiaframework.code.android.feature.editor.Files
 import com.gaiaframework.code.android.feature.editor.LiveApp
 import com.gaiaframework.code.android.feature.editor.Terminal
+import com.gaiaframework.code.android.feature.editor.browser.SharedBrowser
 import com.gaiaframework.code.android.feature.review.Changes
 import com.gaiaframework.code.android.feature.review.CheckStatusCard
 import com.gaiaframework.code.android.feature.session.Panel
@@ -385,6 +386,8 @@ import java.time.format.FormatStyle
                                                 Panel.FILES -> Files(ui, model.editor)
                                                 Panel.TERMINAL -> Terminal(ui, model.editor)
                                                 Panel.LIVE -> LiveApp(ui, model.editor, refresh)
+                                                Panel.BROWSER ->
+                                                    SharedBrowser(selected.id, model.editor.browser, ui.workspacePreviewBlocker)
                                                 Panel.SIDE -> Questions(ui, model.tasks)
                                             }
                                         }

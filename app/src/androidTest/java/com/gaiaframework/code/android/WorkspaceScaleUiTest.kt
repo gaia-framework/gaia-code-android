@@ -114,18 +114,22 @@ class WorkspaceScaleUiTest {
         compose.onNodeWithText(label).assertIsDisplayed()
     }
 
-    private fun displayedSamples(): List<Int> =
-        compose
+    private fun displayedSamples(): List<Int> {
+        val viewport = compose.onNodeWithTag("conversation-turns").fetchSemanticsNode().boundsInRoot
+        return compose
             .onAllNodes(hasText("Check sample ", substring = true))
             .fetchSemanticsNodes()
             .mapNotNull { row ->
-                if (row.boundsInRoot.isEmpty) return@mapNotNull null
+                // Lazy prefetch can leave offscreen rows in semantics with nonempty bounds.
+                val bounds = row.boundsInRoot
+                if (!row.layoutInfo.isPlaced || bounds.isEmpty || !viewport.overlaps(bounds)) return@mapNotNull null
                 row.config[SemanticsProperties.Text]
                     .first()
                     .text
                     .substringAfterLast(" ")
                     .toIntOrNull()
             }
+    }
 
     @Test fun swipesThroughHistoryInBothDirectionsWithoutNavigationControls() {
         open()
@@ -146,10 +150,15 @@ class WorkspaceScaleUiTest {
         check(99920 in requests)
         val previous = displayedSamples()
         check(previous.any { it < 99960 }) { "Expected an older page after $swipes swipes, saw $previous" }
+        val anchor = compose.onNodeWithText("Check sample ${previous.first()}")
+        val originalTop = anchor.fetchSemanticsNode().boundsInRoot.top
         capture("earlier")
         compose.onNodeWithText("Changes").performClick()
         compose.onNodeWithText("Task").performClick()
-        check(previous == displayedSamples())
+        val returned = displayedSamples()
+        capture("restored")
+        check(previous == returned) { "History moved on tab change. Expected $previous, saw $returned" }
+        check(anchor.fetchSemanticsNode().boundsInRoot.top == originalTop)
 
         var forwards = 0
         while (100000 !in displayedSamples() && forwards++ < 35) {

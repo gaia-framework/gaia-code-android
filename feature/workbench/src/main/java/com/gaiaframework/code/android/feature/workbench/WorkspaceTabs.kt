@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Difference
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Web
 import androidx.compose.material3.DropdownMenu
@@ -41,6 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.android.core.designsystem.Tool
@@ -59,6 +63,7 @@ internal fun WorkspaceTabs(
     val tools = ui.openTabs
     val focused = ui.panel
     val active = focused != Panel.TASK
+    val edge = MaterialTheme.colorScheme.surface
     var menu by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val reveal = remember { BringIntoViewRequester() }
@@ -72,7 +77,21 @@ internal fun WorkspaceTabs(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         WorkspaceTab("Task", !active, !ui.busy) { select(Panel.TASK) }
-        Row(Modifier.weight(1f).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .weight(1f)
+                .drawWithContent {
+                    drawContent()
+                    val fade = 24.dp.toPx().coerceAtMost(size.width / 3)
+                    if (scroll.canScrollBackward && fade > 0) {
+                        drawRect(Brush.horizontalGradient(listOf(edge, Color.Transparent), endX = fade))
+                    }
+                    if (scroll.canScrollForward && fade > 0) {
+                        drawRect(Brush.horizontalGradient(listOf(Color.Transparent, edge), startX = size.width - fade, endX = size.width))
+                    }
+                }.horizontalScroll(scroll),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             for (panel in tools) {
                 key(panel) {
                     val selected = focused == panel
@@ -153,4 +172,5 @@ private fun Panel.icon() =
         Panel.FILES -> Icons.Outlined.FolderOpen
         Panel.TERMINAL -> Icons.Outlined.Terminal
         Panel.LIVE -> Icons.Outlined.Web
+        Panel.BROWSER -> Icons.Outlined.Language
     }

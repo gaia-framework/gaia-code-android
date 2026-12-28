@@ -22,6 +22,8 @@ import com.gaiaframework.code.android.core.model.Source
 import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
 import com.gaiaframework.code.android.feature.session.media.UploadProgress
 import com.gaiaframework.code.android.feature.session.media.ids
+import com.gaiaframework.code.browser.supportsBrowser
+import com.gaiaframework.code.browser.workspacePreviewReady
 import com.gaiaframework.code.extensions
 import com.gaiaframework.code.managed
 import java.time.Instant
@@ -37,6 +39,7 @@ enum class Panel(
     TERMINAL("Terminal"),
     SIDE("Side chat"),
     LIVE("Live app"),
+    BROWSER("Browser"),
 }
 
 data class RestoreDecision(
@@ -178,6 +181,16 @@ data class WorkbenchState(
             (merge == null || canPreviewMerge && merge.resolved(buffer))
     private val target get() = access?.targets?.singleOrNull { it.id == selected?.targetId }
     val interactive get() = selected?.state == "review" && access?.interactive == true && target?.interactive == true
+    val canBrowse get() = selected != null && access?.supportsBrowser(selected) == true
+    val workspacePreviewBlocker: String?
+        get() =
+            when {
+                selected?.active == true -> "Wait for this turn to finish before opening a workspace preview."
+                selected?.workspacePreviewReady != true -> "Workspace preview needs a saved review for this task."
+                dirty -> "Save or discard your edits in Files before opening a workspace preview."
+                else -> null
+            }
+
     private val blocked get() =
         selected?.state == "blocked" &&
             access?.canReview == true &&
@@ -252,6 +265,7 @@ data class WorkbenchState(
             if (canTerminal) add(Panel.TERMINAL)
             if (access?.sideChat == true && selected?.state == "review") add(Panel.SIDE)
             if (canShell) add(Panel.LIVE)
+            if (canBrowse) add(Panel.BROWSER)
         }
 
     val openTabs get() = tabs.filter { it in panels }

@@ -28,6 +28,7 @@ class TaskActions internal constructor(
 ) {
     val turns = store.turns
     val agents = store.agents
+    val browserActivity = store.browser.activity
     val media = AttachmentActions(store)
     val workflows = WorkflowActions(store, navigation)
 

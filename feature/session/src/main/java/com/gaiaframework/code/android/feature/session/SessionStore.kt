@@ -8,6 +8,7 @@ import com.gaiaframework.code.android.core.domain.SpeechDevice
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.core.model.DebugLaunch
 import com.gaiaframework.code.android.feature.session.agents.AgentInspector
+import com.gaiaframework.code.android.feature.session.browser.BrowserController
 import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +26,7 @@ internal class SessionStore(
 ) {
     val turns = TurnHistory(this)
     val agents = AgentInspector(this)
+    val browser = BrowserController(this)
     val speech = device?.let { SpeechActions(this, it) }
     private val value = MutableStateFlow(WorkbenchState())
     val state = value.asStateFlow()
@@ -51,6 +53,10 @@ internal class SessionStore(
                 speech?.stopPlayback()
             }
             if (v.access?.groupedQuestions != true || !v.access.questions) questionDrafts.clear()
+            if (changedTask || !v.canBrowse || v.panel != Panel.BROWSER && previous.panel == Panel.BROWSER) browser.hide()
+            if (changedTask || !v.canBrowse || previous.selected?.browserActivity != v.selected?.browserActivity) {
+                browser.updateCard(v.selected?.browserActivity.takeIf { v.canBrowse })
+            }
             value.value = v.revealPanel()
             if (previous.selected !== v.selected) agents.sync()
             if (!changedTask && previous.questionDrafts != null && previous.questionDrafts.groupId != v.questionDrafts?.groupId) {
@@ -79,6 +85,8 @@ internal class SessionStore(
         set(next) {
             if (field !== next) {
                 agents.close()
+                browser.hide()
+                browser.updateCard(null)
                 unsent.clear()
                 questionDrafts.clear()
                 answers.cancel()

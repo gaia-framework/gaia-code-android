@@ -15,6 +15,7 @@ class EditorActions internal constructor(
 ) {
     val tools = ManagedActions(store)
     val debugger = DebugActions(store)
+    val browser = store.browser
 
     fun input(text: String) {
         if (!store.ui.debugOnly) store.ui = store.ui.copy(line = text)

@@ -1,0 +1,33 @@
+# Browser on Android
+
+Open an interactive task and choose **+ → Browser**. On a tablet, the page opens next to the conversation. On a phone, switch between **Task** and **Browser**. The browser card in the conversation reopens the current view. **Live app** remains available separately for the debugger.
+
+## Opening a page
+
+| Destination | What opens |
+| --- | --- |
+| Workspace preview | A saved page from the task, initially `index.html`. Wait for the turn to finish with a review and save edits before opening a new snapshot. Existing browsers and other destinations remain available during a turn. |
+| Private browser | A URL on a site approved by the server. Use an approved site shortcut or enter its full URL. |
+| Connected Chrome or computer | A view shared by the connected device. Confirm before opening. Check the visible page for personal information before sharing it with the agent. |
+
+The server decides which destinations and actions are available. The app only offers Browser if the paired server advertises browser sessions and review access for the selected interactive target. It never requests a second set of credentials or opens a local Android WebView.
+
+## Working together
+
+- Tap to click. Swipe to scroll. Tap an input on the page, then open the keyboard to send text or a special key. Avoid entering passwords or other sensitive data.
+- Tap the address to navigate where supported. Use the tab button to select, open or close tabs. **Browser options** also contains activity, navigation, **Fit to pane** and **Pause view**. On short screens more controls move into this menu.
+- With connected Chrome, the tab picker only switches between tabs explicitly shared from the same site. You cannot create or close Chrome tabs here. Giving control covers the whole shared group, even in the background. If the group changes, check the tabs again before sharing.
+- For a wide desktop tab, choose **Browser options → Zoom in**. Swipes pan the enlarged image locally. Choose **Fit page** to return to normal and resume sending scroll gestures to the page. This does not resize the shared browser.
+- You start in control. **Give control** requires confirmation. The agent can interact with the tabs when you send your next instruction. Screenshots and page content may go to your model and be saved with the run. **Take over** returns input to you. Chrome can keep sharing the tab in the background until you stop sharing it in Chrome.
+- **Pause view** suspends local updates. The agent can continue working. **Take over** and **Stop browser** remain available while paused. Switching workspace tabs or leaving the app releases the displayed frame and stops polling. Reopening the Browser tab checks the current state.
+- Closing the workspace tab hides the view. **Stop browser** ends the shared browser after confirmation and leaves the coding task running.
+
+## Recovery
+
+A control change or expired session triggers a fresh read or rediscovery. Each action identifies the view and its control version. If the network drops after an action, refresh and inspect the page before deciding whether to repeat it. The client never automatically resends input. Denied access clears the captured page.
+
+## Verification
+
+Run `checkKotlinSources` and `:app:testDebugUnitTest` in the Code app and the Code SDK unit tests in the Android repository. The instrumentation suite `com.gaiaframework.code.android.browser.SharedBrowserUiTest` covers ownership, gesture input, privacy confirmations, tab management, switching panels, stale actions and disconnect recovery with in-memory fixtures.
+
+The optional live check requires an isolated QA build on an emulator, a paired throwaway lab on a reverse-forwarded loopback port and a synthetic task. The test consumes a one-use app-private pairing file and deletes it immediately. Use only synthetic pages for screenshots or recordings. Connected-device flows additionally require a lab bridge configured by its owner.

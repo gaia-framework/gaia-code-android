@@ -129,6 +129,7 @@ import com.gaiaframework.code.patches
     modifier: Modifier,
 ) {
     val window by model.turns.window.collectAsState()
+    val browserActivity by model.browserActivity.collectAsState()
     val showActions = ui.access?.canReview == true && ui.showsFollowUp(editor.deferredQuestionId)
     var turns by remember(s.id) { mutableIntStateOf(s.turnCount) }
     val messages = audio?.messages.orEmpty()
@@ -253,6 +254,13 @@ import com.gaiaframework.code.patches
                 item(key = "voice-ready") { Caption("Say “Code status” for progress or “Code answer, …” to reply.") }
             }
             if (live) callRows(recent, audio, speech, draft)
+        }
+        if (ui.canBrowse && ui.panel != Panel.BROWSER) {
+            browserActivity?.let { browser ->
+                item(key = "shared-browser") {
+                    BrowserActivityCard(browser, !ui.busy) { onPanel(Panel.BROWSER) }
+                }
+            }
         }
         val current = s.message?.trim()
         val status = current?.removeSuffix(".")
