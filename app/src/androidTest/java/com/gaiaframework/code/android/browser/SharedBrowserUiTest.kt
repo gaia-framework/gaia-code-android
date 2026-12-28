@@ -451,11 +451,14 @@ class SharedBrowserUiTest {
         stop()
 
         select("Desktop")
-        compose.onNodeWithText("Connect").performScrollTo().performClick()
-        select("Connect now")
+        compose.onNodeWithText("Open desktop").assertIsDisplayed()
+        compose.onNodeWithText("Take desktop control").performScrollTo().performClick()
+        select("Take control")
         waitForFrame()
         compose.onNodeWithText("Give control").assertDoesNotExist()
-        stop()
+        button("Return control")
+        confirm("Return control")
+        compose.waitUntil(5000) { state.page == null && state.catalog != null }
     }
 
     @Test

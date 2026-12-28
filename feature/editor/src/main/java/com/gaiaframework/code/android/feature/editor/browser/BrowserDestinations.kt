@@ -56,6 +56,10 @@ internal fun BrowserDestinations(
     viewport: BrowserViewport,
     workspaceBlocker: String?,
 ) {
+    val targets = state.catalog?.targets.orEmpty()
+    var picked by remember { mutableStateOf<String?>(null) }
+    val selected = targets.firstOrNull { it.id == picked } ?: targets.firstOrNull()
+
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
@@ -66,10 +70,14 @@ internal fun BrowserDestinations(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Open browser", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    if (selected?.kind == "computer") "Open desktop" else "Open browser",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge,
+                )
                 Tool(Icons.Outlined.Refresh, "Refresh destinations", state.ready, controller::refresh)
             }
-            DestinationForm(state, controller, viewport, workspaceBlocker)
+            DestinationForm(state, controller, viewport, workspaceBlocker, selected) { picked = it }
         }
     }
 }
@@ -80,10 +88,11 @@ private fun DestinationForm(
     controller: BrowserController,
     viewport: BrowserViewport,
     workspaceBlocker: String?,
+    selected: BrowserTarget?,
+    select: (String) -> Unit,
 ) {
     val targets = state.catalog?.targets.orEmpty()
-    var picked by remember { mutableStateOf<String?>(null) }
-    val selected = targets.firstOrNull { it.id == picked }?.id ?: targets.firstOrNull()?.id
+    val desktop = selected?.kind == "computer"
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ChromeSetup(state.ready, controller::refresh)
         when {
@@ -95,15 +104,16 @@ private fun DestinationForm(
                     color = MaterialTheme.colorScheme.primary,
                 )
             targets.isEmpty() -> Caption("No destinations available. Shared a tab on your computer? Refresh to check again.")
+            desktop -> Caption("Opening the desktop pauses input from the active run. Return control when you finish.")
             else -> Caption("Choose where to browse. You stay in control until you give the agent access.")
         }
         if (targets.isEmpty()) return@Column
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (item in targets) {
-                Destination(item, item.id == selected, state.ready) { picked = item.id }
+                Destination(item, item.id == selected?.id, state.ready) { select(item.id) }
             }
         }
-        val target = targets.singleOrNull { it.id == selected } ?: return@Column
+        val target = selected ?: return@Column
         key(target) {
             val blocker = workspaceBlocker.takeIf { target.kind == "workspace" }
             var address by remember {
@@ -121,15 +131,25 @@ private fun DestinationForm(
                 enabled = state.ready && blocker == null && (target.connected || target.accepts(address)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (target.connected) "Connect" else "Open page")
+                Text(
+                    when {
+                        desktop -> "Take desktop control"
+                        target.connected -> "Connect"
+                        else -> "Open page"
+                    },
+                )
             }
             if (confirm) {
                 Confirm(
                     "Open ${target.label}?",
-                    "The connected view may contain signed-in pages or personal information. Check what is visible first. " +
-                        "The agent can’t interact until you give control." +
-                        if (target.kind == "chrome") " Tabs can stay shared in the background. Stop sharing in Chrome." else "",
-                    "Connect now",
+                    if (desktop) {
+                        "Only you can interact with this desktop until you return control to the original run. " +
+                            "Check for private information on the screen."
+                    } else {
+                        "The connected view may contain signed-in pages or personal information. Check what is visible first. " +
+                            "The agent can’t interact until you give control. Tabs can stay shared in the background. Stop sharing in Chrome."
+                    },
+                    if (desktop) "Take control" else "Connect now",
                     { confirm = false },
                 ) {
                     confirm = false

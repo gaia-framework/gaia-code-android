@@ -129,18 +129,19 @@ internal fun BrowserTyping(
     send: (BrowserCommand) -> Unit,
 ) {
     var value by remember { mutableStateOf("") }
+    val desktop = page.kind == "computer"
     val valid = BrowserInput.validText(value)
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("Browser keyboard") },
+        title = { Text(if (desktop) "Desktop keyboard" else "Browser keyboard") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (page.allows("text")) {
-                    Caption("Tap a field on the page first. Avoid entering passwords or sensitive information.")
+                    Caption("Tap a field first. Avoid entering passwords or sensitive information.")
                     OutlinedTextField(
                         value,
                         { value = it },
-                        label = { Text("Type into page") },
+                        label = { Text(if (desktop) "Type on desktop" else "Type into page") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                         isError = value.isNotEmpty() && !valid,
@@ -171,7 +172,7 @@ internal fun BrowserEvents(
     val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("Browser activity") },
+        title = { Text(if (page.kind == "computer") "Desktop activity" else "Browser activity") },
         text = {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {

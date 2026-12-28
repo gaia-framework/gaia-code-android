@@ -74,14 +74,17 @@ fun SharedBrowser(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Text("View paused", style = MaterialTheme.typography.titleMedium)
-                                Text("The browser stays open. Agent work can continue.", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    if (page.kind == "computer") "You still have desktop control." else "The browser stays open. Agent work can continue.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
                                 TextButton(controller::refresh, enabled = !state.busy) { Text("Resume view") }
                             }
                         } else {
                             if (zoom) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Text("Drag to pan", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                    TextButton({ zoom = false }) { Text("Fit page") }
+                                    TextButton({ zoom = false }) { Text(if (page.kind == "computer") "Fit desktop" else "Fit page") }
                                 }
                             }
                             // Do not retain another tab's image while its replacement decodes.

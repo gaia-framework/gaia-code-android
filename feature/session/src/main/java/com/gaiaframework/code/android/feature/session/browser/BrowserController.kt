@@ -225,7 +225,9 @@ class BrowserController internal constructor(
             }
         card.value =
             catalog.session?.let { page ->
-                val title = page.activeTab?.title?.takeIf { it.isNotBlank() } ?: page.events.lastOrNull()?.title ?: "Browser open"
+                val title =
+                    page.activeTab?.title?.takeIf { it.isNotBlank() } ?: page.events.lastOrNull()?.title
+                        ?: if (page.kind == "computer") "Desktop open" else "Browser open"
                 BrowserActivity(page.label, page.controller, title, page.events.size)
             }
     }

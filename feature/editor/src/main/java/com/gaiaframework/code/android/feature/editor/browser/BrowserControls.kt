@@ -89,6 +89,8 @@ internal fun BrowserControls(
         dismiss()
         controller.send(page, command)
     }
+    val desktop = page.kind == "computer"
+    val stopLabel = if (desktop) "Return control" else "Stop browser"
     val typing = page.allows("text") || page.allows("key")
     val canNavigate = target != null && page.allows("navigate")
     val newTab = target != null && page.allows("newTab")
@@ -110,11 +112,11 @@ internal fun BrowserControls(
         }
         if (page.allows("close")) {
             IconButton({ sheet = Sheet.STOP }, enabled = state.canManage) {
-                Icon(Icons.Outlined.StopCircle, "Stop browser", tint = colors.error)
+                Icon(Icons.Outlined.StopCircle, stopLabel, tint = if (desktop) colors.primary else colors.error)
             }
         }
         Box {
-            Tool(Icons.Outlined.MoreVert, "Browser options", !state.busy) { menu = true }
+            Tool(Icons.Outlined.MoreVert, if (desktop) "Desktop options" else "Browser options", !state.busy) { menu = true }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 @Composable fun option(
                     title: String,
@@ -125,8 +127,11 @@ internal fun BrowserControls(
                         action()
                     })
                 }
-                option("Browser activity") { sheet = Sheet.ACTIVITY }
-                if (!state.paused && page.jpeg != null) option(if (zoomed) "Fit page" else "Zoom in", toggleZoom)
+                option(if (desktop) "Desktop activity" else "Browser activity") { sheet = Sheet.ACTIVITY }
+                if (!state.paused && page.jpeg != null) {
+                    val fit = if (desktop) "Fit desktop" else "Fit page"
+                    option(if (zoomed) fit else "Zoom in", toggleZoom)
+                }
                 if (state.ready) {
                     if (compact && canNavigate) option("Go to address") { sheet = Sheet.ADDRESS }
                     if (compact && typing) option("Keyboard") { sheet = Sheet.TYPE }
@@ -172,7 +177,7 @@ internal fun BrowserControls(
                     )
                 }
             }
-            if (typing) Tool(Icons.Outlined.Keyboard, "Browser keyboard", state.ready) { sheet = Sheet.TYPE }
+            if (typing) Tool(Icons.Outlined.Keyboard, if (desktop) "Desktop keyboard" else "Browser keyboard", state.ready) { sheet = Sheet.TYPE }
             if (tabs) TabCount(page.tabs.size, state.ready) { sheet = Sheet.TABS }
         }
     }
@@ -187,13 +192,15 @@ internal fun BrowserControls(
             ) { send(BrowserCommand.release) }
         Sheet.STOP ->
             Confirm(
-                "Stop this browser?",
-                if (page.kind == "chrome") {
+                if (desktop) "Return desktop control?" else "Stop this browser?",
+                if (desktop) {
+                    "Your view closes and the original run can use the desktop again."
+                } else if (page.kind == "chrome") {
                     "This ends sharing for all selected tabs. Your tabs stay open in Chrome and the coding task continues."
                 } else {
                     "This ends the browser for everyone on this task. The coding task continues."
                 },
-                "Stop browser",
+                stopLabel,
                 dismiss,
             ) { send(BrowserCommand.close) }
         Sheet.TABS -> BrowserTabs(page, newTab, dismiss, { sheet = Sheet.NEW_TAB }, ::send)
