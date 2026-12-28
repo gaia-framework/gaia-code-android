@@ -13,8 +13,8 @@ android {
             providers
                 .gradleProperty("GAIA_CODE_CHROME_EXTENSION_ID")
                 .orElse(providers.environmentVariable("GAIA_CODE_CHROME_EXTENSION_ID"))
-                .orNull
-                ?.takeIf { it.matches(Regex("[a-p]{32}")) }
+                .getOrElse("gdmfihlgaffpcdicfglppceflbikpmhg")
+                .takeIf { it.matches(Regex("[a-p]{32}")) }
         val listing = extensionId?.let { "https://chromewebstore.google.com/detail/$it" }.orEmpty()
         buildConfigField("String", "CHROME_LISTING", "\"$listing\"")
     }

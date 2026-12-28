@@ -49,7 +49,7 @@ internal fun ChromeSetup(
                         "to GAIA Code. Your model may receive this data and it may be saved with the run.",
                 )
                 if (BuildConfig.CHROME_LISTING.isNotEmpty()) {
-                    Text("Open the link on that computer. Review the permissions and confirm in Chrome.")
+                    Text("Open the link on that computer. Choose Add to Chrome and review the permissions before confirming.")
                     CopyText("Copy Chrome Web Store link", BuildConfig.CHROME_LISTING, showLabel = true)
                 } else {
                     Text("Open chrome://extensions on that computer, enable Developer mode and choose Load unpacked.")

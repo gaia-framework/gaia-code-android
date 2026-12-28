@@ -38,6 +38,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import com.gaiaframework.code.android.feature.editor.BuildConfig as EditorBuildConfig
 
 class SharedBrowserUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -474,6 +475,16 @@ class SharedBrowserUiTest {
             .performClick()
         compose.waitUntil(5000) { compose.onNodeWithText("Share Chrome tabs").isDisplayed() }
         compose.onNodeWithText("paired desktop", substring = true).performScrollTo().assertIsDisplayed()
+        val copyListing = compose.onNodeWithText("Copy Chrome Web Store link")
+        val developerSteps = compose.onNodeWithText("Load unpacked", substring = true)
+        if (EditorBuildConfig.CHROME_LISTING.isEmpty()) {
+            copyListing.assertDoesNotExist()
+            developerSteps.performScrollTo().assertIsDisplayed()
+        } else {
+            check(EditorBuildConfig.CHROME_LISTING.matches(Regex("https://chromewebstore\\.google\\.com/detail/[a-p]{32}")))
+            copyListing.performScrollTo().assertIsDisplayed()
+            developerSteps.assertDoesNotExist()
+        }
         compose.onNodeWithText("@chrome youtube.com", substring = true).performScrollTo().assertIsDisplayed()
         shot("chrome-setup")
         confirm("Refresh destinations")

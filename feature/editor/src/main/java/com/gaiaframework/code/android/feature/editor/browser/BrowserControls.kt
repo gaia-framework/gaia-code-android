@@ -177,7 +177,11 @@ internal fun BrowserControls(
                     )
                 }
             }
-            if (typing) Tool(Icons.Outlined.Keyboard, if (desktop) "Desktop keyboard" else "Browser keyboard", state.ready) { sheet = Sheet.TYPE }
+            if (typing) {
+                Tool(Icons.Outlined.Keyboard, if (desktop) "Desktop keyboard" else "Browser keyboard", state.ready) {
+                    sheet = Sheet.TYPE
+                }
+            }
             if (tabs) TabCount(page.tabs.size, state.ready) { sheet = Sheet.TABS }
         }
     }

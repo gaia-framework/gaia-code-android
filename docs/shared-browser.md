@@ -16,12 +16,12 @@ The server decides which destinations and actions are available. The app only of
 
 Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text, to GAIA Code. Your model may receive this data and it may be saved with the run. Avoid sharing sensitive pages.
 
-- **Store release** — Tap **Install Chrome extension** in **Open browser** on your phone or tablet. When available, choose **Copy Chrome Web Store link** and open that link in Chrome on your paired Mac or Windows desktop. Review the permissions there. No extension is needed on Android.
+- **Store release** — In **Open browser** on your phone or tablet, tap **Install Chrome extension** and choose **Copy Chrome Web Store link**. Send the link to your paired Mac or Windows PC. Open it in the Chrome profile with your tabs, choose **Add to Chrome** and review the permissions before confirming. No extension is needed on Android.
 - **Local development** — Follow the [Windows and macOS developer guide](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md#install-a-development-build). Prepare the combined build for **Connect from chat**. The checked-in `apps/local-agent/browser/extension` folder supports toolbar sharing only. In `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder. Register the native host on the desktop with the ID shown by Chrome. The paired server and desktop bridge must both permit the site.
 
 [GAIA Code · Connect from chat](https://chromewebstore.google.com/detail/gdmfihlgaffpcdicfglppceflbikpmhg) is unlisted. Use the direct link in desktop Chrome. The [desktop bridge](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md#check-register-or-update) must allow the ID of the installed extension. An unpacked copy can have a different ID.
 
-For published builds, set `GAIA_CODE_CHROME_EXTENSION_ID` to the verified listing ID as a Gradle property or environment variable when building the app. Only 32 lowercase letters from a through p enable the copy action. Otherwise the dialog shows local setup.
+The app uses the GAIA listing by default. Set the Gradle property or environment variable `GAIA_CODE_CHROME_EXTENSION_ID` to override it at build time. The Gradle property takes precedence. Use `-PGAIA_CODE_CHROME_EXTENSION_ID=unpacked` for local setup. An override must contain exactly 32 lowercase letters from a through p to enable the Store action. Other values show local setup.
 
 ### Choose a tab in chat
 

@@ -75,7 +75,11 @@ fun SharedBrowser(
                             ) {
                                 Text("View paused", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    if (page.kind == "computer") "You still have desktop control." else "The browser stays open. Agent work can continue.",
+                                    if (page.kind == "computer") {
+                                        "You still have desktop control."
+                                    } else {
+                                        "The browser stays open. Agent work can continue."
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 TextButton(controller::refresh, enabled = !state.busy) { Text("Resume view") }
