@@ -498,6 +498,23 @@ class SharedBrowserUiTest {
     }
 
     @Test
+    fun scaledChromeFrameSendsClicksInCssPixels() {
+        val shared = BrowserFixture(chromeViewport = 1440 to 2000)
+        start(shared)
+        select("Browser")
+        compose.waitUntil(10000) { state.catalog != null }
+        compose.onNodeWithText("Connected Chrome").performScrollTo().performClick()
+        compose.onNodeWithText("Connect").performScrollTo().performClick()
+        select("Connect now")
+        waitForFrame()
+
+        canvas.performTouchInput { click(center) }
+        compose.waitUntil(5000) { shared.clicks.isNotEmpty() }
+        val (x, y) = shared.clicks.single()
+        check(x in 717..723 && y in 997..1003)
+    }
+
+    @Test
     fun connectedChromeOnlySwitchesAmongSharedTabs() {
         val group = BrowserFixture(chromeGroup = true)
         start(group)

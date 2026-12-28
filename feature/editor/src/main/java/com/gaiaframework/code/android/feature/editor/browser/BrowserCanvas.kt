@@ -50,8 +50,11 @@ internal fun BrowserCanvas(
 ) {
     val jpeg = page.jpeg
     val viewport = page.viewport
-    val current by produceState<DecodedPage?>(null, jpeg, viewport) {
-        val image = jpeg?.let { loadCapture(it, IntSize(viewport.width, viewport.height)) }
+    val current by produceState<DecodedPage?>(null, jpeg, viewport, page.kind) {
+        // Chrome can shrink large tab captures or return device pixels on HiDPI screens.
+        // Input coordinates must always use the original CSS viewport.
+        val size = IntSize(viewport.width, viewport.height)
+        val image = jpeg?.let { loadCapture(it, size, allowUniformScaling = page.kind == "chrome") }
         value = DecodedPage(jpeg, image, viewport)
     }
     val frame = current

@@ -27,6 +27,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 // Decoding several proof images together can briefly allocate all full-size bitmaps at once.
 private val decoder = Dispatchers.Default.limitedParallelism(1)
@@ -77,12 +78,26 @@ suspend fun loadCapture(
     data: String,
     expectedSize: IntSize? = null,
     thumbnailHeight: Int? = null,
-): ImageBitmap? = withContext(decoder) { decodeCapture(data, expectedSize, thumbnailHeight)?.bitmap }
+    allowUniformScaling: Boolean = false,
+): ImageBitmap? = withContext(decoder) { decodeCapture(data, expectedSize, thumbnailHeight, allowUniformScaling)?.bitmap }
+
+internal fun IntSize.matchesCapture(
+    actual: IntSize,
+    allowUniformScaling: Boolean,
+): Boolean {
+    if (this == actual) return true
+    if (!allowUniformScaling || width <= 0 || height <= 0) return false
+
+    // Either edge can round to a whole pixel when scaling. Reject stretched or rotated frames.
+    val error = abs(actual.width.toLong() * height - actual.height.toLong() * width)
+    return error <= maxOf(width, height)
+}
 
 private fun decodeCapture(
     data: String,
     expectedSize: IntSize?,
     thumbnailHeight: Int?,
+    allowUniformScaling: Boolean = false,
 ): DecodedCapture? {
     if (!data.startsWith("/9j/") || data.length > 2800000) return null
     val bytes =
@@ -94,7 +109,7 @@ private fun decodeCapture(
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outMimeType != "image/jpeg" || bounds.outWidth !in 1..4096 || bounds.outHeight !in 1..4096) return null
-    if (expectedSize != null && expectedSize != IntSize(bounds.outWidth, bounds.outHeight)) return null
+    if (expectedSize != null && !expectedSize.matchesCapture(IntSize(bounds.outWidth, bounds.outHeight), allowUniformScaling)) return null
     val pixels = bounds.outWidth * bounds.outHeight
     if (pixels > 8_388_608 || (pixels > 5_000_000 && expectedSize == null)) return null
     // Keep large, verified browser frames within the same decoded memory budget as ordinary captures.

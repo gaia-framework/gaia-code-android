@@ -16,8 +16,10 @@ internal class BrowserFixture(
     private val available: Boolean = true,
     private val hasReview: Boolean = true,
     private val chromeGroup: Boolean = false,
+    private val chromeViewport: Pair<Int, Int> = 360 to 500,
 ) {
     val ops = CopyOnWriteArrayList<String>()
+    val clicks = CopyOnWriteArrayList<Pair<Int, Int>>()
     val inputFailure = AtomicInteger()
     private val targets =
         JSONArray(
@@ -109,7 +111,10 @@ internal class BrowserFixture(
                 owner = if (op == "release") "agent" else "human"
                 version++
             }
-            "click" -> clicked = true
+            "click" -> {
+                clicks.add(body.getInt("x") to body.getInt("y"))
+                clicked = true
+            }
             "navigate" -> address = body.getString("address")
             "newTab" -> secondTab = true
             "selectTab" -> secondTab = body.getString("tabId") == "new"
@@ -155,8 +160,8 @@ internal class BrowserFixture(
             .put("address", address)
             .put("controller", owner)
             .put("agentAllowed", target.getString("kind") != "computer")
-            .put("width", 360)
-            .put("height", 500)
+            .put("width", if (chrome) chromeViewport.first else 360)
+            .put("height", if (chrome) chromeViewport.second else 500)
             .put("jpeg", if (clicked) selected else normal)
             .put("tabs", tabs)
             .put("actions", JSONArray(if (chrome) listOf("selectTab", "click", "takeover", "release", "close") else commands))
