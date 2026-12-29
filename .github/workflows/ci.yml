@@ -25,6 +25,14 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/android
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
+
+      - name: Test emulator helpers without a device
+        run: node --test "scripts/test/*.test.ts"
+
       - name: Check release scripts
         run: |
           for script in .github/scripts/*.sh; do bash -n "$script"; done

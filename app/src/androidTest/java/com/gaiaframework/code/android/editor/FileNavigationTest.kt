@@ -23,7 +23,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** scripts/large-files.cjs only routes to a loopback synthetic repository. */
+/** scripts/scenarios/large-files.ts only routes to a loopback synthetic repository. */
 class FileNavigationTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

@@ -44,4 +44,6 @@ bash gradlew :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=com.gaiaframework.code.android.browser.SharedBrowserUiTest
 ```
 
+See [Emulator scenarios](emulator-scenarios.md) for end-to-end pairing, handoff, file navigation and managed review flows.
+
 Use a disposable account and a test workspace for changes that reach a server. Never commit pairing codes or signing material. See [Architecture](architecture.md) for ownership and lifecycle constraints, [Chrome setup](shared-browser.md) for build overrides and [Releases](release.md) for version checks.

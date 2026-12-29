@@ -63,7 +63,7 @@ class PairingTest {
         Assert.assertNull(model.state.value.error)
     }
 
-    /** Run via scripts/routine-recovery.cjs with a managed, checks-only QA routine. */
+    /** Run via scripts/scenarios/routine-recovery.ts with a managed, checks-only QA routine. */
     @Test fun startChecks() {
         initialize()
         Assume.assumeTrue(args.getString("recovery") == "true")
