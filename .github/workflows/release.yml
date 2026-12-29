@@ -15,7 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.event.pull_request.head.ref || github.ref_name }}
+  # A closed fork PR can have the same branch name as a pending upstream release.
+  group: release-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
 jobs:

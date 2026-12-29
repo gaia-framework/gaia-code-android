@@ -1,6 +1,7 @@
 package com.gaiaframework.code.android.feature.session.connection
 
 import com.gaiaframework.code.CodeFailure
+import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.android.core.domain.GrantVault
 import com.gaiaframework.code.android.core.domain.WorkspaceConnections
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
@@ -136,11 +137,8 @@ class PairingActions internal constructor(
         if (!access.supported) throw CodeFailure(403)
         val sessions = service.sessions.sessions()
         val projects = if (access.projects) service.sessions.projects() else null
-        val task =
-            resume
-                ?.takeIf { id -> sessions.any { it.id == id } }
-                ?.let { service.sessions.detail(it) }
-                ?.takeUnless { access.archive && projects?.archived(it) == true }
+        val entry = sessions.singleOrNull { it.id == resume }?.takeUnless { access.archive && projects?.archived(it) == true }
+        val task = entry?.let { service.resumeTask(it) }?.takeUnless { access.archive && projects?.archived(it) == true }
         val verified = task?.let { service.sessions.checkout(it, access) }
         currentCoroutineContext().ensureActive()
         store.pendingSelection = null
@@ -152,6 +150,17 @@ class PairingActions internal constructor(
         }
         store.speech?.refresh()
     }
+
+    // Restoring a selection is optional. A stale or removed task must not invalidate a fresh pairing.
+    private suspend fun WorkspaceRepository.resumeTask(entry: CodeSession): CodeSession? =
+        try {
+            sessions.detail(entry.id).takeIf {
+                it.version >= entry.version && it.targetId == entry.targetId && it.host == entry.host
+            }
+        } catch (failure: CodeFailure) {
+            if (failure.status != 404) throw failure
+            null
+        }
 
     fun disconnect() {
         val service = store.api

@@ -221,6 +221,7 @@ internal class SessionStore(
     }
 
     suspend fun select(session: CodeSession?) {
+        if (session != null && ui.sessions.any { it.id == session.id && it.version > session.version }) throw CodeFailure(409)
         clearSelection()
         if (session != null) {
             update(session)

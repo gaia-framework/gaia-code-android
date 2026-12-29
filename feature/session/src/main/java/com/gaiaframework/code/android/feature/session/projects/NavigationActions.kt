@@ -215,8 +215,10 @@ class NavigationActions internal constructor(
         val epoch = store.generation
         val lease = store.ui.visibleShell
 
+        fun samePairing() = epoch == store.generation && store.api === service
+
         fun valid() =
-            epoch == store.generation &&
+            samePairing() &&
                 !store.ui.busy &&
                 !store.ui.answerPending &&
                 !store.ui.decisionPending &&
@@ -243,7 +245,10 @@ class NavigationActions internal constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (valid()) {
+            // Navigating away invalidates a snapshot, but a denial still applies to this pairing.
+            if (samePairing() && (e as? CodeFailure)?.status in setOf(401, 403)) {
+                store.handle(e)
+            } else if (valid()) {
                 if (lease != null) {
                     store.ui = store.ui.copy(shell = null, reconnect = true)
                     store.handle(e)

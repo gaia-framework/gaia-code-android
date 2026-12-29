@@ -8,6 +8,9 @@ import com.gaiaframework.code.android.core.data.network.HttpConnections
 import com.gaiaframework.code.android.core.data.network.HttpWorkspace
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.fixtures.WorkbenchFixture
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -15,6 +18,107 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavigationTest : WorkbenchFixture() {
+    @Test fun savedSelectionSkipsArchivedTasksBeforeFetchingDetails() =
+        runTest {
+            val model = WorkbenchViewModel(HttpConnections)
+            val access = permissions.dropLast(1) + ""","archive":true,"projects":true}"""
+            val item = """{"sessionId":"demo","pinned":false,"archivedVersion":4}"""
+            val backend =
+                HttpWorkspace { path, _ ->
+                    when (path) {
+                        "code/capabilities" -> CodeReply(200, access)
+                        "code/sessions" -> CodeReply(200, """{"sessions":[$task]}""")
+                        "code/projects" -> CodeReply(200, """{"projects":[],"items":[$item],"version":3}""")
+                        else -> error("Archived session should not be opened")
+                    }
+                }
+            model.pairing.signIn(backend, "local", "demo")
+            assertNull(model.state.value.selected)
+            assertEquals(1, model.state.value.sessions.size)
+        }
+
+    @Test fun staleOrRemovedSavedTaskLeavesThePairingUsable() =
+        runTest {
+            val stale = task.replace(""""version":4""", """"version":3""")
+            for (result in listOf(CodeReply(200, stale), CodeReply(404, ""))) {
+                val model = WorkbenchViewModel(HttpConnections)
+                var detail = result
+                val backend =
+                    HttpWorkspace { path, _ ->
+                        when (path) {
+                            "code/capabilities" -> CodeReply(200, permissions)
+                            "code/sessions" -> CodeReply(200, """{"sessions":[$task]}""")
+                            "code/sessions/demo" -> detail
+                            else -> error(path)
+                        }
+                    }
+                model.pairing.signIn(backend, "local", "demo")
+                val restored = model.state.value
+                assertNull(restored.selected)
+                assertEquals(4L, restored.sessions.single().version)
+                detail = CodeReply(200, task)
+                model.navigation.selectId("demo")
+                val selected = model.state.value.selected
+                assertEquals("demo", selected?.id)
+            }
+        }
+
+    @Test fun lateRevocationFromAPollOnlyClearsItsOwnPairing() =
+        runTest {
+            for (reconnect in listOf(false, true)) {
+                val model = WorkbenchViewModel(HttpConnections)
+                val reply = CompletableDeferred<CodeReply>()
+                var polling = false
+                val backend =
+                    HttpWorkspace { path, _ ->
+                        when (path) {
+                            "code/capabilities" -> CodeReply(200, permissions)
+                            "code/sessions" -> CodeReply(200, """{"sessions":[$task]}""")
+                            "code/sessions/demo" -> if (polling) reply.await() else CodeReply(200, task)
+                            "code/logout" -> CodeReply(204, "")
+                            else -> error(path)
+                        }
+                    }
+                model.pairing.signIn(backend, "local", "demo")
+                polling = true
+                val poll = launch(start = CoroutineStart.UNDISPATCHED) { model.navigation.poll() }
+                model.navigation.selectId(null)
+                if (reconnect) {
+                    model.pairing.disconnect()
+                    model.pairing.signIn(service { _, _ -> error("Unexpected request") }, "local", null)
+                }
+                reply.complete(CodeReply(401, ""))
+                poll.join()
+                val after = model.state.value
+                assertEquals(reconnect, after.access != null)
+                assertEquals(reconnect, after.sessions.isNotEmpty())
+            }
+        }
+
+    @Test fun staleDetailCannotConsumeAnUnsentDraft() =
+        runTest {
+            val model = WorkbenchViewModel(HttpConnections)
+            var detail = task
+            val backend =
+                HttpWorkspace { path, _ ->
+                    when (path) {
+                        "code/capabilities" -> CodeReply(200, permissions)
+                        "code/sessions" -> CodeReply(200, """{"sessions":[$task]}""")
+                        "code/sessions/demo" -> CodeReply(200, detail)
+                        else -> error(path)
+                    }
+                }
+            model.pairing.signIn(backend, "local", "demo")
+            model.tasks.draft("Keep this text")
+            model.navigation.selectId(null)
+            detail = task.replace(""""version":4""", """"version":3""")
+            model.navigation.selectId("demo")
+            assertNull(model.state.value.selected)
+            detail = task
+            model.navigation.selectId("demo")
+            assertEquals("Keep this text", model.state.value.taskDraft)
+        }
+
     @Test fun archiveFromLaterPageCanBeRestoredWithoutChangingTheTask() =
         runTest {
             val model = WorkbenchViewModel(HttpConnections)
