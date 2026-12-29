@@ -63,3 +63,11 @@ changes independently of the Android app version. For release or hotfix work,
 follow [Releases](docs/release.md), including the matching changelog heading,
 version checks and merge strategy. Forks and ordinary pull requests run CI
 without publishing a release.
+
+## Fork CI access
+
+When an upstream run needs approval, ask a maintainer to review the workflow.
+Private repositories also require the organization and repository to allow fork
+pull request workflows. If those runs are disabled, include the local test
+results and tell the maintainer which checks still need to run. Keep fork
+validation read-only and leave publishing credentials out of the build.

@@ -36,3 +36,10 @@ A phone shows one workspace tab at a time. On a tablet, keep the task beside its
 | Use a workspace preview, desktop Chrome or a Computer | [Browser](docs/shared-browser.md) |
 | Change the app or SDK | [Architecture](docs/architecture.md) · [Development](docs/development.md) |
 | Prepare a version | [Releases](docs/release.md) · [Changelog](CHANGELOG.md) |
+
+## Contributing
+
+Start with the [contribution guide](CONTRIBUTING.md) for setup, tests and pull requests.
+[AGENTS.md](AGENTS.md) maps changes to the relevant architecture and testing guides.
+
+[Code of conduct](CODE_OF_CONDUCT.md) · [Report a vulnerability privately](SECURITY.md) · [MIT license](LICENSE) · [Third-party components](THIRD_PARTY_NOTICES.md)
