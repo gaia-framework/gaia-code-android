@@ -2,6 +2,8 @@
 
 Use the Gradle wrapper with JDK 21 and Android platform 37.0. The app targets API 37 and runs on API 26 and later. Install Android SDK Platform Tools and Build Tools 37.0.0. Set `ANDROID_HOME` to your SDK and `JAVA_HOME` to the JDK. Android Studio can use its SDK settings and a project Gradle JDK.
 
+[Android CI](../.github/workflows/ci.yml) validates each push to `feature/**`. Pull requests run separately against the merge revision. Feature pushes cannot start a [release](../.github/workflows/release.yml).
+
 ## Resolve the Kotlin SDK
 
 CI checks out [gaia-android](https://github.com/gaia-framework/gaia-android) at the [pinned commit](../gradle/code-sdk-revision.txt). Its standalone `sdk/code` Gradle build reads the parent `gradle/libs.versions.toml` catalog. You can develop both checkouts together without building the Assistant APK or publishing a package.
