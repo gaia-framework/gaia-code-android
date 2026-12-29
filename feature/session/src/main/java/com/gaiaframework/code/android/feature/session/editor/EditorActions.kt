@@ -169,11 +169,11 @@ class EditorActions internal constructor(
                 service.sessions.merge(task, access, draft.path)
             }
         if (store.api !== service || store.ui.selected != task || store.ui.access != access) return
-        if (file.path != draft.path ||
-            file.revision != draft.revision ||
-            merge?.mergeRevision != draft.mergeRevision ||
-            merge?.let { it.ours != file.content || it.revision != file.revision } == true
-        ) {
+        val matchesMerge =
+            merge?.let {
+                it.mergeRevision == draft.mergeRevision && it.ours == file.content && it.revision == file.revision
+            } ?: (draft.mergeRevision == null)
+        if (file.path != draft.path || file.revision != draft.revision || !matchesMerge) {
             store.ui = store.ui.copy(error = "File or merge base changed. Copy the draft before discarding it.")
             return
         }
