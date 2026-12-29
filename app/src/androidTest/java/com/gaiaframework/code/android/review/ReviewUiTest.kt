@@ -34,6 +34,7 @@ import com.gaiaframework.code.android.feature.review.diff.PatchView
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.tasks.composer.Start
 import com.gaiaframework.code.android.feature.workbench.Workbench
+import com.gaiaframework.code.android.fixtures.useFixture
 import com.gaiaframework.code.patches
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -79,12 +80,7 @@ class ReviewUiTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         require(context.packageName.endsWith(".qa.pilot89") && BuildConfig.DEBUG)
         val input = java.io.File(context.cacheDir, "pilot-grant")
-        val grant =
-            try {
-                input.readText().trim()
-            } finally {
-                input.delete()
-            }
+        val grant = input.useFixture { it.readText().trim() }
         val root = endpoint("http://127.0.0.1:$port")
         val transport = CodeHttp(root, grant)
         val reads = mutableListOf<String>()

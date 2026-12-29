@@ -32,6 +32,7 @@ import com.gaiaframework.code.android.core.data.network.endpoint
 import com.gaiaframework.code.android.core.designsystem.AppTheme
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.workbench.Workbench
+import com.gaiaframework.code.android.fixtures.useFixture
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -146,12 +147,7 @@ class ManagedWorkspaceUiTest {
         require(BuildConfig.DEBUG && (Build.HARDWARE == "ranchu" || isolatedHandset))
         if (isolatedHandset) compose.runOnUiThread { compose.activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         val file = File(runner.targetContext.cacheDir, "managed-pair")
-        val fixture =
-            try {
-                JSONObject(file.readText())
-            } finally {
-                file.delete()
-            }
+        val fixture = file.useFixture { JSONObject(it.readText()) }
         val id = fixture.getString("id")
         val mode = args.getString("managedMode") ?: "workspace"
         val adapter =

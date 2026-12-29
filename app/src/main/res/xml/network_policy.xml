@@ -1,1 +1,7 @@
-<network-security-config><base-config cleartextTrafficPermitted="false" /></network-security-config>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- Android 17 otherwise adds an implicit cleartext exception for loopback. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

@@ -32,6 +32,7 @@ import com.gaiaframework.code.android.core.data.network.endpoint
 import com.gaiaframework.code.android.core.designsystem.AppTheme
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.workbench.Workbench
+import com.gaiaframework.code.android.fixtures.useFixture
 import com.gaiaframework.code.browser.BrowserCommand
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
@@ -204,12 +205,7 @@ class SharedBrowserUiTest {
         val server = "http://127.0.0.1:${requireNotNull(port)}"
         val task = requireNotNull(args.getString("browserTask"))
         val file = File(context.cacheDir, "browser-lab")
-        val service =
-            try {
-                HttpWorkspace(CodeHttp(endpoint(server), file.readText().trim()))
-            } finally {
-                file.delete()
-            }
+        val service = file.useFixture { HttpWorkspace(CodeHttp(endpoint(server), it.readText().trim())) }
         runBlocking { model.pairing.signIn(service, server, task) }
         check(
             model.state.value.selected

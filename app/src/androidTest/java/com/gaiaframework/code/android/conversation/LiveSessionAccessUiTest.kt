@@ -29,6 +29,7 @@ import com.gaiaframework.code.android.core.data.network.endpoint
 import com.gaiaframework.code.android.core.designsystem.AppTheme
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.workbench.Workbench
+import com.gaiaframework.code.android.fixtures.useFixture
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -53,12 +54,7 @@ class LiveSessionAccessUiTest {
         check(port in 1024..65535 && !id.isNullOrBlank())
         check(context.packageName == "com.gaiaframework.code.android.qa.pass24" && BuildConfig.DEBUG)
         val file = File(context.cacheDir, "question-lab")
-        val code =
-            try {
-                file.readText().trim()
-            } finally {
-                file.delete()
-            }
+        val code = file.useFixture { it.readText().trim() }
         compose.runOnUiThread { model.pairing.connect("http://127.0.0.1:$port", code, id) }
         compose.waitUntil(20_000) { !ui.busy }
         check(ui.selected?.id == id && ui.canAnswer && ui.proposal == null)
@@ -97,12 +93,7 @@ class LiveSessionAccessUiTest {
         check(context.packageName == "com.gaiaframework.code.android.qa.pass24" && BuildConfig.DEBUG)
         val file = File(context.cacheDir, "session-access-lab")
         val root = endpoint("http://127.0.0.1:$port")
-        val service =
-            try {
-                HttpWorkspace(CodeHttp(root, file.readText().trim()))
-            } finally {
-                file.delete()
-            }
+        val service = file.useFixture { HttpWorkspace(CodeHttp(root, it.readText().trim())) }
         runBlocking { model.pairing.signIn(service, root.toString(), null) }
         val access = requireNotNull(ui.access)
         val target = access.targets.single()

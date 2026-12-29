@@ -119,8 +119,6 @@ class ViewerLifecycleUiTest {
     private fun sample(stage: String) {
         compose.waitForIdle()
         Runtime.getRuntime().gc()
-        Runtime.getRuntime().runFinalization()
-        Runtime.getRuntime().gc()
         val memory = Debug.MemoryInfo()
         Debug.getMemoryInfo(memory)
         val cache =

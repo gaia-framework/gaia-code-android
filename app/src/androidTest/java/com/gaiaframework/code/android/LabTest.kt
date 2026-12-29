@@ -22,6 +22,7 @@ import com.gaiaframework.code.ReviewScope
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
+import com.gaiaframework.code.android.fixtures.useFixture
 import org.junit.Assert
 import org.junit.Assume
 import org.junit.Rule
@@ -80,11 +81,7 @@ class LabTest {
                 requireNotNull(args.getString("nonce"))
             } else {
                 val file = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "pair.tmp")
-                try {
-                    file.readText().trim()
-                } finally {
-                    file.delete()
-                }
+                file.useFixture { it.readText().trim() }
             }
         compose.onNodeWithText("Pairing code").performTextInput(code)
         compose
