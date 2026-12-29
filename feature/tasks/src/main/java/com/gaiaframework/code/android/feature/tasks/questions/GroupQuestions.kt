@@ -74,7 +74,7 @@ internal fun QuestionPager(
         }
         Text(
             "${index + 1} of $count",
-            Modifier.padding(horizontal = 6.dp).semantics {
+            Modifier.padding(horizontal = 3.dp).semantics {
                 contentDescription = "Question ${index + 1} of $count"
                 liveRegion = LiveRegionMode.Polite
             },

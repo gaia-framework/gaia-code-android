@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints GitHub Release notes: the version's CHANGELOG.md section, followed by a note
-# that the release is source-only.
+# about the available installation options.
 #
 # Usage: release-notes.sh <X.Y.Z> <build-guide-url>
 set -euo pipefail
@@ -19,4 +19,8 @@ if [[ -z "${notes//[[:space:]]/}" ]]; then
   exit 1
 fi
 printf '%s\n' "$notes" | sed -e '/./,$!d'
-printf '\n### Installing\n\nThis release contains source code. Follow the [build guide](%s) to build and install the Android app.\n' "$build_guide"
+printf '\n### Installing\n\n'
+if [[ "${SIGNED:-false}" == true ]]; then
+  printf 'Download `gaia-code-android-%s.apk` and its matching `.sha256` file. Verify the checksum and signing certificate before installing.\n\n' "$version"
+fi
+printf 'Follow the [build guide](%s) to build and install the Android app from source.\n' "$build_guide"

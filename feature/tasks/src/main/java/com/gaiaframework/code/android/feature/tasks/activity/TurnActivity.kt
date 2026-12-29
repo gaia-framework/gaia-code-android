@@ -204,10 +204,15 @@ private fun DraftAction(
     }
 }
 
+@Composable private fun Prompt(text: String) {
+    Prompt(text, Modifier.fillMaxWidth().padding(start = 32.dp))
+}
+
 @Composable private fun Prompt(
     text: String,
-    modifier: Modifier = Modifier.fillMaxWidth().padding(start = 32.dp),
+    modifier: Modifier,
 ) {
+    if (text.isBlank()) return
     Box(modifier, contentAlignment = Alignment.TopEnd) {
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             SelectionContainer {
