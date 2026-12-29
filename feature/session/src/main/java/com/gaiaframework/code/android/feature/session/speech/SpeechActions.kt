@@ -308,8 +308,10 @@ class SpeechActions internal constructor(
                     ui = ui.copy(status = if (ready) CallStatus.LIVE else CallStatus.CONNECTING)
                 },
                 onTask = { created ->
-                    check((id ?: ui.created ?: created) == created)
-                    if (id == null && ui.created == null) ui = ui.copy(created = created)
+                    when (val expected = id ?: ui.created) {
+                        null -> ui = ui.copy(created = created)
+                        else -> check(expected == created)
+                    }
                 },
                 onTranscript = ::appendTranscript,
             )

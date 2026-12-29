@@ -172,8 +172,7 @@ class EditorActions internal constructor(
         if (file.path != draft.path ||
             file.revision != draft.revision ||
             merge?.mergeRevision != draft.mergeRevision ||
-            merge != null &&
-            (merge.ours != file.content || merge.revision != file.revision)
+            merge?.let { it.ours != file.content || it.revision != file.revision } == true
         ) {
             store.ui = store.ui.copy(error = "File or merge base changed. Copy the draft before discarding it.")
             return
