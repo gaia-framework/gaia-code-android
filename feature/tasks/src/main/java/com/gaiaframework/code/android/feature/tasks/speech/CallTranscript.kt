@@ -59,45 +59,64 @@ private fun List<VoiceMessage>.inSpokenOrder(): List<VoiceMessage> {
 internal fun List<VoiceMessage>.callLines(): List<CallLine> =
     buildList {
         val pending = mutableMapOf<String, ArrayDeque<Int>>()
-        messages@ for (message in this@callLines.inSpokenOrder()) {
-            val receipt =
-                message.speaker == "assistant" &&
-                    (message.kind == "status" || (message.kind == null && !message.clip && message.text.startsWith(RECEIPT)))
-            val line = CallLine(message.id, message, receipt)
-            val previous = lastOrNull()
-            if (message.callId != previous?.source?.callId) pending.clear()
-
-            // A provider can also send the clip just before its matching receipt.
-            if (receipt && previous?.source?.clip == true && previous.echoes(line)) {
-                set(lastIndex, CallLine(previous.key, previous.source, true, line.text))
-                continue
-            }
-            if (receipt && !message.clip) {
-                pending.getOrPut(line.spokenText()) { ArrayDeque() }.addLast(size)
-                add(line)
-                continue
-            }
-            if (message.speaker == "assistant" && message.clip) {
-                // Prefer a literal match when the receipt itself contains deliberate quotes.
-                val spoken = line.spokenText()
-                for (text in listOfNotNull(spoken, spoken.withoutOuterQuotes())) {
-                    val candidates = pending[text] ?: continue
-                    while (candidates.isNotEmpty()) {
-                        val index = candidates.removeFirst()
-                        val status = get(index)
-                        if (message.callId.isNullOrBlank() && index != lastIndex) continue
-                        if (!status.echoes(line)) continue
-                        set(index, CallLine(status.key, message, true, status.text))
-                        continue@messages
-                    }
-                }
-            }
-
-            // A user turn or a distinct voice answer ends the batch. Never pair across it.
-            pending.clear()
-            add(line)
+        for (message in this@callLines.inSpokenOrder()) {
+            appendCallMessage(message, pending)
         }
     }
+
+private fun MutableList<CallLine>.appendCallMessage(
+    message: VoiceMessage,
+    pending: MutableMap<String, ArrayDeque<Int>>,
+) {
+    val receipt =
+        message.speaker == "assistant" &&
+            (message.kind == "status" || (message.kind == null && !message.clip && message.text.startsWith(RECEIPT)))
+    val line = CallLine(message.id, message, receipt)
+    val previous = lastOrNull()
+    if (message.callId != previous?.source?.callId) pending.clear()
+
+    // A provider can also send the clip just before its matching receipt.
+    if (receipt && previous?.source?.clip == true && previous.echoes(line)) {
+        set(lastIndex, CallLine(previous.key, previous.source, true, line.text))
+        return
+    }
+    if (receipt && !message.clip) {
+        pending.getOrPut(line.spokenText()) { ArrayDeque() }.addLast(size)
+        add(line)
+        return
+    }
+    if (message.speaker == "assistant" && message.clip) {
+        val match = pendingReceipt(line, pending)
+        if (match != null) {
+            val status = get(match)
+            set(match, CallLine(status.key, message, true, status.text))
+            return
+        }
+    }
+
+    // A user turn or a distinct voice answer ends the batch. Never pair across it.
+    pending.clear()
+    add(line)
+}
+
+private fun List<CallLine>.pendingReceipt(
+    line: CallLine,
+    pending: Map<String, ArrayDeque<Int>>,
+): Int? {
+    // Prefer a literal match when the receipt itself contains deliberate quotes.
+    val spoken = line.spokenText()
+    for (text in listOfNotNull(spoken, spoken.withoutOuterQuotes())) {
+        val candidates = pending[text] ?: continue
+        while (candidates.isNotEmpty()) {
+            val index = candidates.removeFirst()
+            val status = get(index)
+            if (line.source.callId.isNullOrBlank() && index != lastIndex) continue
+            if (!status.echoes(line)) continue
+            return index
+        }
+    }
+    return null
+}
 
 private fun CallLine.spokenText() = text.trim().replace(spacing, " ")
 

@@ -5,7 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -53,9 +56,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.android.core.designsystem.Confirm
 import com.gaiaframework.code.android.core.designsystem.GaiaMark
 import com.gaiaframework.code.android.core.designsystem.Tool
+import com.gaiaframework.code.android.core.model.Shell
 import com.gaiaframework.code.android.feature.editor.browser.SharedBrowser
 import com.gaiaframework.code.android.feature.editor.files.Files
 import com.gaiaframework.code.android.feature.editor.preview.BrowserRefresh
@@ -66,6 +71,7 @@ import com.gaiaframework.code.android.feature.review.CheckStatusCard
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
+import com.gaiaframework.code.android.feature.session.speech.SpeechState
 import com.gaiaframework.code.android.feature.tasks.Task
 import com.gaiaframework.code.android.feature.tasks.activity.SessionActivity
 import com.gaiaframework.code.android.feature.tasks.agents.AgentDestination
@@ -126,18 +132,129 @@ import java.time.format.FormatStyle
         LaunchedEffect(Unit) { expanded = false }
     }
     var discard by remember { mutableStateOf(false) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val waiting = ui.newTask != null && audio?.active == true
+    VoiceTaskEffects(ui, model, audio) { voice = false }
+    val shell = ui.shell != null && ui.panel == Panel.TERMINAL
+    val visible = ui.visibleShell
+    val refresh =
+        remember(selected?.id, ui.panel, visible?.id, visible?.debug?.state, ui.error) { BrowserRefresh() }
+    val automatic = if (refresh.active && !exit && !discard && !closeShell) ui.refreshableBrowser else null
+    WorkbenchPolling(ui, model, audio, refresh, automatic)
+
+    fun back() {
+        when {
+            ui.busy -> return
+            ui.panel == Panel.FILES && ui.pendingDraft != null -> model.editor.leaveRecovery()
+            ui.dirty && ui.panel != Panel.FILES -> model.editor.panel(Panel.FILES)
+            ui.dirty && !ui.activeDirty -> model.editor.open(ui.parked.keys.last())
+            ui.activeDirty -> discard = true
+            shell -> closeShell = true
+            ui.shell != null -> model.editor.panel(Panel.TERMINAL)
+            ui.panel != Panel.TASK -> model.editor.panel(Panel.TASK)
+            else -> model.navigation.selectId(null)
+        }
+    }
+    BackHandler(selected != null) { back() }
+    BackHandler(waiting) { speech?.hangUp() }
+    Column(Modifier.fillMaxSize()) {
+        WorkbenchHeader(ui, model, audio, waiting, ::back, { settings = true }, { exit = true })
+        WorkbenchNotices(ui, model, audio, showAudioProblem = !voice && !settings)
+        WorkbenchLayout(
+            ui,
+            model,
+            audio,
+            navigationState,
+            refresh,
+            call,
+            expanded,
+            toggle = { expanded = !expanded },
+            close = {
+                if (ui.shell != null && ui.panel in setOf(Panel.TERMINAL, Panel.LIVE)) {
+                    closingTab = true
+                    closeShell = true
+                } else {
+                    model.editor.closePanel()
+                }
+            },
+        )
+    }
+    val destination = audio?.created
+    if (speech != null && audio != null) {
+        if (settings) {
+            SpeechSettings(ui.server, audio, speech, { settings = false }) {
+                settings = false
+                exit = true
+            }
+        }
+        if (voice && !audio.active && (selected != null || ui.newTask != null)) {
+            ConfirmVoiceCall(ui, audio, speech) {
+                voice = false
+                speech.dismissProblem()
+                if (ui.newTask != null) speech.leave()
+            }
+        }
+    }
+    TaskDialogs(ui, model)
+    if (!voice && !waiting && (destination == null || ui.error != null)) {
+        ui.newTask?.let {
+            val canCall = audio?.callingChoice != null
+            Start(
+                requireNotNull(ui.access),
+                model.tasks,
+                it,
+                ui.busy,
+                ui.error ?: audio?.problem,
+                call.takeIf { canCall },
+                ui.upload,
+            )
+        }
+    }
+    if (exit) {
+        val detail = "This revokes the pairing and removes local file drafts."
+        Confirm("Disconnect from GAIA Code?", "$detail Server tasks will continue.", "Disconnect", { exit = false }, disconnect)
+    }
+    if (closeShell) {
+        CloseTerminal(
+            ui,
+            dismiss = {
+                closeShell = false
+                closingTab = false
+            },
+            close = {
+                closeShell = false
+                model.editor.terminal("close", returnToTask = !closingTab, closePanel = closingTab)
+                closingTab = false
+            },
+        )
+    }
+    if (discard) {
+        Confirm("Discard file edits?", ui.opened?.path.orEmpty(), "Discard", { discard = false }) {
+            model.editor.discard()
+            discard = false
+        }
+    }
+}
+
+@Composable
+private fun VoiceTaskEffects(
+    ui: WorkbenchState,
+    model: WorkbenchViewModel,
+    audio: SpeechState?,
+    dismissVoice: () -> Unit,
+) {
+    val selected = ui.selected
+    val speech = model.speech
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val canShowCalls = selected != null && ui.newTask == null && ui.panel == Panel.TASK && audio?.catalog != null
     LaunchedEffect(lifecycle, selected?.id, selected?.targetId, selected?.host, canShowCalls) {
-        if (canShowCalls) {
+        if (canShowCalls && speech != null) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 speech.loadHistory(automatic = true)
             }
         }
     }
     LaunchedEffect(audio?.active) {
-        if (audio?.active == true) voice = false
+        if (audio?.active == true) dismissVoice()
     }
     val destination = audio?.created
     LaunchedEffect(destination, ui.newTask?.targetId, ui.busy, ui.error) {
@@ -145,11 +262,19 @@ import java.time.format.FormatStyle
             model.navigation.openVoiceTask(destination)
         }
     }
-    val shell = ui.shell != null && ui.panel == Panel.TERMINAL
+}
+
+@Composable
+private fun WorkbenchPolling(
+    ui: WorkbenchState,
+    model: WorkbenchViewModel,
+    audio: SpeechState?,
+    refresh: BrowserRefresh,
+    automatic: Shell?,
+) {
+    val selected = ui.selected
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val visible = ui.visibleShell
-    val refresh =
-        remember(selected?.id, ui.panel, visible?.id, visible?.debug?.state, ui.error) { BrowserRefresh() }
-    val automatic = if (refresh.active && !exit && !discard && !closeShell) ui.refreshableBrowser else null
     // Each gesture returns a new frame. Avoid re-downloading a stationary JPEG every second.
     val pollDelay =
         when {
@@ -186,246 +311,276 @@ import java.time.format.FormatStyle
             }
         }
     }
+}
 
-    fun back() {
-        when {
-            ui.busy -> return
-            ui.panel == Panel.FILES && ui.pendingDraft != null -> model.editor.leaveRecovery()
-            ui.dirty && ui.panel != Panel.FILES -> model.editor.panel(Panel.FILES)
-            ui.dirty && !ui.activeDirty -> model.editor.open(ui.parked.keys.last())
-            ui.activeDirty -> discard = true
-            shell -> closeShell = true
-            ui.shell != null -> model.editor.panel(Panel.TERMINAL)
-            ui.panel != Panel.TASK -> model.editor.panel(Panel.TASK)
-            else -> model.navigation.selectId(null)
+@Composable
+private fun WorkbenchHeader(
+    ui: WorkbenchState,
+    model: WorkbenchViewModel,
+    audio: SpeechState?,
+    waiting: Boolean,
+    back: () -> Unit,
+    settings: () -> Unit,
+    exit: () -> Unit,
+) {
+    val selected = ui.selected
+    val speech = model.speech
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (selected != null && !waiting) {
+            Tool(Icons.AutoMirrored.Outlined.ArrowBack, "Back", !ui.busy) { back() }
+        } else {
+            GaiaMark(Modifier.padding(horizontal = 8.dp).size(28.dp))
+        }
+        Text(
+            if (waiting) "New task" else selected?.title ?: "GAIA Code",
+            Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (ui.supportsLinks && !waiting) {
+            Tool(Icons.AutoMirrored.Outlined.CompareArrows, "Linked tasks", ui.canLink) { model.linked.open() }
+        }
+        if (!waiting) Tool(Icons.Outlined.Refresh, "Refresh", !ui.busy) { model.navigation.refresh() }
+        if (speech != null) {
+            if (audio?.reading != null || audio?.replaying != null) {
+                Tool(Icons.Outlined.StopCircle, "Stop audio", click = speech::stopPlayback)
+            }
+            Tool(Icons.Outlined.Settings, "Settings") { settings() }
+        } else {
+            Tool(Icons.AutoMirrored.Outlined.Logout, "Disconnect") { exit() }
         }
     }
-    BackHandler(selected != null) { back() }
-    BackHandler(waiting) { speech?.hangUp() }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (selected != null && !waiting) {
-                Tool(Icons.AutoMirrored.Outlined.ArrowBack, "Back", !ui.busy) { back() }
-            } else {
-                GaiaMark(Modifier.padding(horizontal = 8.dp).size(28.dp))
-            }
+    Box(Modifier.fillMaxWidth().height(4.dp)) {
+        if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun WorkbenchNotices(
+    ui: WorkbenchState,
+    model: WorkbenchViewModel,
+    audio: SpeechState?,
+    showAudioProblem: Boolean,
+) {
+    val speech = model.speech
+    CheckoutNotice(ui.checkout)
+    if (speech != null && audio?.problem != null && showAudioProblem && ui.selected != null) {
+        Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (waiting) "New task" else selected?.title ?: "GAIA Code",
-                Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium,
+                audio.problem.orEmpty(),
+                Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
             )
-            if (ui.supportsLinks && !waiting) {
-                Tool(Icons.AutoMirrored.Outlined.CompareArrows, "Linked tasks", ui.canLink) { model.linked.open() }
-            }
-            if (!waiting) Tool(Icons.Outlined.Refresh, "Refresh", !ui.busy) { model.navigation.refresh() }
-            if (speech != null) {
-                if (audio?.reading != null || audio?.replaying != null) {
-                    Tool(Icons.Outlined.StopCircle, "Stop audio", click = speech::stopPlayback)
+            Tool(Icons.Outlined.Close, "Dismiss audio message") { speech.dismissProblem() }
+        }
+    }
+    if (ui.reconnecting && ui.error == null) {
+        Text(
+            "Reconnecting… Showing the last update.",
+            Modifier.padding(horizontal = 14.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    ui.pairingEnds?.let { end ->
+        val format = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
+        Text(
+            "Pair again after ${format.format(end)}. Server tasks keep running. Save any local edits.",
+            Modifier.padding(horizontal = 14.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    if (ui.recovered.isNotEmpty() && ui.interactive && ui.panel != Panel.FILES) {
+        androidx.compose.material3.TextButton(
+            onClick = { model.editor.reviewDraft(ui.recovered.first().path) },
+            enabled = !ui.busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Review unsaved file edits") }
+    }
+    ui.error?.let { message ->
+        Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                message,
+                Modifier
+                    .weight(1f)
+                    .heightIn(max = 88.dp)
+                    .verticalScroll(rememberScrollState())
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Tool(Icons.Outlined.Close, "Dismiss") { model.navigation.dismiss() }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.WorkbenchLayout(
+    ui: WorkbenchState,
+    model: WorkbenchViewModel,
+    audio: SpeechState?,
+    navigationState: LazyListState,
+    refresh: BrowserRefresh,
+    call: (@Composable () -> Unit)?,
+    expanded: Boolean,
+    toggle: () -> Unit,
+    close: () -> Unit,
+) {
+    val selected = ui.selected
+    val speech = model.speech
+    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+        if (ui.newTask != null && audio?.active == true && speech != null) {
+            val targetId = requireNotNull(ui.newTask).targetId
+            val target = ui.access?.targets?.find { it.id == targetId }
+            NewTaskConversation(target?.name ?: "New task", audio, speech)
+            return@BoxWithConstraints
+        }
+        val tool = selected != null && ui.panel != Panel.TASK
+        val extra = (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
+        val canSplit = maxWidth >= 840.dp + 160.dp * extra && maxHeight >= 312.dp
+        val split = canSplit && tool && !expanded
+        val wide =
+            maxHeight >= 312.dp &&
+                if (tool) canSplit && maxWidth >= 1220.dp + 180.dp * extra && !expanded else maxWidth >= 800.dp + 80.dp * extra
+        Row(Modifier.fillMaxSize()) {
+            if (wide || selected == null) {
+                val navigation = if (wide) Modifier.width(300.dp + 36.dp * extra) else Modifier.weight(1f)
+                Column(
+                    navigation
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Navigation(ui, model.navigation, navigationState, model.tasks, wide)
                 }
-                Tool(Icons.Outlined.Settings, "Settings") { settings = true }
-            } else {
-                Tool(Icons.AutoMirrored.Outlined.Logout, "Disconnect") { exit = true }
+            }
+            if (selected != null) {
+                key(selected.id, selected.targetId, selected.host) {
+                    SelectedWorkspace(ui, model, audio, selected, refresh, call, split, expanded, if (canSplit) toggle else null, close)
+                }
+            } else if (wide) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    if (ui.sessions.isEmpty()) {
+                        if (!ui.busy) EmptySessions(ui)
+                    } else {
+                        Text("Choose a task to open its workspace.", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
             }
         }
-        Box(Modifier.fillMaxWidth().height(4.dp)) {
-            if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-        CheckoutNotice(ui.checkout)
-        if (speech != null && audio?.problem != null && !voice && !settings && selected != null) {
-            Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    audio.problem.orEmpty(),
-                    Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Tool(Icons.Outlined.Close, "Dismiss audio message") { speech.dismissProblem() }
+    }
+}
+
+@Composable
+private fun RowScope.SelectedWorkspace(
+    ui: WorkbenchState,
+    model: WorkbenchViewModel,
+    audio: SpeechState?,
+    selected: CodeSession,
+    refresh: BrowserRefresh,
+    call: (@Composable () -> Unit)?,
+    split: Boolean,
+    expanded: Boolean,
+    toggle: (() -> Unit)?,
+    close: () -> Unit,
+) {
+    val speech = model.speech
+    val tool = ui.panel != Panel.TASK
+    val transcript = rememberLazyListState(if (selected.turnCount > 1) selected.turnCount else 0)
+    val tabs: @Composable () -> Unit = {
+        WorkspaceTabs(ui, model.editor::panel, close = close, expanded = expanded, toggle = toggle)
+    }
+    Column(Modifier.weight(1f)) {
+        if (!split) tabs()
+        if (audio?.active == true && speech != null) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .widthIn(max = 760.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                CallBar(audio, speech)
             }
         }
-        if (ui.reconnecting && ui.error == null) {
-            Text(
-                "Reconnecting… Showing the last update.",
-                Modifier.padding(horizontal = 14.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        ui.pairingEnds?.let { end ->
-            val format = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
-            Text(
-                "Pair again after ${format.format(end)}. Server tasks keep running. Save any local edits.",
-                Modifier.padding(horizontal = 14.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        if (ui.recovered.isNotEmpty() && ui.interactive && ui.panel != Panel.FILES) {
-            androidx.compose.material3.TextButton(
-                onClick = { model.editor.reviewDraft(ui.recovered.first().path) },
-                enabled = !ui.busy,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Review unsaved file edits") }
-        }
-        ui.error?.let { message ->
-            Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    message,
-                    Modifier
-                        .weight(1f)
-                        .heightIn(max = 88.dp)
-                        .verticalScroll(rememberScrollState())
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Tool(Icons.Outlined.Close, "Dismiss") { model.navigation.dismiss() }
+        SessionActivity(ui, conversationVisible = split) { model.editor.panel(Panel.TASK) }
+        Row(Modifier.weight(1f)) {
+            if (!tool || split) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 16.dp)) {
+                        Task(
+                            ui,
+                            model.tasks,
+                            model.review,
+                            model.editor::panel,
+                            selected,
+                            model.navigation,
+                            speech,
+                            call,
+                            transcript,
+                        )
+                    }
+                }
             }
-        }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            if (waiting) {
-                val targetId = requireNotNull(ui.newTask).targetId
-                val target = ui.access?.targets?.find { it.id == targetId }
-                NewTaskConversation(target?.name ?: "New task", audio, speech)
-                return@BoxWithConstraints
-            }
-            val tool = selected != null && ui.panel != Panel.TASK
-            val extra = (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
-            val canSplit = maxWidth >= 840.dp + 160.dp * extra && maxHeight >= 312.dp
-            val split = canSplit && tool && !expanded
-            val wide =
-                maxHeight >= 312.dp &&
-                    if (tool) canSplit && maxWidth >= 1220.dp + 180.dp * extra && !expanded else maxWidth >= 800.dp + 80.dp * extra
-            Row(Modifier.fillMaxSize()) {
-                if (wide || selected == null) {
-                    val navigation = if (wide) Modifier.width(300.dp + 36.dp * extra) else Modifier.weight(1f)
-                    Column(
-                        navigation
-                            .fillMaxHeight()
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+            if (split) VerticalDivider()
+            if (tool) {
+                Column(Modifier.weight(1.1f).fillMaxHeight()) {
+                    if (split) tabs()
+                    val side = ui.panel == Panel.SIDE
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .then(if (side) Modifier.widthIn(max = 760.dp) else Modifier)
+                            .fillMaxSize()
+                            .padding(horizontal = if (side) 16.dp else 12.dp, vertical = 6.dp),
                     ) {
-                        Navigation(ui, model.navigation, navigationState, model.tasks, wide)
-                    }
-                }
-                if (selected != null) {
-                    key(selected.id, selected.targetId, selected.host) {
-                        val transcript = rememberLazyListState(if (selected.turnCount > 1) selected.turnCount else 0)
-                        val tabs: @Composable () -> Unit = {
-                            WorkspaceTabs(
-                                ui,
-                                model.editor::panel,
-                                close = {
-                                    if (ui.shell != null && ui.panel in setOf(Panel.TERMINAL, Panel.LIVE)) {
-                                        closingTab = true
-                                        closeShell = true
-                                    } else {
-                                        model.editor.closePanel()
-                                    }
-                                },
-                                expanded = expanded,
-                                toggle = if (canSplit) ({ expanded = !expanded }) else null,
-                            )
-                        }
-                        Column(Modifier.weight(1f)) {
-                            if (!split) tabs()
-                            if (audio?.active == true) {
-                                Box(
-                                    Modifier
-                                        .align(Alignment.CenterHorizontally)
-                                        .widthIn(max = 760.dp)
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                                ) {
-                                    CallBar(audio, speech)
-                                }
-                            }
-                            SessionActivity(ui, conversationVisible = split) { model.editor.panel(Panel.TASK) }
-                            Row(Modifier.weight(1f)) {
-                                if (!tool || split) {
-                                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-                                        Box(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 16.dp)) {
-                                            Task(
-                                                ui,
-                                                model.tasks,
-                                                model.review,
-                                                model.editor::panel,
-                                                selected,
-                                                model.navigation,
-                                                speech,
-                                                call,
-                                                transcript,
-                                            )
-                                        }
-                                    }
-                                }
-                                if (split) VerticalDivider()
-                                if (tool) {
-                                    Column(Modifier.weight(1.1f).fillMaxHeight()) {
-                                        if (split) tabs()
-                                        val side = ui.panel == Panel.SIDE
-                                        Box(
-                                            Modifier
-                                                .align(Alignment.CenterHorizontally)
-                                                .then(if (side) Modifier.widthIn(max = 760.dp) else Modifier)
-                                                .fillMaxSize()
-                                                .padding(horizontal = if (side) 16.dp else 12.dp, vertical = 6.dp),
-                                        ) {
-                                            when (ui.panel) {
-                                                Panel.TASK -> Unit
-                                                Panel.CHANGES -> Changes(ui, model.review, selected)
-                                                Panel.CHECKS -> {
-                                                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                                                        CheckStatusCard(ui, selected, model.review, showOutput = true)
-                                                        if (selected.canInspectCi(ui.access)) {
-                                                            TextButton({ model.tasks.inspectCi(true) }, enabled = !ui.busy) {
-                                                                Text("GitHub checks")
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                Panel.FILES -> Files(ui, model.editor)
-                                                Panel.TERMINAL -> Terminal(ui, model.editor)
-                                                Panel.LIVE -> LiveApp(ui, model.editor, refresh)
-                                                Panel.BROWSER ->
-                                                    SharedBrowser(selected.id, model.editor.browser, ui.workspacePreviewBlocker)
-                                                Panel.SIDE -> Questions(ui, model.tasks)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else if (wide) {
-                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        if (ui.sessions.isEmpty()) {
-                            if (!ui.busy) EmptySessions(ui)
-                        } else {
-                            Text("Choose a task to open its workspace.", style = MaterialTheme.typography.titleMedium)
-                        }
+                        WorkspaceTool(ui, model, selected, refresh)
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun WorkspaceTool(
+    ui: WorkbenchState,
+    model: WorkbenchViewModel,
+    selected: CodeSession,
+    refresh: BrowserRefresh,
+) {
+    when (ui.panel) {
+        Panel.TASK -> Unit
+        Panel.CHANGES -> Changes(ui, model.review, selected)
+        Panel.CHECKS -> {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                CheckStatusCard(ui, selected, model.review, showOutput = true)
+                if (selected.canInspectCi(ui.access)) {
+                    TextButton({ model.tasks.inspectCi(true) }, enabled = !ui.busy) {
+                        Text("GitHub checks")
+                    }
+                }
+            }
+        }
+        Panel.FILES -> Files(ui, model.editor)
+        Panel.TERMINAL -> Terminal(ui, model.editor)
+        Panel.LIVE -> LiveApp(ui, model.editor, refresh)
+        Panel.BROWSER ->
+            SharedBrowser(selected.id, model.editor.browser, ui.workspacePreviewBlocker)
+        Panel.SIDE -> Questions(ui, model.tasks)
+    }
+}
+
+@Composable
+private fun TaskDialogs(
+    ui: WorkbenchState,
+    model: WorkbenchViewModel,
+) {
+    val selected = ui.selected
     val catalog = ui.catalog
-    if (speech != null && audio != null) {
-        if (settings) {
-            SpeechSettings(ui.server, audio, speech, { settings = false }) {
-                settings = false
-                exit = true
-            }
-        }
-        if (voice && !audio.active && (selected != null || ui.newTask != null)) {
-            ConfirmVoiceCall(ui, audio, speech) {
-                voice = false
-                speech.dismissProblem()
-                if (ui.newTask != null) speech.leave()
-            }
-        }
-    }
     val access = ui.access
     if (catalog != null && access != null) {
         val workflow = ui.workflow
@@ -445,44 +600,20 @@ import java.time.format.FormatStyle
     }
     ui.linked?.let { LinkedTasksDialog(ui, it, model.linked) }
     ui.hosted?.let { HostedChecks(it, selected?.commitSha, model.tasks::inspectCi) }
-    if (!voice && !waiting && (destination == null || ui.error != null)) {
-        ui.newTask?.let {
-            val canCall = audio?.callingChoice != null
-            Start(
-                requireNotNull(ui.access),
-                model.tasks,
-                it,
-                ui.busy,
-                ui.error ?: audio?.problem,
-                call.takeIf { canCall },
-                ui.upload,
-            )
-        }
-    }
-    if (exit) {
-        val detail = "This revokes the pairing and removes local file drafts."
-        Confirm("Disconnect from GAIA Code?", "$detail Server tasks will continue.", "Disconnect", { exit = false }, disconnect)
-    }
-    if (closeShell) {
-        val title = if (ui.debugOnly) "Close snapshot?" else "Close terminal?"
-        Confirm(
-            title,
-            "The isolated copy and its changes will be discarded. Any active debugger will stop.",
-            "Close and return",
-            {
-                closeShell = false
-                closingTab = false
-            },
-        ) {
-            closeShell = false
-            model.editor.terminal("close", returnToTask = !closingTab, closePanel = closingTab)
-            closingTab = false
-        }
-    }
-    if (discard) {
-        Confirm("Discard file edits?", ui.opened?.path.orEmpty(), "Discard", { discard = false }) {
-            model.editor.discard()
-            discard = false
-        }
-    }
+}
+
+@Composable
+private fun CloseTerminal(
+    ui: WorkbenchState,
+    dismiss: () -> Unit,
+    close: () -> Unit,
+) {
+    val title = if (ui.debugOnly) "Close snapshot?" else "Close terminal?"
+    Confirm(
+        title,
+        "The isolated copy and its changes will be discarded. Any active debugger will stop.",
+        "Close and return",
+        dismiss,
+        close,
+    )
 }

@@ -91,10 +91,7 @@ internal fun BrowserControls(
     }
     val desktop = page.kind == "computer"
     val stopLabel = if (desktop) "Return control" else "Stop browser"
-    val typing = page.allows("text") || page.allows("key")
-    val canNavigate = target != null && page.allows("navigate")
-    val newTab = target != null && page.allows("newTab")
-    val tabs = page.tabs.isNotEmpty() || newTab
+    val navigation = BrowserNavigationOptions(page, target != null)
     val owner = if (page.human) "You’re in control" else "Agent in control"
     val colors = MaterialTheme.colorScheme
 
@@ -118,72 +115,25 @@ internal fun BrowserControls(
         Box {
             Tool(Icons.Outlined.MoreVert, if (desktop) "Desktop options" else "Browser options", !state.busy) { menu = true }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                @Composable fun option(
-                    title: String,
-                    action: () -> Unit,
-                ) {
-                    DropdownMenuItem(text = { Text(title) }, onClick = {
-                        menu = false
-                        action()
-                    })
-                }
-                option(if (desktop) "Desktop activity" else "Browser activity") { sheet = Sheet.ACTIVITY }
-                if (!state.paused && page.jpeg != null) {
-                    val fit = if (desktop) "Fit desktop" else "Fit page"
-                    option(if (zoomed) fit else "Zoom in", toggleZoom)
-                }
-                if (state.ready) {
-                    if (compact && canNavigate) option("Go to address") { sheet = Sheet.ADDRESS }
-                    if (compact && typing) option("Keyboard") { sheet = Sheet.TYPE }
-                    if (compact && tabs) option("Browser tabs") { sheet = Sheet.TABS }
-                    if (newTab) option("New tab") { sheet = Sheet.NEW_TAB }
-                    if (page.allows("back") && compact) option("Back") { send(BrowserCommand.back) }
-                    if (page.allows("forward")) option("Forward") { send(BrowserCommand.forward) }
-                    if (page.allows("reload")) option("Reload page") { send(BrowserCommand.reload) }
-                    if (page.allows("resize")) option("Fit to pane") { send(BrowserCommand.resize(viewport)) }
-                    option("Pause view") { controller.pause() }
-                }
-                option(if (state.paused) "Resume view" else "Refresh frame", controller::refresh)
+                BrowserMenu(
+                    page,
+                    state,
+                    controller,
+                    viewport,
+                    compact,
+                    zoomed,
+                    toggleZoom,
+                    navigation,
+                    dismiss = { menu = false },
+                    show = { sheet = it },
+                    send = ::send,
+                )
             }
         }
     }
 
     if (!compact && !state.paused) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (page.allows("back")) Tool(Icons.AutoMirrored.Outlined.ArrowBack, "Go back", state.ready) { send(BrowserCommand.back) }
-            if (viewport.width > 450 && page.allows("forward")) {
-                Tool(Icons.AutoMirrored.Outlined.ArrowForward, "Go forward", state.ready) { send(BrowserCommand.forward) }
-            }
-            if (viewport.width > 380 && page.allows("reload")) {
-                Tool(Icons.Outlined.Refresh, "Reload page", state.ready) { send(BrowserCommand.reload) }
-            }
-            Surface(
-                onClick = { sheet = if (canNavigate) Sheet.ADDRESS else Sheet.ACTIVITY },
-                enabled = state.ready,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                shape = MaterialTheme.shapes.large,
-                color = colors.surfaceContainerHigh,
-            ) {
-                Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                    Text(
-                        if (page.kind == "chrome") {
-                            page.activeTab?.title?.takeIf { it.isNotBlank() } ?: page.address.ifBlank { page.label }
-                        } else {
-                            page.address.ifBlank { page.label }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.MiddleEllipsis,
-                    )
-                }
-            }
-            if (typing) {
-                Tool(Icons.Outlined.Keyboard, if (desktop) "Desktop keyboard" else "Browser keyboard", state.ready) {
-                    sheet = Sheet.TYPE
-                }
-            }
-            if (tabs) TabCount(page.tabs.size, state.ready) { sheet = Sheet.TABS }
-        }
+        BrowserNavigationBar(page, state, viewport, navigation, { sheet = it }, ::send)
     }
     when (sheet) {
         null -> Unit
@@ -207,7 +157,7 @@ internal fun BrowserControls(
                 stopLabel,
                 dismiss,
             ) { send(BrowserCommand.close) }
-        Sheet.TABS -> BrowserTabs(page, newTab, dismiss, { sheet = Sheet.NEW_TAB }, ::send)
+        Sheet.TABS -> BrowserTabs(page, navigation.newTab, dismiss, { sheet = Sheet.NEW_TAB }, ::send)
         Sheet.ACTIVITY -> BrowserEvents(page, dismiss)
         Sheet.TYPE -> BrowserTyping(page, dismiss, ::send)
         Sheet.NEW_TAB, Sheet.ADDRESS -> if (target != null) BrowserAddress(page, target, sheet == Sheet.NEW_TAB, dismiss, ::send)
@@ -233,5 +183,107 @@ private fun TabCount(
         ) {
             Text(count.toString(), style = MaterialTheme.typography.labelSmall)
         }
+    }
+}
+
+private class BrowserNavigationOptions(
+    page: BrowserSession,
+    hasTarget: Boolean,
+) {
+    val typing = page.allows("text") || page.allows("key")
+    val canNavigate = hasTarget && page.allows("navigate")
+    val newTab = hasTarget && page.allows("newTab")
+    val tabs = page.tabs.isNotEmpty() || newTab
+}
+
+@Composable
+private fun BrowserMenu(
+    page: BrowserSession,
+    state: BrowserState,
+    controller: BrowserController,
+    viewport: BrowserViewport,
+    compact: Boolean,
+    zoomed: Boolean,
+    toggleZoom: () -> Unit,
+    navigation: BrowserNavigationOptions,
+    dismiss: () -> Unit,
+    show: (Sheet) -> Unit,
+    send: (BrowserCommand) -> Unit,
+) {
+    val desktop = page.kind == "computer"
+
+    @Composable fun option(
+        title: String,
+        action: () -> Unit,
+    ) {
+        DropdownMenuItem(text = { Text(title) }, onClick = {
+            dismiss()
+            action()
+        })
+    }
+    option(if (desktop) "Desktop activity" else "Browser activity") { show(Sheet.ACTIVITY) }
+    if (!state.paused && page.jpeg != null) {
+        val fit = if (desktop) "Fit desktop" else "Fit page"
+        option(if (zoomed) fit else "Zoom in", toggleZoom)
+    }
+    if (state.ready) {
+        if (compact && navigation.canNavigate) option("Go to address") { show(Sheet.ADDRESS) }
+        if (compact && navigation.typing) option("Keyboard") { show(Sheet.TYPE) }
+        if (compact && navigation.tabs) option("Browser tabs") { show(Sheet.TABS) }
+        if (navigation.newTab) option("New tab") { show(Sheet.NEW_TAB) }
+        if (page.allows("back") && compact) option("Back") { send(BrowserCommand.back) }
+        if (page.allows("forward")) option("Forward") { send(BrowserCommand.forward) }
+        if (page.allows("reload")) option("Reload page") { send(BrowserCommand.reload) }
+        if (page.allows("resize")) option("Fit to pane") { send(BrowserCommand.resize(viewport)) }
+        option("Pause view") { controller.pause() }
+    }
+    option(if (state.paused) "Resume view" else "Refresh frame", controller::refresh)
+}
+
+@Composable
+private fun BrowserNavigationBar(
+    page: BrowserSession,
+    state: BrowserState,
+    viewport: BrowserViewport,
+    navigation: BrowserNavigationOptions,
+    show: (Sheet) -> Unit,
+    send: (BrowserCommand) -> Unit,
+) {
+    val desktop = page.kind == "computer"
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (page.allows("back")) Tool(Icons.AutoMirrored.Outlined.ArrowBack, "Go back", state.ready) { send(BrowserCommand.back) }
+        if (viewport.width > 450 && page.allows("forward")) {
+            Tool(Icons.AutoMirrored.Outlined.ArrowForward, "Go forward", state.ready) { send(BrowserCommand.forward) }
+        }
+        if (viewport.width > 380 && page.allows("reload")) {
+            Tool(Icons.Outlined.Refresh, "Reload page", state.ready) { send(BrowserCommand.reload) }
+        }
+        Surface(
+            onClick = { show(if (navigation.canNavigate) Sheet.ADDRESS else Sheet.ACTIVITY) },
+            enabled = state.ready,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            shape = MaterialTheme.shapes.large,
+            color = colors.surfaceContainerHigh,
+        ) {
+            Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                Text(
+                    if (page.kind == "chrome") {
+                        page.activeTab?.title?.takeIf { it.isNotBlank() } ?: page.address.ifBlank { page.label }
+                    } else {
+                        page.address.ifBlank { page.label }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+            }
+        }
+        if (navigation.typing) {
+            Tool(Icons.Outlined.Keyboard, if (desktop) "Desktop keyboard" else "Browser keyboard", state.ready) {
+                show(Sheet.TYPE)
+            }
+        }
+        if (navigation.tabs) TabCount(page.tabs.size, state.ready) { show(Sheet.TABS) }
     }
 }

@@ -973,116 +973,19 @@ private class VoiceServer {
                     pending = "question"
                     current()
                 }
-                "code/sessions/task/answer" -> {
-                    if (pending == "groupVoice") {
-                        check(requireNotNull(request).getString("questionId") == "group")
-                        val answers = request.getJSONArray("answers")
-                        check(answers.getJSONObject(0).getString("answer") == "Local")
-                        check(answers.getJSONObject(1).getString("answer") == "Unit tests")
-                        check(answers.getJSONObject(2).getBoolean("skip"))
-                        groupSubmitted = true
-                    } else {
-                        check(requireNotNull(request).getString("answer") == "Both" && pending == "question")
-                    }
-                    answered = true
-                    pending = null
-                    current()
-                }
+                "code/sessions/task/answer" -> answer(requireNotNull(request))
                 "code/sessions/created" -> created
                 "code/repositories/status?target=local" -> """{"base":"$base","check":true,"changed":2}"""
-                "code/speech" ->
-                    """{"account":"Test account","tts":[{"provider":"openai","model":"reader","label":"Standard",
-                "voices":[{"id":"alloy","label":"Alloy"},{"id":"coral","label":"Coral"}]}${if (options) readingOptions else ""}],
-                "calls":[{"provider":"openai","model":"live","label":"Live",
-                "voices":[{"id":"marin","label":"Marin"}]}${if (options) callOptions else ""}]}"""
-                "code/speech/read" -> {
-                    if (delayRead) awaitCancellation()
-                    val part = requireNotNull(request).getInt("part")
-                    parts += part
-                    voice = request.getString("voice")
-                    """{"audio":"$clip","mimeType":"audio/wav","parts":2}"""
-                }
+                "code/speech" -> settings()
+                "code/speech/read" -> read(request)
                 "code/voice/history?sessionId=task&limit=80&before=new" ->
                     """{"messages":[{"id":"old","speaker":"assistant","text":"Previous update"}],"after":"old"}"""
                 "code/voice/history?sessionId=task&limit=80&after=old",
                 "code/voice/history?sessionId=task&limit=80",
                 "code/voice/history?sessionId=created&limit=80",
-                ->
-                    when {
-                        multipleCalls ->
-                            """{"messages":[
-                              {"id":"a","callId":"one","speaker":"user","text":"Review the change","at":"2026-10-15T12:05:02Z"},
-                              {"id":"b","callId":"one","speaker":"assistant","text":"Updated the helper."},
-                              {"id":"c","callId":"two","speaker":"user","text":"Check the tests","at":"2026-10-15T12:11:05Z"},
-                              {"id":"reply","callId":"two","speaker":"assistant","text":"Both checks passed.","clip":true}
-                            ]}"""
-                        paged -> """{"messages":[{"id":"new","speaker":"assistant","text":"Recent update"}],"before":"new"}"""
-                        !saved && stops == 0 -> """{"messages":[]}"""
-                        else -> """{"messages":[$messages]}"""
-                    }
-                "code/voice/start" -> {
-                    starts++
-                    check(requireNotNull(request).getBoolean("delegate"))
-                    creating = request.has("newTask")
-                    if (creating) {
-                        val task = request.getJSONObject("newTask")
-                        check(!request.has("sessionId") && task.getString("targetId") == "local")
-                        check(task.getString("expectedBase") == base && task.getString("model") == "Luna")
-                        check(!task.has("prompt") && !task.has("permissions"))
-                    } else {
-                        check(request.getString("sessionId") == "task")
-                    }
-                    sequence = 0
-                    """{"id":"call"}"""
-                }
-                "code/voice/exchange" -> {
-                    val index = requireNotNull(request).getInt("sequence")
-                    check(index == sequence)
-                    if (request.has("pcm")) {
-                        received.incrementAndGet()
-                        if (!retried && retry == null) {
-                            retry = raw
-                            holdDroppedPacket?.await()
-                            throw IOException("Synthetic interrupted transport")
-                        }
-                        if (!retried) {
-                            check(retry == raw)
-                            if (gatewayErrors && gatewayAttempts < 2) {
-                                gatewayAttempts++
-                                return CodeReply(if (gatewayAttempts == 1) 502 else 503, "")
-                            }
-                            retried = true
-                        }
-                        val packet = Base64.getDecoder().decode(request.getString("pcm"))
-                        check(packet.size == 5760)
-                        if (gatewayErrors) check(packet[0] == (frames.get() + 1).toByte())
-                        frames.incrementAndGet()
-                        holdResponse?.let { pending ->
-                            // This transport returns even if its request was cancelled by switching tasks.
-                            withContext(NonCancellable) { withTimeout(5000) { pending.await() } }
-                        }
-                    }
-                    polls.incrementAndGet()
-                    sequence++
-                    val events =
-                        when {
-                            bufferedSlices > 0 && index == 1 -> {
-                                val silence = Base64.getEncoder().encodeToString(ByteArray(bufferedSlices * 4800))
-                                """{"type":"audio","pcm":"$silence"}"""
-                            }
-                            providerError && index == 1 -> """{"type":"audio","pcm":"AAAAAA=="},{"type":"error","message":"Interrupted"}"""
-                            index == 1 -> """{"type":"interrupted"},{"type":"audio","pcm":"AAAAAA=="},$messages"""
-                            resumePlayback -> {
-                                resumePlayback = false
-                                val silence = Base64.getEncoder().encodeToString(ByteArray(14400))
-                                """{"type":"audio","pcm":"$silence"}"""
-                            }
-                            else -> ""
-                        }
-
-                    val session = if (creating) "created" else "task"
-                    """{"sessionId":"$session","ready":true,"closed":${remoteClose && events.isNotEmpty()},"events":[$events]}"""
-                }
+                -> history()
+                "code/voice/start" -> startCall(requireNotNull(request))
+                "code/voice/exchange" -> return exchangeAudio(requireNotNull(request), raw)
                 "code/voice/stop" -> {
                     stops++
                     """{"closed":true}"""
@@ -1097,4 +1000,125 @@ private class VoiceServer {
             }
         return CodeReply(200, body)
     }
+
+    private fun answer(request: JSONObject): String {
+        if (pending == "groupVoice") {
+            check(request.getString("questionId") == "group")
+            val answers = request.getJSONArray("answers")
+            check(answers.getJSONObject(0).getString("answer") == "Local")
+            check(answers.getJSONObject(1).getString("answer") == "Unit tests")
+            check(answers.getJSONObject(2).getBoolean("skip"))
+            groupSubmitted = true
+        } else {
+            check(request.getString("answer") == "Both" && pending == "question")
+        }
+        answered = true
+        pending = null
+        return current()
+    }
+
+    private fun settings(): String =
+        """{"account":"Test account","tts":[{"provider":"openai","model":"reader","label":"Standard",
+    "voices":[{"id":"alloy","label":"Alloy"},{"id":"coral","label":"Coral"}]}${if (options) readingOptions else ""}],
+    "calls":[{"provider":"openai","model":"live","label":"Live",
+    "voices":[{"id":"marin","label":"Marin"}]}${if (options) callOptions else ""}]}"""
+
+    private suspend fun read(request: JSONObject?): String {
+        if (delayRead) awaitCancellation()
+        val part = requireNotNull(request).getInt("part")
+        parts += part
+        voice = request.getString("voice")
+        return """{"audio":"$clip","mimeType":"audio/wav","parts":2}"""
+    }
+
+    private fun history(): String =
+        when {
+            multipleCalls ->
+                """{"messages":[
+              {"id":"a","callId":"one","speaker":"user","text":"Review the change","at":"2026-10-15T12:05:02Z"},
+              {"id":"b","callId":"one","speaker":"assistant","text":"Updated the helper."},
+              {"id":"c","callId":"two","speaker":"user","text":"Check the tests","at":"2026-10-15T12:11:05Z"},
+              {"id":"reply","callId":"two","speaker":"assistant","text":"Both checks passed.","clip":true}
+            ]}"""
+            paged -> """{"messages":[{"id":"new","speaker":"assistant","text":"Recent update"}],"before":"new"}"""
+            !saved && stops == 0 -> """{"messages":[]}"""
+            else -> """{"messages":[$messages]}"""
+        }
+
+    private fun startCall(request: JSONObject): String {
+        starts++
+        check(request.getBoolean("delegate"))
+        creating = request.has("newTask")
+        if (creating) {
+            val task = request.getJSONObject("newTask")
+            check(!request.has("sessionId") && task.getString("targetId") == "local")
+            check(task.getString("expectedBase") == base && task.getString("model") == "Luna")
+            check(!task.has("prompt") && !task.has("permissions"))
+        } else {
+            check(request.getString("sessionId") == "task")
+        }
+        sequence = 0
+        return """{"id":"call"}"""
+    }
+
+    private suspend fun exchangeAudio(
+        request: JSONObject,
+        raw: String?,
+    ): CodeReply {
+        val index = request.getInt("sequence")
+        check(index == sequence)
+        if (request.has("pcm")) {
+            receiveFrame(request, raw)?.let { return it }
+        }
+        polls.incrementAndGet()
+        sequence++
+        val events = eventsFor(index)
+        val session = if (creating) "created" else "task"
+        return CodeReply(200, """{"sessionId":"$session","ready":true,"closed":${remoteClose && events.isNotEmpty()},"events":[$events]}""")
+    }
+
+    private suspend fun receiveFrame(
+        request: JSONObject,
+        raw: String?,
+    ): CodeReply? {
+        received.incrementAndGet()
+        if (!retried && retry == null) {
+            retry = raw
+            holdDroppedPacket?.await()
+            throw IOException("Synthetic interrupted transport")
+        }
+        if (!retried) {
+            check(retry == raw)
+            if (gatewayErrors && gatewayAttempts < 2) {
+                gatewayAttempts++
+                return CodeReply(if (gatewayAttempts == 1) 502 else 503, "")
+            }
+            retried = true
+        }
+        val packet = Base64.getDecoder().decode(request.getString("pcm"))
+        check(packet.size == 5760)
+        if (gatewayErrors) check(packet[0] == (frames.get() + 1).toByte())
+        frames.incrementAndGet()
+        holdResponse?.let { pending ->
+            // This transport returns even if its request was cancelled by switching tasks.
+            withContext(NonCancellable) { withTimeout(5000) { pending.await() } }
+        }
+        return null
+    }
+
+    private fun eventsFor(index: Int): String =
+        when {
+            bufferedSlices > 0 && index == 1 -> {
+                val silence = Base64.getEncoder().encodeToString(ByteArray(bufferedSlices * 4800))
+                """{"type":"audio","pcm":"$silence"}"""
+            }
+            providerError && index == 1 -> """{"type":"audio","pcm":"AAAAAA=="},{"type":"error","message":"Interrupted"}"""
+            index == 1 -> """{"type":"interrupted"},{"type":"audio","pcm":"AAAAAA=="},$messages"""
+            resumePlayback -> {
+                resumePlayback = false
+                val silence = Base64.getEncoder().encodeToString(ByteArray(14400))
+                """{"type":"audio","pcm":"$silence"}"""
+            }
+            else -> ""
+        }
 }

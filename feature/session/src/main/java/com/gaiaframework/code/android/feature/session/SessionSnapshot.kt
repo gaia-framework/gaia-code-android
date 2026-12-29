@@ -18,50 +18,13 @@ internal fun WorkbenchState.withSession(
     verification: Checkout,
 ): WorkbenchState {
     val previous = selected
-    if (previous != null && (next.id != previous.id || next.version < previous.version)) throw CodeFailure(409)
-    if (previous != null &&
-        (dirty || recovered.isNotEmpty() || taskDraft.isNotBlank() || attachments.isNotEmpty()) &&
-        (next.host != previous.host || next.targetId != previous.targetId)
-    ) {
-        throw CodeFailure(409)
-    }
-    val visible =
-        if (access?.canReview == true) {
-            next
-        } else {
-            next.copy(
-                review = null,
-                queuedAttachments = emptyList(),
-                steering = emptyList(),
-                comments = emptyList(),
-                history = emptyList(),
-                historyStart = 0,
-                historyTotal = null,
-                checkpoints = emptyList(),
-                debugEvidence = emptyList(),
-            )
-        }
+    validateSnapshot(next)
+    val visible = visibleSession(next)
     val summary = visible.asSummary()
     val status = hosted?.takeIf { visible.canInspectCi(access) && it.sha == visible.pushed }
     val sameOwner = previous?.host == next.host && previous.targetId == next.targetId
     val sameQuestion = sameOwner && access?.questions == true && next.question != null && previous.question?.id == next.question?.id
-    val group =
-        next.question?.takeIf { access?.questions == true && access.groupedQuestions && it.items != null }?.let { question ->
-            if (sameOwner && questionDrafts != null) {
-                questionDrafts.sync(question)
-            } else {
-                QuestionDrafts.start(question)
-            }
-        }
-    val queueConfirmed =
-        attemptedQueue != null &&
-            attemptedQueue.session.attempt == next.attempt &&
-            (attemptedQueue.model ?: attemptedQueue.session.model) == (next.queuedModel ?: next.model) &&
-            attemptedQueue.reasoningEffort == next.queuedReasoningEffort &&
-            attemptedQueue.prompt == next.queuedPrompt &&
-            attemptedQueue.attachmentIds == next.queuedAttachments.map { it.id } &&
-            attemptedQueue.attachmentIds == attachments.ids &&
-            attemptedQueue.prompt == taskDraft.trim()
+    val queueConfirmed = queueConfirmedBy(next)
     val receipt = attemptedSteer?.receipt(next)
     val steeringConfirmed =
         receipt != null &&
@@ -71,18 +34,12 @@ internal fun WorkbenchState.withSession(
         copy(
             hosted = status,
             selected = visible,
-            stopState =
-                when {
-                    stopState == null || previous == null || !next.stoppable -> null
-                    !next.sameWorkAs(previous) -> StopState.CHANGED
-                    stopState == StopState.CHANGED -> StopState.CHANGED
-                    else -> StopState.STILL_RUNNING
-                },
+            stopState = stopStateAfter(next),
             reconnecting = false,
             checkout = verification,
             sessions = sessions.withSnapshot(summary),
             agentReply = if (sameQuestion) agentReply else "",
-            questionDrafts = group,
+            questionDrafts = questionsFor(next, sameOwner),
             answerPending = false,
             decisionPending = false,
             taskDraft = if (queueConfirmed || steeringConfirmed) "" else taskDraft,
@@ -92,6 +49,14 @@ internal fun WorkbenchState.withSession(
             turnModel = if (queueConfirmed) null else turnModel,
             reasoningChoice = reasoningChoice?.takeIf { !queueConfirmed && it.model == (turnModel ?: next.model) },
         )
+    return reconcileRevision(updated, next)
+}
+
+private fun WorkbenchState.reconcileRevision(
+    updated: WorkbenchState,
+    next: CodeSession,
+): WorkbenchState {
+    val previous = selected
     if (previous?.version == next.version && previous.permissions == next.permissions && previous.targetId == next.targetId) return updated
     return updated.copy(
         approvedDebugVersion = null,
@@ -110,6 +75,66 @@ internal fun WorkbenchState.withSession(
         restore = null,
         panel = if (panel in updated.panels) panel else Panel.TASK,
     )
+}
+
+private fun WorkbenchState.validateSnapshot(next: CodeSession) {
+    val previous = selected
+    if (previous != null && (next.id != previous.id || next.version < previous.version)) throw CodeFailure(409)
+    if (previous != null &&
+        (dirty || recovered.isNotEmpty() || taskDraft.isNotBlank() || attachments.isNotEmpty()) &&
+        (next.host != previous.host || next.targetId != previous.targetId)
+    ) {
+        throw CodeFailure(409)
+    }
+}
+
+private fun WorkbenchState.visibleSession(next: CodeSession): CodeSession =
+    if (access?.canReview == true) {
+        next
+    } else {
+        next.copy(
+            review = null,
+            queuedAttachments = emptyList(),
+            steering = emptyList(),
+            comments = emptyList(),
+            history = emptyList(),
+            historyStart = 0,
+            historyTotal = null,
+            checkpoints = emptyList(),
+            debugEvidence = emptyList(),
+        )
+    }
+
+private fun WorkbenchState.questionsFor(
+    next: CodeSession,
+    sameOwner: Boolean,
+): QuestionDrafts? =
+    next.question?.takeIf { access?.questions == true && access.groupedQuestions && it.items != null }?.let { question ->
+        if (sameOwner && questionDrafts != null) {
+            questionDrafts.sync(question)
+        } else {
+            QuestionDrafts.start(question)
+        }
+    }
+
+private fun WorkbenchState.queueConfirmedBy(next: CodeSession): Boolean =
+    attemptedQueue != null &&
+        attemptedQueue.session.attempt == next.attempt &&
+        (attemptedQueue.model ?: attemptedQueue.session.model) == (next.queuedModel ?: next.model) &&
+        attemptedQueue.reasoningEffort == next.queuedReasoningEffort &&
+        attemptedQueue.prompt == next.queuedPrompt &&
+        attemptedQueue.attachmentIds == next.queuedAttachments.map { it.id } &&
+        attemptedQueue.attachmentIds == attachments.ids &&
+        attemptedQueue.prompt == taskDraft.trim()
+
+private fun WorkbenchState.stopStateAfter(next: CodeSession): StopState? {
+    val previous = selected
+    return when {
+        stopState == null || previous == null || !next.stoppable -> null
+        !next.sameWorkAs(previous) -> StopState.CHANGED
+        stopState == StopState.CHANGED -> StopState.CHANGED
+        else -> StopState.STILL_RUNNING
+    }
 }
 
 internal fun CodeSession.asSummary() =

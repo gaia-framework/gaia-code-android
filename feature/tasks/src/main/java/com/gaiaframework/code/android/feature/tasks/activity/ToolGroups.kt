@@ -19,6 +19,14 @@ internal data class ActivityBlock(
         }
 }
 
+private fun List<RunEntry>.blockEnd(start: Int): Int {
+    val first = this[start]
+    var end = start + 1
+    if (first.kind != "tool" || first.operation == null) return end
+    while (end < size && this[end].kind == "tool" && this[end].operation != null) end++
+    return end
+}
+
 /** Preserve the server order. A progress message or reasoning boundary ends a run of adjacent tools. */
 internal fun List<RunEntry>.activityBlocks(): List<ActivityBlock> =
     buildList {
@@ -26,14 +34,7 @@ internal fun List<RunEntry>.activityBlocks(): List<ActivityBlock> =
         var summaries = 0
         while (start < this@activityBlocks.size) {
             val first = this@activityBlocks[start]
-            var end = start + 1
-            if (first.kind == "tool" && first.operation != null) {
-                while (end < this@activityBlocks.size) {
-                    val next = this@activityBlocks[end]
-                    if (next.kind != "tool" || next.operation == null) break
-                    end++
-                }
-            }
+            val end = this@activityBlocks.blockEnd(start)
             if (first.kind == "tool" || first.kind == "progress" || first.kind == "reasoning" && first.text.isNotBlank()) {
                 val number = if (first.kind == "reasoning") ++summaries else 0
                 add(ActivityBlock(this@activityBlocks.subList(start, end), number))

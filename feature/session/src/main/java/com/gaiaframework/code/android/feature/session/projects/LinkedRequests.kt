@@ -57,33 +57,34 @@ internal class LinkedRequests(
             require(commands.size == 1 || commands.values.all { it is CodeCommand.Review })
             commands
                 .map { (id, command) ->
-                    async {
-                        val previous = details.getValue(id)
-                        val task = requireNotNull(previous.session)
-                        when (command) {
-                            is CodeCommand.Turn -> require(command.session == task)
-                            is CodeCommand.Review ->
-                                require(
-                                    command.decision.session == task && command.decision.action == CodeAction.RERUN,
-                                )
-                            else -> error("Only checks and a reviewed turn are supported")
-                        }
-                        id to
-                            safely(previous, command) {
-                                val fresh = api.checkout(task, access)
-                                if (fresh != Checkout.CURRENT && !(command is CodeCommand.Review && fresh.allows(CodeAction.RERUN))) {
-                                    return@safely previous.copy(checkout = fresh)
-                                }
-                                val next = api.submit(command)
-                                if (next.id != id || next.targetId != task.targetId) return@safely LinkedTask(result = LinkResult.DENIED)
-                                if (next.version < task.version) return@safely LinkedTask(result = LinkResult.OUTDATED)
-                                val local = access.targets.any { it.id == task.targetId && it.local }
-                                LinkedTask(next, if (local) Checkout.UNVERIFIED else Checkout.CURRENT, LinkResult.ACCEPTED)
-                            }
-                    }
+                    async { id to submitOne(id, command, details.getValue(id)) }
                 }.awaitAll()
                 .toMap()
         }
+
+    private suspend fun submitOne(
+        id: String,
+        command: CodeCommand,
+        previous: LinkedTask,
+    ): LinkedTask {
+        val task = requireNotNull(previous.session)
+        when (command) {
+            is CodeCommand.Turn -> require(command.session == task)
+            is CodeCommand.Review -> require(command.decision.session == task && command.decision.action == CodeAction.RERUN)
+            else -> error("Only checks and a reviewed turn are supported")
+        }
+        return safely(previous, command) {
+            val fresh = api.checkout(task, access)
+            if (fresh != Checkout.CURRENT && !(command is CodeCommand.Review && fresh.allows(CodeAction.RERUN))) {
+                return@safely previous.copy(checkout = fresh)
+            }
+            val next = api.submit(command)
+            if (next.id != id || next.targetId != task.targetId) return@safely LinkedTask(result = LinkResult.DENIED)
+            if (next.version < task.version) return@safely LinkedTask(result = LinkResult.OUTDATED)
+            val local = access.targets.any { it.id == task.targetId && it.local }
+            LinkedTask(next, if (local) Checkout.UNVERIFIED else Checkout.CURRENT, LinkResult.ACCEPTED)
+        }
+    }
 
     private suspend fun safely(
         previous: LinkedTask = LinkedTask(),

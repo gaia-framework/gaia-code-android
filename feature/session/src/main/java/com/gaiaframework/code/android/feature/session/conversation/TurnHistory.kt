@@ -2,6 +2,7 @@ package com.gaiaframework.code.android.feature.session.conversation
 
 import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.CodeSessions
 import com.gaiaframework.code.CodeTurn
 import com.gaiaframework.code.RunAgent
 import com.gaiaframework.code.RunEntry
@@ -137,34 +138,58 @@ class TurnHistory internal constructor(
         val anchor = pageStart(first)
         val requests = pagesNear(first, last, session.historyStart)
         for (offset in requests) {
-            val required = minOf(PAGE_SIZE, session.historyStart - offset)
-            if (cache.value.pages[offset]
-                    ?.history
-                    ?.size == required ||
-                !retry &&
-                offset in cache.value.failed
-            ) {
-                continue
-            }
+            if (!needsPage(offset, session.historyStart, retry)) continue
             if (!current()) return
-            try {
-                val page = withContext(Dispatchers.IO) { api.sessions.history(session.id, offset) }
-                coroutineContext.ensureActive()
-                if (!current()) return
-                if (page.historyStart != offset || page.historyTotal < session.turnCount || page.history.isEmpty()) throw CodeFailure(409)
-                // Never cache a still-mutable final turn from an overlapping page.
-                val stable = page.copy(history = page.history.take(session.historyStart - offset))
-                cache.value = cache.value.withPage(stable, anchor)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                if (!current()) return
-                if ((error as? CodeFailure)?.status in setOf(401, 403)) {
-                    store.handle(error)
-                    return
-                }
-                cache.value = cache.value.copy(failed = cache.value.failed.intersect(requests) + offset)
-            }
+            if (!loadPage(api.sessions, session, offset, anchor, requests, ::current)) return
         }
+    }
+
+    /** A missing page is retryable. A changed task or lost access stops the entire prefetch. */
+    private suspend fun loadPage(
+        api: CodeSessions,
+        session: CodeSession,
+        offset: Int,
+        anchor: Int,
+        requests: Set<Int>,
+        current: () -> Boolean,
+    ): Boolean {
+        try {
+            val page = withContext(Dispatchers.IO) { api.history(session.id, offset) }
+            coroutineContext.ensureActive()
+            if (!current()) return false
+            cachePage(session, page, offset, anchor)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (!current()) return false
+            if ((error as? CodeFailure)?.status in setOf(401, 403)) {
+                store.handle(error)
+                return false
+            }
+            cache.value = cache.value.copy(failed = cache.value.failed.intersect(requests) + offset)
+        }
+        return true
+    }
+
+    private fun needsPage(
+        offset: Int,
+        historyStart: Int,
+        retry: Boolean,
+    ): Boolean {
+        val required = minOf(PAGE_SIZE, historyStart - offset)
+        val window = cache.value
+        return window.pages[offset]?.history?.size != required && (retry || offset !in window.failed)
+    }
+
+    private fun cachePage(
+        session: CodeSession,
+        page: TurnPage,
+        offset: Int,
+        anchor: Int,
+    ) {
+        if (page.historyStart != offset || page.historyTotal < session.turnCount || page.history.isEmpty()) throw CodeFailure(409)
+        // Never cache a still-mutable final turn from an overlapping page.
+        val stable = page.copy(history = page.history.take(session.historyStart - offset))
+        cache.value = cache.value.withPage(stable, anchor)
     }
 }

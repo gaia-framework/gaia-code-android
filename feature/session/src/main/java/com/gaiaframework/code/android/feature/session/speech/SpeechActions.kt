@@ -5,10 +5,13 @@ import com.gaiaframework.code.CodeSpeech
 import com.gaiaframework.code.SpeechCatalog
 import com.gaiaframework.code.SpeechChoice
 import com.gaiaframework.code.SpeechClip
+import com.gaiaframework.code.VoiceHistory
 import com.gaiaframework.code.VoiceMessage
+import com.gaiaframework.code.VoiceTask
 import com.gaiaframework.code.android.core.domain.PlaybackStalledException
 import com.gaiaframework.code.android.core.domain.SpeechDevice
 import com.gaiaframework.code.android.core.domain.SpeechPreferences
+import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.feature.session.SessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -56,23 +59,7 @@ class SpeechActions internal constructor(
         discovery =
             store.scope.launch {
                 try {
-                    val catalog = service.speech.catalog()
-                    val account = catalog.account?.takeIf { it.isNotBlank() }
-                    val saved = if (account == null) ui.preferences else withContext(Dispatchers.IO) { device.restore(server, account) }
-                    currentCoroutineContext().ensureActive()
-                    val refreshed =
-                        ui.copy(
-                            catalog = catalog,
-                            preferences =
-                                saved.copy(
-                                    reading = catalog.tts.resolve(saved.reading),
-                                    calling = catalog.calls.resolve(saved.calling),
-                                ),
-                            loading = false,
-                        )
-                    val changedReader = ui.reading != null && refreshed.readingChoice != ui.readingChoice
-                    ui = refreshed
-                    if (changedReader) stopPlayback()
+                    refreshCatalog(service.speech, server)
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     ui = ui.copy(loading = false)
@@ -85,6 +72,29 @@ class SpeechActions internal constructor(
                     }
                 }
             }
+    }
+
+    private suspend fun refreshCatalog(
+        api: CodeSpeech,
+        server: String,
+    ) {
+        val catalog = api.catalog()
+        val account = catalog.account?.takeIf { it.isNotBlank() }
+        val saved = if (account == null) ui.preferences else withContext(Dispatchers.IO) { device.restore(server, account) }
+        currentCoroutineContext().ensureActive()
+        val refreshed =
+            ui.copy(
+                catalog = catalog,
+                preferences =
+                    saved.copy(
+                        reading = catalog.tts.resolve(saved.reading),
+                        calling = catalog.calls.resolve(saved.calling),
+                    ),
+                loading = false,
+            )
+        val changedReader = ui.reading != null && refreshed.readingChoice != ui.readingChoice
+        ui = refreshed
+        if (changedReader) stopPlayback()
     }
 
     fun update(next: SpeechPreferences) {
@@ -206,40 +216,64 @@ class SpeechActions internal constructor(
                         val checkout = withContext(Dispatchers.IO) { api.inspect(local.id) }
                         ui = ui.copy(checkout = checkout, loadingHistory = false)
                     } else {
-                        val page = withContext(Dispatchers.IO) { api.historyPage(requireNotNull(id), before, after) }
-                        currentCoroutineContext().ensureActive()
-                        if (store.ui.selected?.id != id || owner !== store.api) return@launch
-                        val saved = page.messages
-                        // A saved clip may arrive after the final live transcript.
-                        val firstLive = if (before == null && after == null) ui.messages.indexOfFirst { it.id == ui.firstLiveId } else -1
-                        val rows =
-                            if (firstLive < 0 || page.before != null) {
-                                saved
-                            } else {
-                                (saved + ui.messages.drop(firstLive)).distinctBy { it.id }
-                            }
-                        ui =
-                            ui.copy(
-                                messages = rows,
-                                firstLiveId = ui.firstLiveId.takeIf { before == null && after == null },
-                                before = page.before,
-                                after = page.after,
-                                loadingHistory = false,
-                            )
+                        loadSavedCalls(owner, requireNotNull(id), before, after)
                     }
                 } catch (error: Exception) {
-                    if (error is CancellationException) throw error
-                    ui = ui.copy(loadingHistory = false)
-                    if (automatic && (error as? CodeFailure)?.status != 401) return@launch
-                    val fallback =
-                        if (local == null) {
-                            "Couldn’t load the saved call transcript."
-                        } else {
-                            "Reconnect the Local Agent and try again."
-                        }
-                    failure(error, fallback)
+                    historyFailed(error, automatic, local != null)
                 }
             }
+    }
+
+    private suspend fun loadSavedCalls(
+        owner: WorkspaceRepository,
+        id: String,
+        before: String?,
+        after: String?,
+    ) {
+        val page = withContext(Dispatchers.IO) { owner.speech.historyPage(id, before, after) }
+        currentCoroutineContext().ensureActive()
+        if (store.ui.selected?.id != id || owner !== store.api) return
+        showHistory(page, latest = before == null && after == null)
+    }
+
+    private fun showHistory(
+        page: VoiceHistory,
+        latest: Boolean,
+    ) {
+        val saved = page.messages
+        // A saved clip may arrive after the final live transcript.
+        val firstLive = if (latest) ui.messages.indexOfFirst { it.id == ui.firstLiveId } else -1
+        val rows =
+            if (firstLive < 0 || page.before != null) {
+                saved
+            } else {
+                (saved + ui.messages.drop(firstLive)).distinctBy { it.id }
+            }
+        ui =
+            ui.copy(
+                messages = rows,
+                firstLiveId = ui.firstLiveId.takeIf { latest },
+                before = page.before,
+                after = page.after,
+                loadingHistory = false,
+            )
+    }
+
+    private fun historyFailed(
+        error: Exception,
+        automatic: Boolean,
+        local: Boolean,
+    ) {
+        if (error is CancellationException) throw error
+        ui = ui.copy(loadingHistory = false)
+        if (automatic && (error as? CodeFailure)?.status != 401) return
+        val fallback =
+            if (local) {
+                "Reconnect the Local Agent and try again."
+            } else {
+                "Couldn’t load the saved call transcript."
+            }
+        failure(error, fallback)
     }
 
     fun start(expected: SpeechChoice? = ui.callingChoice) {
@@ -274,38 +308,49 @@ class SpeechActions internal constructor(
                     ui = ui.copy(status = if (ready) CallStatus.LIVE else CallStatus.CONNECTING)
                 },
                 onTask = { created ->
-                    check((id ?: ui.created ?: created) == created)
-                    if (id == null && ui.created == null) ui = ui.copy(created = created)
+                    when (val expected = id ?: ui.created) {
+                        null -> ui = ui.copy(created = created)
+                        else -> check(expected == created)
+                    }
                 },
-                onTranscript = { next ->
-                    val index = ui.messages.indexOfFirst { it.id == next.id }
-                    val messages = if (index < 0) ui.messages + next else ui.messages.toMutableList().also { it[index] = next }
-                    val window = messages.takeLast(160)
-                    val first = ui.firstLiveId ?: next.id
-                    ui =
-                        ui.copy(
-                            messages = window,
-                            firstLiveId = if (window.any { it.id == first }) first else window.first().id,
-                        )
-                },
+                onTranscript = ::appendTranscript,
             )
         stream = session
-        call =
-            store.scope.launch {
-                try {
-                    audioFocus.withLock {
-                        device.focus(true) { if (owner == generation) hangUp() }.use { session.run(id, choice, task) }
-                    }
-                } catch (error: Exception) {
-                    if (owner == generation) failure(error, "The call disconnected. Check your connection and start another call.")
-                } finally {
-                    if (owner == generation) {
-                        stream = null
-                        ui = ui.copy(status = CallStatus.IDLE, muted = false, loudspeaker = false)
-                        if (store.ui.newTask == null) loadHistory()
-                    }
-                }
+        call = store.scope.launch { runCall(owner, session, id, choice, task) }
+    }
+
+    private fun appendTranscript(next: VoiceMessage) {
+        val index = ui.messages.indexOfFirst { it.id == next.id }
+        val messages = if (index < 0) ui.messages + next else ui.messages.toMutableList().also { it[index] = next }
+        val window = messages.takeLast(160)
+        val first = ui.firstLiveId ?: next.id
+        ui =
+            ui.copy(
+                messages = window,
+                firstLiveId = if (window.any { it.id == first }) first else window.first().id,
+            )
+    }
+
+    private suspend fun runCall(
+        owner: Long,
+        session: VoiceStream,
+        id: String?,
+        choice: SpeechChoice,
+        task: VoiceTask?,
+    ) {
+        try {
+            audioFocus.withLock {
+                device.focus(true) { if (owner == generation) hangUp() }.use { session.run(id, choice, task) }
             }
+        } catch (error: Exception) {
+            if (owner == generation) failure(error, "The call disconnected. Check your connection and start another call.")
+        } finally {
+            if (owner == generation) {
+                stream = null
+                ui = ui.copy(status = CallStatus.IDLE, muted = false, loudspeaker = false)
+                if (store.ui.newTask == null) loadHistory()
+            }
+        }
     }
 
     fun mute() {

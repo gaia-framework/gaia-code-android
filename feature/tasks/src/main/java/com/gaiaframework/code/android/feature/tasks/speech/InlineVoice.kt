@@ -147,54 +147,7 @@ internal fun LazyListScope.callRows(
     draft: ((CallLine) -> Unit)?,
 ) {
     items(rows, key = { "voice-" + it.key }) { line ->
-        val message = line.source
-        val self = message.speaker == "user"
-        val whenSpoken = message.at?.let { spokenAt(it, withDate = false) }
-        Box(Modifier.fillMaxWidth(), contentAlignment = if (self) Alignment.TopEnd else Alignment.TopStart) {
-            Surface(
-                modifier = if (self) Modifier.padding(start = 32.dp) else Modifier,
-                shape = if (self) MaterialTheme.shapes.large else RectangleShape,
-                color = if (self) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
-            ) {
-                Column(
-                    modifier = if (self) Modifier.padding(horizontal = 14.dp, vertical = 10.dp) else Modifier,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    val speaker =
-                        if (self) {
-                            "You"
-                        } else if (line.receipt) {
-                            "Task status"
-                        } else {
-                            "Voice assistant"
-                        }
-                    Caption(speaker + (whenSpoken?.let { " · $it" } ?: ""))
-                    SelectionContainer {
-                        val style = MaterialTheme.typography.bodyMedium
-                        if (self) Text(line.text, style = style) else AnswerText(line.text, style)
-                    }
-                    if (!self || (!state.active && draft != null)) {
-                        FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
-                            if (!self && line.text.isNotBlank()) {
-                                CopyText(if (line.receipt) "Copy task status" else "Copy voice reply", line.text)
-                            }
-                            if (!self && message.clip) {
-                                ReplyAudioButton(
-                                    playing = state.replaying == message.id,
-                                    enabled = !state.active,
-                                    playLabel = "Play original voice reply",
-                                    stopLabel = "Stop original voice reply",
-                                    stop = actions::stopPlayback,
-                                ) { actions.replay(message) }
-                            }
-                            if (!state.active && draft != null && line.text.isNotBlank()) {
-                                Tool(Icons.Outlined.Edit, "Add to draft") { draft(line) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        CallMessage(line, state, actions, draft)
     }
 }
 
@@ -264,5 +217,74 @@ internal fun CallDisclosure(
             }
         }
         Icon(if (expanded) Icons.Outlined.KeyboardArrowDown else Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
+    }
+}
+
+@Composable
+private fun CallMessage(
+    line: CallLine,
+    state: SpeechState,
+    actions: SpeechActions,
+    draft: ((CallLine) -> Unit)?,
+) {
+    val message = line.source
+    val self = message.speaker == "user"
+    val whenSpoken = message.at?.let { spokenAt(it, withDate = false) }
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (self) Alignment.TopEnd else Alignment.TopStart) {
+        Surface(
+            modifier = if (self) Modifier.padding(start = 32.dp) else Modifier,
+            shape = if (self) MaterialTheme.shapes.large else RectangleShape,
+            color = if (self) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = if (self) Modifier.padding(horizontal = 14.dp, vertical = 10.dp) else Modifier,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val speaker =
+                    if (self) {
+                        "You"
+                    } else if (line.receipt) {
+                        "Task status"
+                    } else {
+                        "Voice assistant"
+                    }
+                Caption(speaker + (whenSpoken?.let { " · $it" } ?: ""))
+                SelectionContainer {
+                    val style = MaterialTheme.typography.bodyMedium
+                    if (self) Text(line.text, style = style) else AnswerText(line.text, style)
+                }
+                if (!self || (!state.active && draft != null)) {
+                    CallMessageActions(line, self, state, actions, draft)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallMessageActions(
+    line: CallLine,
+    self: Boolean,
+    state: SpeechState,
+    actions: SpeechActions,
+    draft: ((CallLine) -> Unit)?,
+) {
+    val message = line.source
+    FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+        if (!self && line.text.isNotBlank()) {
+            CopyText(if (line.receipt) "Copy task status" else "Copy voice reply", line.text)
+        }
+        if (!self && message.clip) {
+            ReplyAudioButton(
+                playing = state.replaying == message.id,
+                enabled = !state.active,
+                playLabel = "Play original voice reply",
+                stopLabel = "Stop original voice reply",
+                stop = actions::stopPlayback,
+            ) { actions.replay(message) }
+        }
+        if (!state.active && draft != null && line.text.isNotBlank()) {
+            Tool(Icons.Outlined.Edit, "Add to draft") { draft(line) }
+        }
     }
 }

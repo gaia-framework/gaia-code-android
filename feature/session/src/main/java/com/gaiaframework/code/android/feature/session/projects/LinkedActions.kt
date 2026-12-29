@@ -5,6 +5,7 @@ import com.gaiaframework.code.CodeAction
 import com.gaiaframework.code.CodeCommand
 import com.gaiaframework.code.CodeDecision
 import com.gaiaframework.code.CodeFailure
+import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ProjectChange
 import com.gaiaframework.code.android.feature.session.SessionStore
 import com.gaiaframework.code.android.feature.session.asSummary
@@ -110,22 +111,26 @@ class LinkedActions internal constructor(
             if (store.api !== service) return@once
             val details =
                 results.mapValues { (id, result) ->
-                    val previous = pair.details[id]
-                    val row = choices.getValue(id)
-                    when {
-                        previous?.retry == null -> result
-                        previous.session == result.session -> result.copy(result = LinkResult.UNCERTAIN, retry = previous.retry)
-                        result.result == LinkResult.UNAVAILABLE &&
-                            previous.session?.version == row.version &&
-                            previous.session.targetId == row.targetId ->
-                            previous.copy(checkout = Checkout.UNVERIFIED)
-                        else -> result
-                    }
+                    result.retainRetry(pair.details[id], choices.getValue(id))
                 }
             store.ui = next.copy(linked = selection.copy(details = details))
             publish(details)
         }
     }
+
+    private fun LinkedTask.retainRetry(
+        previous: LinkedTask?,
+        row: CodeSession,
+    ): LinkedTask =
+        when {
+            previous?.retry == null -> this
+            previous.session == session -> copy(result = LinkResult.UNCERTAIN, retry = previous.retry)
+            result == LinkResult.UNAVAILABLE &&
+                previous.session?.version == row.version &&
+                previous.session.targetId == row.targetId ->
+                previous.copy(checkout = Checkout.UNVERIFIED)
+            else -> this
+        }
 
     fun rerun(id: String? = null) {
         val pair = current ?: return

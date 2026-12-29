@@ -4,6 +4,7 @@ import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.android.core.model.EditorDraft
 import com.gaiaframework.code.android.core.model.FILE_QUERY_LIMIT
 import com.gaiaframework.code.android.core.model.FileBrowser
+import com.gaiaframework.code.android.core.model.Shell
 import com.gaiaframework.code.android.core.model.Source
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.SessionStore
@@ -86,21 +87,27 @@ class EditorActions internal constructor(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (!valid()) return@launch
-                    val status = (e as? CodeFailure)?.status
-                    if (status == 401 || status == 403) {
-                        store.handle(e)
-                        return@launch
-                    }
-                    val error =
-                        if (status == 409) {
-                            "The file list changed. Start again from the first page."
-                        } else {
-                            "Couldn’t load files. Try the search again."
-                        }
-                    store.ui = store.ui.copy(fileBrowser = FileBrowser(query = pending.query, error = error))
+                    if (valid()) fileReadFailed(pending, e)
                 }
             }
+    }
+
+    private fun fileReadFailed(
+        pending: FileBrowser,
+        e: Exception,
+    ) {
+        val status = (e as? CodeFailure)?.status
+        if (status == 401 || status == 403) {
+            store.handle(e)
+            return
+        }
+        val error =
+            if (status == 409) {
+                "The file list changed. Start again from the first page."
+            } else {
+                "Couldn’t load files. Try the search again."
+            }
+        store.ui = store.ui.copy(fileBrowser = FileBrowser(query = pending.query, error = error))
     }
 
     fun preview(enabled: Boolean) {
@@ -162,12 +169,11 @@ class EditorActions internal constructor(
                 service.sessions.merge(task, access, draft.path)
             }
         if (store.api !== service || store.ui.selected != task || store.ui.access != access) return
-        if (file.path != draft.path ||
-            file.revision != draft.revision ||
-            merge?.mergeRevision != draft.mergeRevision ||
-            merge != null &&
-            (merge.ours != file.content || merge.revision != file.revision)
-        ) {
+        val matchesMerge =
+            merge?.let {
+                it.mergeRevision == draft.mergeRevision && it.ours == file.content && it.revision == file.revision
+            } ?: (draft.mergeRevision == null)
+        if (file.path != draft.path || file.revision != draft.revision || !matchesMerge) {
             store.ui = store.ui.copy(error = "File or merge base changed. Copy the draft before discarding it.")
             return
         }
@@ -342,6 +348,36 @@ class EditorActions internal constructor(
         }
     }
 
+    private fun canRunTerminal(op: String): Boolean {
+        val ui = store.ui
+        if (ui.busy) return false
+        if (op == "close") return true
+        if (ui.dirty || !ui.canTerminal || ui.shell?.debug?.active == true) return false
+        if (ui.debugOnly && op != "open") return false
+        return op == "run" || ui.canShell
+    }
+
+    private fun updateTerminal(
+        next: Shell,
+        sentLine: Boolean,
+    ) {
+        store.ui = store.ui.copy(shell = next, reconnect = false, line = if (sentLine) "" else store.ui.line)
+    }
+
+    private fun terminalClosed(
+        returnToTask: Boolean,
+        closePanel: Boolean,
+    ) {
+        val closed =
+            store.ui.copy(
+                shell = null,
+                line = "",
+                reconnect = false,
+                panel = if (returnToTask) Panel.TASK else store.ui.panel,
+            )
+        store.ui = if (closePanel) closed.closingPanel() else closed
+    }
+
     fun terminal(
         op: String,
         returnToTask: Boolean = false,
@@ -350,11 +386,7 @@ class EditorActions internal constructor(
         val service = store.api ?: return
         val s = store.ui.selected ?: return
         val lease = store.ui.shell
-        if (store.ui.debugOnly && op != "open" && op != "close") return
-        if (lease?.debug?.active == true && op != "close") return
-        if (store.ui.dirty && op != "close" || store.ui.busy) return
-        if (op != "close" && !store.ui.canTerminal) return
-        if (op != "run" && op != "close" && !store.ui.canShell) return
+        if (!canRunTerminal(op)) return
         val browserSnapshot = op == "open" && store.ui.panel == Panel.LIVE && store.ui.managed
         val text = store.ui.line
         store.once {
@@ -368,18 +400,11 @@ class EditorActions internal constructor(
                     }
                     "close" -> {
                         service.close(s, requireNotNull(lease))
-                        store.ui =
-                            store.ui
-                                .copy(
-                                    shell = null,
-                                    line = "",
-                                    reconnect = false,
-                                    panel = if (returnToTask) Panel.TASK else store.ui.panel,
-                                ).let { if (closePanel) it.closingPanel() else it }
+                        terminalClosed(returnToTask, closePanel)
                     }
                     "open", "line", "interrupt" -> {
                         val next = service.shell(s, op, if (op == "open") null else lease, text, debugOnly = browserSnapshot)
-                        store.ui = store.ui.copy(shell = next, reconnect = false, line = if (op == "line") "" else store.ui.line)
+                        updateTerminal(next, op == "line")
                     }
                 }
             } catch (e: Exception) {

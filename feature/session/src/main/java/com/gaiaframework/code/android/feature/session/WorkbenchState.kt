@@ -215,7 +215,7 @@ data class WorkbenchState(
     val canShell get() = canTerminal && target?.shell == true
     val visibleShell get() = shell.takeIf { canShell && (panel == Panel.TERMINAL || panel == Panel.LIVE) }
     val browserNeedsCapture get() =
-        shell != null && shell.id == unconfirmedBrowserLease && shell.debug?.runtime == "browser" && shell.debug?.active == true
+        shell != null && shell.id == unconfirmedBrowserLease && shell.debug?.let { it.runtime == "browser" && it.active } == true
     val refreshableBrowser get() =
         visibleShell?.takeIf { lease ->
             panel == Panel.LIVE &&
@@ -254,6 +254,15 @@ data class WorkbenchState(
         return copy(tabs = tabs - panel, panel = Panel.TASK)
     }
 
+    private fun NewTask.withAccess(
+        next: CodeCapabilities,
+        unchanged: Boolean,
+    ) = copy(
+        allowDebug = allowDebug && unchanged,
+        permissions = if (unchanged) permissions else SessionPermissions.Off,
+        reasoningEffort = reasoningEffort?.takeIf { it in next.effortsFor(resolvedModel(next)) },
+    )
+
     fun withAccess(next: CodeCapabilities): WorkbenchState {
         val retainScope = next.canReview && next.reviewScopes
         val updated =
@@ -265,15 +274,7 @@ data class WorkbenchState(
                 decisionPending = next.toolApprovals && decisionPending,
                 approvedDebugVersion = approvedDebugVersion.takeIf { access == next },
                 permissionDraft = permissionDraft.takeIf { access == next },
-                newTask =
-                    newTask?.copy(
-                        allowDebug = newTask.allowDebug && access == next,
-                        permissions = if (access == next) newTask.permissions else SessionPermissions.Off,
-                        reasoningEffort =
-                            newTask.reasoningEffort?.takeIf {
-                                it in next.effortsFor(newTask.model ?: next.model ?: next.models.singleOrNull())
-                            },
-                    ),
+                newTask = newTask?.withAccess(next, access == next),
                 rebase = rebase.takeIf { access == next },
                 guest = guest.takeIf { access == next },
                 range = range?.takeIf { selected != null && it.available(selected, next) && retainScope },
@@ -291,17 +292,20 @@ data class WorkbenchState(
                 scope = if (retainScope) scope else ReviewScope.BRANCH,
                 missingLast = retainScope && missingLast,
             )
-        return updated.copy(
-            recentFiles = if (updated.interactive && next == access) recentFiles else recentFiles.filter(::modified),
-            readingPositions = if (updated.interactive && next == access) readingPositions else emptyMap(),
-            panel = if (panel in updated.panels) panel else Panel.TASK,
-            restore = restore.takeIf { updated.canRestore },
-            shell = shell.takeIf { updated.canShell },
-            line = if (updated.canTerminal) line else "",
-            output = if (updated.canTerminal) output else "",
-            reconnect = reconnect && updated.canShell,
-        )
+        return updated.retainWorkspace(next == access)
     }
+
+    private fun retainWorkspace(unchanged: Boolean): WorkbenchState =
+        copy(
+            recentFiles = if (interactive && unchanged) recentFiles else recentFiles.filter(::modified),
+            readingPositions = if (interactive && unchanged) readingPositions else emptyMap(),
+            panel = if (panel in panels) panel else Panel.TASK,
+            restore = restore.takeIf { canRestore },
+            shell = shell.takeIf { canShell },
+            line = if (canTerminal) line else "",
+            output = if (canTerminal) output else "",
+            reconnect = reconnect && canShell,
+        )
 
     val currentReview get() = if (scope == ReviewScope.BRANCH && range == null) selected?.review else diff
 }

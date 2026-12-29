@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gaiaframework.code.BrowserViewport
+import com.gaiaframework.code.CodeReply
 import com.gaiaframework.code.android.BuildConfig
 import com.gaiaframework.code.android.core.data.network.CodeHttp
 import com.gaiaframework.code.android.core.data.network.HttpConnections
@@ -72,51 +73,10 @@ class LiveAppUiTest {
         val host =
             HttpWorkspace { path, body ->
                 val sent = android.os.SystemClock.elapsedRealtime()
-                if (body != null) {
-                    check(path == "code/sessions/$session/shell")
-                    val request = JSONObject(body)
-                    val op = request.getString("op")
-                    check(op in setOf("open", "read", "debug", "close"))
-                    check(request.optBoolean("debugOnly") == (op == "open"))
-                    if (op == "debug") {
-                        val action = request.getString("action")
-                        check(action in setOf("start", "stop", "capture", "browserInput", "click"))
-                        if (action == "start") {
-                            check(request.getString("runtime") == "browser")
-                            check(request.getString("path") == "index.html")
-                            check(request.getString("mode") == "run")
-                        }
-                        actions += request.optString("operation", action)
-                    }
-                }
+                val request = body?.let { validateShellRequest(session, path, it) }
                 connection.exchange(path, body).also { reply ->
                     if (reply.status >= 400) lastErrorStatus = reply.status
-                    if (body != null) {
-                        val request = JSONObject(body)
-                        val operation = request.optString("operation", request.optString("action"))
-                        val duration = android.os.SystemClock.elapsedRealtime() - sent
-                        val response = if (reply.status == 200) JSONObject(reply.json) else null
-                        val state = response?.optJSONObject("debug")?.optString("state")
-                        val reason = if (reply.status == 503) unavailable.getAndSet(null) else null
-                        val drop = operation == "click" && reply.status == 200 && withholdTap.compareAndSet(true, false)
-                        val values =
-                            listOf(
-                                request.getString("op"),
-                                operation,
-                                request.optInt("sequence", -1),
-                                request.optInt("x", -1),
-                                request.optInt("y", -1),
-                                duration,
-                                reply.status,
-                                ui.shell != null,
-                                reason?.name?.lowercase().orEmpty(),
-                                response?.optInt("sequence", -1) ?: -1,
-                                state?.takeIf { it in setOf("paused", "running", "starting", "ended", "error") }.orEmpty(),
-                                drop,
-                            )
-                        trace.appendText(values.joinToString(",") + "\n")
-                        if (drop) throw IOException("QA discarded the first successful click reply.")
-                    }
+                    if (request != null) traceShellReply(request, reply, sent, trace, unavailable)
                 }
             }
         runBlocking { model.pairing.signIn(host, root.toString(), session) }
@@ -125,6 +85,61 @@ class LiveAppUiTest {
             val state = model.state.collectAsState().value
             AppTheme { Workbench(state, model) {} }
         }
+    }
+
+    private fun validateShellRequest(
+        session: String,
+        path: String,
+        body: String,
+    ): JSONObject {
+        check(path == "code/sessions/$session/shell")
+        val request = JSONObject(body)
+        val op = request.getString("op")
+        check(op in setOf("open", "read", "debug", "close"))
+        check(request.optBoolean("debugOnly") == (op == "open"))
+        if (op == "debug") {
+            val action = request.getString("action")
+            check(action in setOf("start", "stop", "capture", "browserInput", "click"))
+            if (action == "start") {
+                check(request.getString("runtime") == "browser")
+                check(request.getString("path") == "index.html")
+                check(request.getString("mode") == "run")
+            }
+            actions += request.optString("operation", action)
+        }
+        return request
+    }
+
+    private fun traceShellReply(
+        request: JSONObject,
+        reply: CodeReply,
+        sent: Long,
+        trace: File,
+        unavailable: AtomicReference<UnavailableReason>,
+    ) {
+        val operation = request.optString("operation", request.optString("action"))
+        val duration = android.os.SystemClock.elapsedRealtime() - sent
+        val response = if (reply.status == 200) JSONObject(reply.json) else null
+        val state = response?.optJSONObject("debug")?.optString("state")
+        val reason = if (reply.status == 503) unavailable.getAndSet(null) else null
+        val drop = operation == "click" && reply.status == 200 && withholdTap.compareAndSet(true, false)
+        val values =
+            listOf(
+                request.getString("op"),
+                operation,
+                request.optInt("sequence", -1),
+                request.optInt("x", -1),
+                request.optInt("y", -1),
+                duration,
+                reply.status,
+                ui.shell != null,
+                reason?.name?.lowercase().orEmpty(),
+                response?.optInt("sequence", -1) ?: -1,
+                state?.takeIf { it in setOf("paused", "running", "starting", "ended", "error") }.orEmpty(),
+                drop,
+            )
+        trace.appendText(values.joinToString(",") + "\n")
+        if (drop) throw IOException("QA discarded the first successful click reply.")
     }
 
     @After

@@ -1,6 +1,7 @@
 package com.gaiaframework.code.android.feature.session.connection
 
 import com.gaiaframework.code.CodeFailure
+import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.feature.session.SessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -77,38 +78,48 @@ internal class PairingLifetime(
         // Keep at most one renewal in flight. The backend can only extend this same grant up to its original horizon.
         renewAfter = null
         val owner = store.generation
+        renewal = store.scope.launch { renew(api, owner, end) }
+    }
 
+    private suspend fun renew(
+        api: WorkspaceRepository,
+        owner: Long,
+        end: Instant,
+    ) {
         fun current() = store.api === api && store.generation == owner
-        renewal =
-            store.scope.launch {
-                try {
-                    val response = api.renew()
-                    if (!current() || deadline != end) return@launch
-                    val updated = Instant.parse(response.expiresAt)
-                    if (now() >= end || updated <= now()) {
-                        store.clear(RECONNECT)
-                        return@launch
-                    }
-                    arm(updated, response.renewable && updated > end)
-                    store.ui = store.ui.copy(pairingEnds = updated.takeIf { it <= now().plusSeconds(120) })
-                    store.vault?.takeIf { it.present }?.updateValidity(store.ui.server, response)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    if (!current()) return@launch
-                    when {
-                        (e as? CodeFailure)?.status in setOf(401, 403) -> store.clear(RECONNECT)
-                        deadline == end -> {
-                            val status = (e as? CodeFailure)?.status
-                            if (e is IOException && (status == null || status >= 500 || status == 408)) {
-                                val seconds = listOf(10L, 30L, 60L).getOrNull(transientFailures++)
-                                renewAfter = seconds?.let { now().plusSeconds(it) }?.takeIf { it < end }
-                            }
-                            if (renewAfter == null) store.ui = store.ui.copy(pairingEnds = end)
-                        }
-                        else -> store.ui = store.ui.copy(error = "Connected here. Reopening the app may require a new pairing code.")
-                    }
-                }
+        try {
+            val response = api.renew()
+            if (!current() || deadline != end) return
+            val updated = Instant.parse(response.expiresAt)
+            if (now() >= end || updated <= now()) {
+                store.clear(RECONNECT)
+                return
             }
+            arm(updated, response.renewable && updated > end)
+            store.ui = store.ui.copy(pairingEnds = updated.takeIf { it <= now().plusSeconds(120) })
+            store.vault?.takeIf { it.present }?.updateValidity(store.ui.server, response)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            if (current()) renewalFailed(e, end)
+        }
+    }
+
+    private fun renewalFailed(
+        error: Exception,
+        end: Instant,
+    ) {
+        val status = (error as? CodeFailure)?.status
+        when {
+            status in setOf(401, 403) -> store.clear(RECONNECT)
+            deadline != end -> store.ui = store.ui.copy(error = "Connected here. Reopening the app may require a new pairing code.")
+            else -> {
+                if (error is IOException && (status == null || status >= 500 || status == 408)) {
+                    val seconds = listOf(10L, 30L, 60L).getOrNull(transientFailures++)
+                    renewAfter = seconds?.let { now().plusSeconds(it) }?.takeIf { it < end }
+                }
+                if (renewAfter == null) store.ui = store.ui.copy(pairingEnds = end)
+            }
+        }
     }
 }

@@ -44,8 +44,9 @@ import com.gaiaframework.code.android.feature.session.editor.EditorActions
 ) {
     val shell = ui.shell
     val scroll = rememberScrollState()
-    val debugging = shell?.debug?.active == true
-    val content = if (debugging) shell.debug?.output.orEmpty() else shell?.output ?: ui.output
+    val debug = shell?.debug
+    val debugging = debug?.active == true
+    val content = if (debugging) debug.output.orEmpty() else shell?.output ?: ui.output
     LaunchedEffect(content) { scroll.scrollTo(scroll.maxValue) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // A landscape keyboard can leave less space than the terminal actions alone.
@@ -90,59 +91,77 @@ import com.gaiaframework.code.android.feature.session.editor.EditorActions
                     )
                 }
             }
-            if (ui.canShell && shell == null) {
-                Button({ model.terminal("open") }, enabled = !ui.busy && !ui.dirty) {
-                    Text(
-                        when {
-                            ui.reconnect -> "Reconnect"
-                            ui.debugOnly -> "Open snapshot"
-                            else -> "Open terminal"
-                        },
-                    )
-                }
-            } else {
-                if (shell != null) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (shell.dap) Debugger(ui, model.debugger)
-                        if (!debugging &&
-                            !ui.debugOnly
-                        ) {
-                            OutlinedButton({ model.terminal("interrupt") }, enabled = !ui.busy) { Text("Interrupt") }
-                        }
-                        OutlinedButton(
-                            { model.terminal("close") },
-                            enabled = !ui.busy,
-                        ) { Text(if (ui.debugOnly) "Close snapshot" else "Close terminal") }
-                    }
-                }
-                if (debugging) {
-                    Caption("Debugger active. Use Debugger to pause, step or stop.")
-                    return@Column
-                }
-                if (ui.debugOnly) return@Column
-                val submit = if (shell != null) "line" else "run"
-                val ready = !ui.busy && ui.line.isNotBlank() && ui.line.none { it.isISOControl() }
-                OutlinedTextField(
-                    ui.line,
-                    model::input,
-                    Modifier.fillMaxWidth().onPreviewKeyEvent {
-                        if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && ready) {
-                            model.terminal(submit)
-                            true
-                        } else {
-                            false
-                        }
-                    },
-                    singleLine = true,
-                    enabled = !ui.busy,
-                    label = {
-                        Text("Command")
-                    },
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
-                    trailingIcon = { Tool(Icons.Outlined.PlayArrow, "Run", ready) { model.terminal(submit) } },
-                )
-            }
+            TerminalActions(ui, model, debugging)
         }
     }
+}
+
+@Composable
+private fun TerminalActions(
+    ui: WorkbenchState,
+    model: EditorActions,
+    debugging: Boolean,
+) {
+    val shell = ui.shell
+    if (ui.canShell && shell == null) {
+        Button({ model.terminal("open") }, enabled = !ui.busy && !ui.dirty) {
+            Text(
+                when {
+                    ui.reconnect -> "Reconnect"
+                    ui.debugOnly -> "Open snapshot"
+                    else -> "Open terminal"
+                },
+            )
+        }
+        return
+    }
+    if (shell != null) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (shell.dap) Debugger(ui, model.debugger)
+            if (!debugging &&
+                !ui.debugOnly
+            ) {
+                OutlinedButton({ model.terminal("interrupt") }, enabled = !ui.busy) { Text("Interrupt") }
+            }
+            OutlinedButton(
+                { model.terminal("close") },
+                enabled = !ui.busy,
+            ) { Text(if (ui.debugOnly) "Close snapshot" else "Close terminal") }
+        }
+    }
+    if (debugging) {
+        Caption("Debugger active. Use Debugger to pause, step or stop.")
+        return
+    }
+    if (ui.debugOnly) return
+    CommandInput(ui, model)
+}
+
+@Composable
+private fun CommandInput(
+    ui: WorkbenchState,
+    model: EditorActions,
+) {
+    val submit = if (ui.shell != null) "line" else "run"
+    val ready = !ui.busy && ui.line.isNotBlank() && ui.line.none { it.isISOControl() }
+    OutlinedTextField(
+        ui.line,
+        model::input,
+        Modifier.fillMaxWidth().onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && ready) {
+                model.terminal(submit)
+                true
+            } else {
+                false
+            }
+        },
+        singleLine = true,
+        enabled = !ui.busy,
+        label = {
+            Text("Command")
+        },
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
+        trailingIcon = { Tool(Icons.Outlined.PlayArrow, "Run", ready) { model.terminal(submit) } },
+    )
 }

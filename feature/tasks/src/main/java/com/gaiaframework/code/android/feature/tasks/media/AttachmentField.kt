@@ -114,30 +114,7 @@ internal fun AttachmentField(
         if (files.isNotEmpty()) {
             DraftFiles(files, enabled) { id -> actions.remove(target, id) }
         }
-        if (problem != null) {
-            Text(
-                problem,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        if (upload != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        "Uploading ${upload.percent}% · ${upload.name}",
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    LinearProgressIndicator(progress = { upload.percent / 100f }, modifier = Modifier.fillMaxWidth())
-                }
-                IconButton(onClick = actions::cancelUpload) {
-                    Icon(Icons.Outlined.Close, "Cancel upload")
-                }
-            }
-        }
+        AttachmentStatus(problem, upload, actions::cancelUpload)
         field {
             Box {
                 IconButton(
@@ -187,6 +164,38 @@ internal fun AttachmentField(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentStatus(
+    problem: String?,
+    upload: UploadProgress?,
+    cancel: () -> Unit,
+) {
+    if (problem != null) {
+        Text(
+            problem,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    if (upload != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Uploading ${upload.percent}% · ${upload.name}",
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                LinearProgressIndicator(progress = { upload.percent / 100f }, modifier = Modifier.fillMaxWidth())
+            }
+            IconButton(onClick = cancel) {
+                Icon(Icons.Outlined.Close, "Cancel upload")
             }
         }
     }

@@ -15,6 +15,22 @@ import javax.net.ssl.SSLException
 private val retryDelays = longArrayOf(100, 250, 500)
 private val transientStatuses = setOf(502, 503, 504)
 
+private fun IOException.isRetryable(): Boolean =
+    when (this) {
+        is CodeFailure -> status in transientStatuses
+        is SSLException, is ProtocolException -> false
+        else -> true
+    }
+
+private suspend fun tryExchange(send: suspend () -> VoiceResponse): VoiceResponse? =
+    try {
+        withTimeoutOrNull(2_000) { send() }
+    } catch (error: IOException) {
+        currentCoroutineContext().ensureActive()
+        if (!error.isRetryable()) throw error
+        null
+    }
+
 internal class VoiceInputChangedException : IllegalStateException()
 
 /**
@@ -37,15 +53,7 @@ internal suspend fun CodeSpeech.exchangeWithRecovery(
         }
 
         for (backoff in retryDelays) {
-            try {
-                val response = withTimeoutOrNull(2_000) { send() }
-                if (response != null) return@withTimeout response
-            } catch (error: IOException) {
-                currentCoroutineContext().ensureActive()
-                if (error is CodeFailure && error.status !in transientStatuses) throw error
-                if (error is SSLException || error is ProtocolException) throw error
-            }
-
+            tryExchange(::send)?.let { return@withTimeout it }
             delay(backoff)
         }
 

@@ -29,8 +29,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.gaiaframework.code.CodeTarget
 import com.gaiaframework.code.SpeechChoice
 import com.gaiaframework.code.android.core.designsystem.Caption
+import com.gaiaframework.code.android.feature.session.NewTask
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.conversation.savedPermissions
 import com.gaiaframework.code.android.feature.session.speech.SpeechActions
@@ -61,7 +63,8 @@ internal fun ConfirmVoiceCall(
     val choice = state.callingChoice
     val newTask = workspace.newTask
     val targetId = newTask?.targetId ?: workspace.selected?.targetId
-    val target = workspace.access?.targets?.firstOrNull { it.id == targetId }
+    val access = workspace.access
+    val target = access?.targets?.firstOrNull { it.id == targetId }
     val grant = newTask?.permissions ?: workspace.savedPermissions
     val blocked =
         when {
@@ -81,17 +84,7 @@ internal fun ConfirmVoiceCall(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (newTask != null && target != null) {
-                Text("${target.name} · ${target.branch}", style = MaterialTheme.typography.titleSmall)
-                Caption("${target.host} · ${newTask.model ?: workspace.access?.model.orEmpty()}")
-                state.checkout?.let {
-                    Caption("New worktree at ${it.base.take(8)}")
-                    if (it.changed > 0) {
-                        val changes = if (it.changed == 1) "1 local change stays" else "${it.changed} local changes stay"
-                        Caption("$changes in the original folder.")
-                    }
-                    if (!it.check) Caption("Automated checks are off on this computer.")
-                }
-                if (newTask.prompt.isNotBlank()) Caption("Typed instructions stay in your draft.")
+                CallRepository(newTask, target, access.model, state)
             }
             if (model != null && voice != null) Caption("${providerName(model.provider)} · ${model.displayName()} · ${voice.label}")
             Text(
@@ -133,4 +126,24 @@ internal fun ConfirmVoiceCall(
             Caption("Choose a provider in Settings to start a call.")
         }
     }
+}
+
+@Composable
+private fun CallRepository(
+    newTask: NewTask,
+    target: CodeTarget,
+    defaultModel: String?,
+    state: SpeechState,
+) {
+    Text("${target.name} · ${target.branch}", style = MaterialTheme.typography.titleSmall)
+    Caption("${target.host} · ${newTask.model ?: defaultModel.orEmpty()}")
+    state.checkout?.let {
+        Caption("New worktree at ${it.base.take(8)}")
+        if (it.changed > 0) {
+            val changes = if (it.changed == 1) "1 local change stays" else "${it.changed} local changes stay"
+            Caption("$changes in the original folder.")
+        }
+        if (!it.check) Caption("Automated checks are off on this computer.")
+    }
+    if (newTask.prompt.isNotBlank()) Caption("Typed instructions stay in your draft.")
 }
