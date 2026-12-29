@@ -29,6 +29,7 @@ import com.gaiaframework.code.android.core.designsystem.AppTheme
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.workbench.Workbench
 import com.gaiaframework.code.android.fixtures.captureQaWindow
+import com.gaiaframework.code.android.fixtures.useFixture
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -54,12 +55,7 @@ class LiveDelegationUiTest {
         check(workspace == null || workspace == "shared" || workspace == "isolated")
         check(mode == "team" || mode == "standard")
         val file = File(context.cacheDir, "agent-lab")
-        val service =
-            try {
-                HttpWorkspace(CodeHttp(endpoint("http://127.0.0.1:$port"), file.readText().trim()))
-            } finally {
-                file.delete()
-            }
+        val service = file.useFixture { HttpWorkspace(CodeHttp(endpoint("http://127.0.0.1:$port"), it.readText().trim())) }
         val savedId = args.getString("agentSession")
         runBlocking { model.pairing.signIn(service, "local", savedId) }
         compose.runOnUiThread { compose.activity.enableEdgeToEdge() }

@@ -36,6 +36,7 @@ import com.gaiaframework.code.android.core.data.network.endpoint
 import com.gaiaframework.code.android.core.designsystem.AppTheme
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.workbench.Workbench
+import com.gaiaframework.code.android.fixtures.useFixture
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -151,12 +152,7 @@ class DocumentPreviewUiTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName == "com.gaiaframework.code.android.qa.pass24" && BuildConfig.DEBUG)
         val file = File(context.cacheDir, "document-lab")
-        val input =
-            try {
-                JSONObject(file.readText())
-            } finally {
-                file.delete()
-            }
+        val input = file.useFixture { JSONObject(it.readText()) }
         val root = endpoint("http://127.0.0.1:$port")
         val connection = CodeHttp(root, input.getString("token"))
         val session = input.getString("id")

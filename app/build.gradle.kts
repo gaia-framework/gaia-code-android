@@ -62,6 +62,7 @@ dependencies {
     androidTestImplementation(libs.androidTest.junit)
     androidTestImplementation(libs.androidTest.runner)
     androidTestImplementation(libs.androidTest.espresso)
+    androidTestImplementation(libs.image.exif)
     androidTestImplementation(libs.coroutines.test)
     androidTestImplementation(libs.androidTest.jsr305)
     debugImplementation(libs.compose.manifest)
