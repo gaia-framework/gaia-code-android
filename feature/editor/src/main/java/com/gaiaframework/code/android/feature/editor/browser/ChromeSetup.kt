@@ -25,7 +25,7 @@ import com.gaiaframework.code.android.core.designsystem.CopyText
 import com.gaiaframework.code.android.feature.editor.BuildConfig
 
 private const val CHROME_SETUP_GUIDE =
-    "https://github.com/gaia-framework/gaia-framework/blob/413b960c8723cb9c3c40e20ddd937c4664029bed/" +
+    "https://github.com/gaia-framework/gaia-framework/blob/2375eaa942c65960e70c8d7a540f70bcb55545d0/" +
         "apps/local-agent/docs/chrome.md#install-a-development-build"
 
 @Composable
