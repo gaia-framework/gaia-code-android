@@ -1,0 +1,272 @@
+package com.gaiaframework.code.android.feature.review
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.gaiaframework.code.CodeAction
+import com.gaiaframework.code.CodeDecision
+import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.ReviewScope
+import com.gaiaframework.code.android.core.designsystem.Caption
+import com.gaiaframework.code.android.feature.review.diff.DiffOptions
+import com.gaiaframework.code.android.feature.review.diff.DiffSettings
+import com.gaiaframework.code.android.feature.review.diff.PatchView
+import com.gaiaframework.code.android.feature.review.diff.RangePicker
+import com.gaiaframework.code.android.feature.review.diff.diffSaver
+import com.gaiaframework.code.android.feature.review.recovery.RebaseDialog
+import com.gaiaframework.code.android.feature.review.recovery.RecoveryDecision
+import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.review.ReviewActions
+import com.gaiaframework.code.android.feature.session.review.canRebase
+import com.gaiaframework.code.android.feature.session.review.canStage
+import com.gaiaframework.code.android.feature.session.review.hunks
+import com.gaiaframework.code.patches
+
+@Composable fun Changes(
+    ui: WorkbenchState,
+    model: ReviewActions,
+    s: CodeSession,
+) {
+    val access = ui.access ?: return
+    val review = ui.currentReview ?: return
+    val patches = remember(review) { review.patches().map { it.copy(lines = it.displayLines()) } }
+    var display by rememberSaveable(s.id, stateSaver = diffSaver) { mutableStateOf(DiffOptions(wrap = true)) }
+    val expansion = remember(s.id, ui.scope, ui.range, patches) { List(patches.size) { mutableStateOf(true) } }
+    var filter by remember(s.id, ui.scope, ui.range, review.revision) { mutableStateOf("") }
+    val matches =
+        remember(patches, filter) {
+            val query = filter.trim()
+            patches.indices.filter { index ->
+                val patch = patches[index]
+                patch.header.contains(query, ignoreCase = true) ||
+                    patch.file?.previous?.contains(query, ignoreCase = true) == true
+            }
+        }
+    val branch = ui.scope == ReviewScope.BRANCH && ui.range == null
+    val enabled = !ui.busy && !ui.dirty && ui.pendingDraft == null && ui.shell == null && ui.error == null
+    val wholeChange = enabled && !display.filtered && filter.isBlank()
+    val actions =
+        CodeAction.entries.filter {
+            it != CodeAction.RERUN &&
+                it != CodeAction.DRAFT &&
+                !(it == CodeAction.PUSH && s.github) &&
+                it.available(s, access) &&
+                branch &&
+                ui.checkout.allows(it)
+        }
+    var decision by remember(s.id) { mutableStateOf<Pending?>(null) }
+    ui.rebase?.let { RebaseDialog(ui, it, model.rebase) }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+        if (access.reviewScopes && s.state == "review") {
+            item {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ReviewScope.entries.forEach { scope ->
+                        FilterChip(
+                            ui.range == null && ui.scope == scope,
+                            { model.scope(scope) },
+                            label = { Text(scope.title) },
+                            enabled =
+                                !ui.busy && !(ui.missingLast && scope == ReviewScope.LAST),
+                        )
+                    }
+                }
+            }
+            if (ui.managed && access.ranges) item { RangePicker(ui, model, s) }
+        }
+        if (branch && s.state == "review") item { CheckStatusCard(ui, s, model) }
+        if (ui.canRebase) {
+            item {
+                OutlinedButton(model.rebase::inspect, enabled = enabled) { Text("Preview rebase") }
+            }
+        }
+        item {
+            Text(
+                if (review.files.size == 1) {
+                    "1 changed file"
+                } else {
+                    "${review.files.size} changed files"
+                },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Caption("Revision " + review.revision.take(12))
+            if (ui.interactive && (ui.scope == ReviewScope.STAGED || ui.scope == ReviewScope.UNSTAGED)) {
+                Caption("Staging organizes changes for review. To commit, stage all changes or leave everything unstaged.")
+            }
+            if (ui.missingLast) Caption("No last-turn snapshot was saved for this session.")
+            if (review.truncated) Text("Some changes are omitted.", color = MaterialTheme.colorScheme.error)
+            if (patches.isEmpty()) Text("No changes in this scope.")
+        }
+        if (patches.isNotEmpty()) item { DiffSettings(display) { display = it } }
+        if (patches.size > 1) {
+            item {
+                val anyOpen = matches.any { expansion[it].value }
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = { matches.forEach { expansion[it].value = !anyOpen } },
+                        enabled = matches.isNotEmpty(),
+                    ) {
+                        Text(if (anyOpen) "Collapse all" else "Expand all")
+                    }
+                    if (filter.isNotEmpty()) TextButton({ filter = "" }) { Text("Clear filter") }
+                }
+                OutlinedTextField(
+                    value = filter,
+                    onValueChange = { filter = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Filter changed files") },
+                    singleLine = true,
+                )
+                if (matches.isEmpty()) Caption("No files match your filter.")
+                if (filter.isNotBlank()) Caption("Clear the file filter before approving the full change.")
+            }
+        }
+        items(matches, key = { "patch-$it" }) { index ->
+            val patch = patches[index]
+            val path = patch.file?.path
+            PatchView(
+                patch,
+                if (enabled && CodeAction.COMMENT in actions) {
+                    {
+                        p,
+                        n,
+                        ->
+                        decision = Pending(s, CodeAction.COMMENT, p, n)
+                    }
+                } else {
+                    null
+                },
+                options = display,
+                expansion = expansion[index],
+                hunks = ui.hunks(patch),
+                busy = !enabled || display.filtered,
+                onHunk = { model.stageHunk(s, it) },
+            ) {
+                val stage = ui.scope == ReviewScope.UNSTAGED
+                val action = if (stage) "stage" else "unstage"
+                if (path != null && action in access.actions && ui.canStage(stage, path)) {
+                    TextButton(
+                        { model.stage(s, path, stage) },
+                        enabled = enabled && !display.filtered,
+                    ) { Text(if (stage) "Stage file" else "Unstage file") }
+                }
+            }
+        }
+        if (branch && s.github && s.commitSha != null) {
+            item { Caption(s.pullRequest ?: "Review the commit in GAIA Assistant to push or open a draft pull request.") }
+        }
+        if (actions.isNotEmpty()) {
+            item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    actions.forEach { a ->
+                        OutlinedButton(
+                            { decision = Pending(s, a) },
+                            enabled =
+                                if (a ==
+                                    CodeAction.COMMENT
+                                ) {
+                                    enabled
+                                } else {
+                                    wholeChange
+                                },
+                        ) { Text(a.title) }
+                    }
+                }
+            }
+        }
+        if (s.state == "blocked") item { RecoveryDecision(ui, model, s) }
+        if (!branch) item { Caption("Switch to Branch to review the complete patch and approve changes.") }
+        items(s.comments) { comment ->
+            Caption(
+                (comment.path ?: "General") + (comment.line?.let { " · Line $it" } ?: "") +
+                    if (comment.revision == s.review?.revision) "" else " · Earlier revision",
+            )
+            Text(comment.body)
+        }
+    }
+    decision?.let { d ->
+        val current = d.session == s && enabled && d.action in actions && (d.action == CodeAction.COMMENT || wholeChange)
+        var body by remember(d) { mutableStateOf("") }
+        var line by remember(d) { mutableStateOf(d.line?.toString().orEmpty()) }
+        val push = d.action == CodeAction.PUSH
+        AlertDialog(onDismissRequest = { decision = null }, title = { Text(d.action.title) }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!current) {
+                    Text(
+                        "This review changed. Review the new revision before continuing.",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Text(d.session.repository + " · " + d.session.branch)
+                Caption(d.session.host)
+                Caption("Revision " + d.session.review?.revision)
+                d.session.review?.let { Caption(it.changeSummary) }
+                if (d.action == CodeAction.COMMIT) {
+                    Text(
+                        "Commit all reviewed changes locally. Partial staging blocks the commit. Pushing needs separate approval.",
+                    )
+                }
+                if (push) Text("Push ${d.session.commitSha} to ${d.session.destination}?")
+                d.path?.let { path ->
+                    Text(path)
+                    OutlinedTextField(line, { line = it }, label = { Text("Line number") }, singleLine = true)
+                }
+                if (!push) {
+                    OutlinedTextField(
+                        body,
+                        { body = it },
+                        label = { Text(if (d.action == CodeAction.COMMENT)"Comment" else "Commit message") },
+                    )
+                }
+            }
+        }, confirmButton = {
+            val validLine =
+                d.path == null ||
+                    patches.any { p ->
+                        p.file?.path == d.path && p.lines.any { it.new != null && it.new == line.toIntOrNull() }
+                    }
+            Button({
+                model.decide(CodeDecision(d.session, d.action, access, body.trim().ifBlank { null }, d.path, line.toIntOrNull()))
+                decision = null
+            }, enabled = current && (push || body.isNotBlank()) && validLine) { Text("Confirm ${d.action.wireName}") }
+        }, dismissButton = { TextButton({ decision = null }) { Text("Cancel") } })
+    }
+}
+
+private data class Pending(
+    val session: CodeSession,
+    val action: CodeAction,
+    val path: String? = null,
+    val line: Int? = null,
+)
+
+private val CodeAction.title get() =
+    when (this) {
+        CodeAction.COMMIT -> "Commit changes"
+        CodeAction.PUSH -> "Push commit"
+        CodeAction.DRAFT -> "Open draft pull request"
+        CodeAction.COMMENT -> "Add comment"
+        CodeAction.RERUN -> "Rerun checks"
+    }

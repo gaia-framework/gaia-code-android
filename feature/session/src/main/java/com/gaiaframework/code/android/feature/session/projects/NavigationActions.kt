@@ -1,0 +1,285 @@
+package com.gaiaframework.code.android.feature.session.projects
+
+import com.gaiaframework.code.CodeCapabilities
+import com.gaiaframework.code.CodeFailure
+import com.gaiaframework.code.CodeHandoff
+import com.gaiaframework.code.CodeProjects
+import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.ProjectChange
+import com.gaiaframework.code.SessionBrowser
+import com.gaiaframework.code.android.core.domain.WorkspaceRepository
+import com.gaiaframework.code.android.feature.session.Panel
+import com.gaiaframework.code.android.feature.session.SessionStore
+import com.gaiaframework.code.android.feature.session.asSummary
+import com.gaiaframework.code.android.feature.session.connection.RECONNECT
+import com.gaiaframework.code.android.feature.session.editor.EditorActions
+import com.gaiaframework.code.validSessionTitle
+import com.gaiaframework.code.withSnapshot
+import kotlinx.coroutines.CancellationException
+import java.io.IOException
+
+class NavigationActions internal constructor(
+    private val store: SessionStore,
+    private val editor: EditorActions,
+) {
+    fun dismiss() {
+        store.ui = store.ui.copy(error = null)
+    }
+
+    fun filter(browser: SessionBrowser) {
+        store.ui = store.ui.copy(browser = browser)
+    }
+
+    private suspend fun loadList(service: WorkspaceRepository) {
+        val list = service.sessions.sessions()
+        val projects = if (store.ui.access?.projects == true) service.sessions.projects() else null
+        val updated = store.ui.copy(sessions = list, projects = projects)
+        val linked =
+            updated.linked?.takeIf { pair ->
+                val choices = pair.choices(updated).associateBy { it.id }
+                pair.ids.all { id ->
+                    val row = choices[id] ?: return@all false
+                    val task = pair.details[id]?.session
+                    task == null || row.targetId == task.targetId
+                }
+            }
+        store.ui = updated.copy(linked = linked, reconnecting = false)
+    }
+
+    fun openHandoff(route: CodeHandoff) {
+        if (store.ui.busy || store.ui.access == null) return
+        if (!route.matches(store.ui.server)) {
+            store.ui = store.ui.copy(error = "Connect to the same GAIA server to open this session.")
+            return
+        }
+        if (!store.ui.canStartRoutine ||
+            store.ui.linked != null ||
+            store.ui.newTask != null ||
+            store.ui.question.isNotBlank() ||
+            store.ui.line.isNotBlank() ||
+            store.ui.restore != null
+        ) {
+            store.ui = store.ui.copy(error = "Finish your draft, review or terminal session before reopening from GAIA.")
+            return
+        }
+        reconcile(route.sessionId)
+    }
+
+    fun refresh() = reconcile(null)
+
+    /** Open only the task returned for this draft and preserve typed instructions for manual review. */
+    fun openVoiceTask(id: String) {
+        val draft = store.ui.newTask ?: return
+        val service = store.api ?: return
+        if (store.ui.busy || store.ui.dirty || store.ui.shell != null) return
+        store.once {
+            val result = service.sessions.detail(id)
+            if (service !== store.api || store.ui.newTask != draft) return@once
+            if (result.targetId != draft.targetId) throw CodeFailure(409)
+            if (store.adoptVoiceTask(result, draft)) loadList(service)
+        }
+    }
+
+    internal fun reconcile(
+        requested: String?,
+        foreground: Boolean = false,
+    ) {
+        val service = store.api ?: return
+        store.once(onFailure = if (foreground) ::readFailed else store::handle) {
+            val access = service.sessions.capabilities()
+            if (store.api !== service || !retainAccess(access)) return@once
+            store.ui = store.ui.withAccess(access)
+            loadList(service)
+            if (requested != null) {
+                val entry = store.ui.sessions.singleOrNull { it.id == requested }
+                if (entry == null || access.archive && store.ui.projects?.archived(entry) == true) {
+                    if (store.ui.selected?.id == requested) store.clearSelection()
+                    store.ui = store.ui.copy(error = "This session is unavailable for the connected account.")
+                } else {
+                    val detail = service.sessions.detail(requested)
+                    if (detail.version < entry.version) throw CodeFailure(409)
+                    if (detail.id == store.ui.selected?.id) {
+                        store.update(detail)
+                        store.ui = store.ui.copy(panel = Panel.TASK)
+                    } else {
+                        store.select(detail)
+                    }
+                }
+                return@once
+            }
+            val previous = store.ui.selected ?: return@once
+            if (store.ui.sessions.none { it.id == previous.id }) {
+                store.select(null)
+            } else {
+                store.update(service.sessions.detail(previous.id))
+                if (store.ui.panel == Panel.FILES &&
+                    store.ui.interactive &&
+                    store.ui.fileBrowser.needsLoad
+                ) {
+                    editor.requestFiles(store.ui.fileBrowser)
+                }
+            }
+        }
+    }
+
+    fun selectId(id: String?) {
+        val service = store.api ?: return
+        if (store.ui.dirty || store.ui.busy || store.ui.shell != null) return
+        if (id == null) {
+            store.clearSelection()
+            return
+        }
+        if (store.ui.sessions.any { it.id == id }) store.once { store.select(service.sessions.detail(id)) }
+    }
+
+    fun rename(
+        session: CodeSession,
+        title: String,
+    ) {
+        val service = store.api ?: return
+        val ui = store.ui
+        val access = ui.access ?: return
+        if (!ui.canRename(session) || !validSessionTitle(title) || title.trim() == session.title) return
+        val current = ui.sessions.singleOrNull { it.id == session.id }
+        if (current?.title != session.title || current.targetId != session.targetId) {
+            store.ui = ui.copy(error = "This session changed. Refresh before renaming it.")
+            return
+        }
+        store.once {
+            val result = service.sessions.rename(current, access, title)
+            if (store.api !== service) return@once
+            if (ui.projects?.archived(current) == true) {
+                // A title change also advances the archive marker and the project catalog version.
+                loadList(service)
+                return@once
+            }
+            if (store.ui.selected?.id == result.id) {
+                store.update(result)
+            } else {
+                store.ui = store.ui.copy(sessions = store.ui.sessions.withSnapshot(result.asSummary()))
+            }
+        }
+    }
+
+    fun project(
+        catalog: CodeProjects,
+        change: ProjectChange,
+    ) {
+        val service = store.api ?: return
+        if (store.ui.projects != catalog) return
+        val archive = change as? ProjectChange.Archive
+        if (archive != null) {
+            if (store.ui.access?.archive != true || store.ui.dirty || store.ui.shell != null) return
+            if (store.ui.sessions.none { it.id == archive.session.id && it.version == archive.session.version && !it.active }) return
+        }
+        store.once {
+            try {
+                store.ui = store.ui.copy(projects = service.sessions.changeProjects(catalog.version, change))
+                if (archive?.archived == true && archive.session.id == store.ui.selected?.id) store.select(null)
+            } catch (e: CodeFailure) {
+                if (e.conflict) store.ui = store.ui.copy(projects = service.sessions.projects())
+                throw e
+            }
+        }
+    }
+
+    suspend fun poll(forceDetail: Boolean = false) {
+        val service = store.api ?: return
+        val s = store.ui.selected
+        if (store.ui.busy) return
+        // Even the task list, a completed task or an open error can outlive a revoked pairing.
+        val call = store.speech?.state?.value
+        val voiceActive = call?.active == true && store.ui.newTask == null
+        if (s == null || store.ui.error != null || (!forceDetail && !voiceActive && !s.needsDetail())) {
+            try {
+                val before = store.ui
+                val access = service.sessions.capabilities()
+                if (store.api !== service || !retainAccess(access)) return
+                if (before === store.ui) {
+                    val needsList = before.reconnecting || before.sessions.any { it.active || it.question != null || it.approval != null }
+                    if (s == null && before.error == null && needsList) {
+                        val list = service.sessions.sessions()
+                        if (store.api === service && before === store.ui) store.ui = before.copy(sessions = list, reconnecting = false)
+                    } else if (before.reconnecting) {
+                        store.ui = before.copy(reconnecting = false)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val revoked = (e as? CodeFailure)?.status in setOf(401, 403)
+                if (store.api === service && (revoked || store.ui.error == null && !store.ui.busy)) readFailed(e)
+            }
+            return
+        }
+        val epoch = store.generation
+        val lease = store.ui.visibleShell
+
+        fun samePairing() = epoch == store.generation && store.api === service
+
+        fun valid() =
+            samePairing() &&
+                !store.ui.busy &&
+                !store.ui.answerPending &&
+                !store.ui.decisionPending &&
+                s == store.ui.selected &&
+                lease == store.ui.visibleShell
+        try {
+            if (lease != null) {
+                val next = service.shell(s, "read", lease)
+                if (valid()) store.ui = store.ui.copy(shell = next)
+            } else {
+                val next = service.sessions.detail(s.id)
+                val verification = service.sessions.checkout(next, store.ui.access)
+                if (valid() && next.version >= s.version) {
+                    store.applySnapshot(next, verification)
+                    if (next.version > s.version &&
+                        store.ui.panel == Panel.FILES &&
+                        store.ui.interactive &&
+                        !store.ui.dirty
+                    ) {
+                        editor.panel(Panel.FILES)
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Navigating away invalidates a snapshot, but a denial still applies to this pairing.
+            if (samePairing() && (e as? CodeFailure)?.status in setOf(401, 403)) {
+                store.handle(e)
+            } else if (valid()) {
+                if (lease != null) {
+                    store.ui = store.ui.copy(shell = null, reconnect = true)
+                    store.handle(e)
+                } else {
+                    readFailed(e)
+                }
+            }
+        }
+    }
+
+    /** A passive refresh must invalidate retained workspace data just like a foreground reload. */
+    private fun retainAccess(next: CodeCapabilities): Boolean {
+        val previous = store.ui.access
+        when {
+            !next.supported -> store.clear(RECONNECT)
+            previous?.interactive == true && !next.interactive || previous?.canReview == true && !next.canReview ->
+                store.clear("Access changed. Connect again to continue.")
+            else -> return true
+        }
+        return false
+    }
+
+    private fun CodeSession.needsDetail() = active || question != null || approval != null || state == "review" || state == "blocked"
+
+    // A transient read failure must leave snapshot polling alive. Never replay a mutation here.
+    private fun readFailed(error: Exception) {
+        val status = (error as? CodeFailure)?.status
+        if (error is IOException && (status == null || status >= 500 || status == 408)) {
+            store.ui = store.ui.copy(reconnecting = true)
+        } else {
+            store.handle(error)
+        }
+    }
+}

@@ -1,0 +1,49 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main, develop, 'feature/**', 'release/*', 'hotfix/*']
+  pull_request:
+    branches: [main, develop, 'release/*', 'hotfix/*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Quality, tests and APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/android
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
+
+      - name: Test emulator helpers without a device
+        run: node --test "scripts/test/*.test.ts"
+
+      - name: Check release scripts
+        run: |
+          for script in .github/scripts/*.sh; do bash -n "$script"; done
+          version=$(sed -n 's/^gaiaVersionName=//p' gradle.properties)
+          bash .github/scripts/release-notes.sh "$version" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY#build" >/dev/null
+
+      - name: Lint, run local tests and compile device tests
+        run: |
+          bash gradlew --no-daemon --stacktrace -PpilotSdk="$GITHUB_WORKSPACE/.sdk-source/sdk/code" \
+            checkKotlinSources ktlintCheck lintDebug testDebugUnitTest :core:model:test :core:domain:test \
+            :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+
+      - name: Check unsigned APK version
+        run: bash .github/scripts/verify-apk.sh "$(sed -n 's/^gaiaVersionName=//p' gradle.properties)"

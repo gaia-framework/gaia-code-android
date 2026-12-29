@@ -1,8 +1,20 @@
 plugins {
-    id("com.android.application") version "9.3.3"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.4.21"
-    id("org.jlleitschuh.gradle.ktlint") version "13.1.0"
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.compose)
+    alias(libs.plugins.ktlint)
+}
+
+val appVersion = providers.gradleProperty("gaiaVersionName").get()
+
+// Reserve three decimal digits each for minor and patch to preserve Android update ordering.
+fun versionCodeFor(version: String): Int {
+    val match =
+        Regex("""(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})""").matchEntire(version)
+            ?: throw GradleException("gaiaVersionName must be MAJOR.MINOR.PATCH with parts below 1000")
+    val (major, minor, patch) = match.destructured
+    val code = major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt()
+    require(code > 0) { "gaiaVersionName must be greater than 0.0.0" }
+    return code
 }
 
 android {
@@ -12,8 +24,8 @@ android {
         applicationId = "com.gaiaframework.code.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0-local"
+        versionCode = versionCodeFor(appVersion)
+        versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -27,24 +39,30 @@ android {
 }
 
 dependencies {
-    implementation("com.gaiaframework:gaia-code-sdk:0.1.0-local")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("com.squareup.okhttp3:okhttp:5.5.0")
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
-    androidTestImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
-    androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    androidTestImplementation("androidx.test:runner:1.7.0")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
-    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
-    androidTestImplementation("com.google.code.findbugs:jsr305:3.0.2")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    implementation(project(":core:data"))
+    implementation(project(":core:designsystem"))
+    implementation(project(":feature:session"))
+    implementation(project(":feature:auth"))
+    implementation(project(":feature:workbench"))
+    implementation(libs.activity.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.lifecycle.compose)
+    implementation(libs.coroutines.android)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.material)
+    implementation(libs.compose.icons)
+    testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
+    testImplementation(libs.serialization.json)
+    androidTestImplementation(project(":feature:tasks"))
+    androidTestImplementation(project(":feature:editor"))
+    androidTestImplementation(project(":feature:review"))
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.test)
+    androidTestImplementation(libs.androidTest.junit)
+    androidTestImplementation(libs.androidTest.runner)
+    androidTestImplementation(libs.androidTest.espresso)
+    androidTestImplementation(libs.coroutines.test)
+    androidTestImplementation(libs.androidTest.jsr305)
+    debugImplementation(libs.compose.manifest)
 }
