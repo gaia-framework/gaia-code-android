@@ -78,7 +78,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
             }
             if (openingTask) Text("Connect to the same GAIA server and account to open the requested session.")
             Text(
-                "In GAIA Assistant, open More → Code preview → Pair GAIA Code. Enter your server and one-time code below.",
+                "In GAIA Assistant, open More → Code → Pair GAIA Code. Enter your server and one-time code below.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )

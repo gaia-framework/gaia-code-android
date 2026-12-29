@@ -6,6 +6,8 @@ Work on a repository from an Android phone or tablet. Start a task, steer a runn
 
 GAIA Code installs separately from [GAIA Assistant for Android](https://github.com/gaia-framework/gaia-android). You need Android 8.0 or later, a trusted [GAIA server](https://github.com/gaia-framework/gaia-framework) with Code enabled, and access to at least one repository.
 
+When a [GitHub release](https://github.com/gaia-framework/gaia-code-android/releases) includes an APK, [verify the download](docs/release.md#verify-a-download) before installing it. You can also build the app locally.
+
 ## Build
 
 Install JDK 21, the Android SDK platform 37.0 and Build Tools 37.0.0. Set `JAVA_HOME` and `ANDROID_HOME`. From the root of this checkout, fetch the Kotlin SDK revision used by CI and build a debug APK.
@@ -21,7 +23,7 @@ Already have a checkout or using Windows? See the [build guide](docs/development
 
 ## Start a task
 
-1. In GAIA Assistant, choose **Pair GAIA Code**. Open GAIA Code, enter the same HTTPS server and the one-time code, then connect.
+1. In the Android Assistant, open **More → Code → Pair GAIA Code**. In the web Assistant, use **Code → Devices → Pair GAIA Code**. Open GAIA Code, enter the same HTTPS server and the one-time code, then connect.
 2. Choose **New task**, select the repository and model, and enter an instruction. For a first task, try “Read the project’s build instructions and summarize the checks I should run.”
 3. Open **Worked for** to inspect commands and edits. Review **Changes** and run checks before approving a commit. Server permissions determine which actions are available.
 

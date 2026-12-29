@@ -2,9 +2,14 @@
 
 ## Pair a device
 
-Install the debug APK on the intended device. In the Assistant, open **More →
-Code preview → Pair GAIA Code** to request a one-time code. Use your trusted
-server URL and enter the code in the standalone app. The release configuration
+Install a [verified release APK](release.md#verify-a-download) or a local debug build.
+Request a one-time code from your signed-in Assistant.
+
+- On Android, open **More → Code** and tap the **Pair GAIA Code** device icon.
+- On the web, open **Code → Devices → Pair GAIA Code**. Review existing
+  connections under **Code → Devices → Paired sessions**.
+
+Enter the trusted server URL and one-time code in the standalone app. The release configuration
 requires HTTPS. For a disposable emulator, the debug build also accepts
 `http://127.0.0.1` with a local port forwarded through `adb reverse`.
 
