@@ -12,10 +12,12 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -26,11 +28,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.core.designsystem.GaiaMark
 import com.gaiaframework.code.android.feature.session.WorkbenchState
@@ -45,6 +50,7 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
     actions: TaskActions,
     wide: Boolean,
 ) {
+    val focus = LocalFocusManager.current
     val filter = ui.browser
     val catalog = ui.projects
     val canArchive = ui.access?.archive == true && catalog != null
@@ -54,7 +60,14 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
     LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (ui.access?.let { it.canCreate && it.targets.isNotEmpty() } == true) {
             item {
-                FilledTonalButton(actions::compose, Modifier.fillMaxWidth(), enabled = enabled) {
+                FilledTonalButton(
+                    onClick = {
+                        focus.clearFocus()
+                        actions.compose()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = enabled,
+                ) {
                     Icon(Icons.Outlined.Add, null)
                     Text("New task", Modifier.padding(start = 6.dp))
                 }
@@ -67,13 +80,24 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
         }
         if (ui.sessions.isNotEmpty() || filter.query.isNotBlank()) {
             item {
-                OutlinedTextField(filter.query, {
-                    model.filter(filter.copy(query = it))
-                }, Modifier.fillMaxWidth(), label = {
-                    Text(
-                        "Search sessions",
-                    )
-                }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) })
+                OutlinedTextField(
+                    value = filter.query,
+                    onValueChange = { model.filter(filter.copy(query = it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Search sessions") },
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    trailingIcon = {
+                        if (filter.query.isNotEmpty()) {
+                            IconButton(
+                                onClick = { model.filter(filter.copy(query = "")) },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(Icons.Outlined.Close, "Clear search")
+                            }
+                        }
+                    },
+                )
             }
         }
         if (catalog != null) item { ProjectBar(catalog, current, model, !ui.busy) { model.filter(filter.copy(projectId = it)) } }
@@ -101,14 +125,16 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
                 )
             }
             items(items, key = { it.id }) { s ->
-                val selected = ui.selected?.id == s.id
+                val currentTask = ui.selected?.id == s.id
                 Surface(
                     onClick = {
+                        focus.clearFocus()
                         model.selectId(s.id)
                     },
-                    enabled = enabled && !selected,
+                    modifier = Modifier.semantics { selected = currentTask },
+                    enabled = enabled && !currentTask,
                     shape = MaterialTheme.shapes.medium,
-                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    color = if (currentTask) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                 ) {
                     Row(
                         Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
@@ -117,16 +143,7 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                             RepositoryIdentity(s.repository, s.branch, s.host, compact = true)
-                            Text(
-                                when {
-                                    s.approval != null && ui.access?.toolApprovals == true -> "Approval needed"
-                                    s.question != null && ui.access?.questions == true -> "Question from GAIA"
-                                    s.compaction?.state == "compacting" -> "Compacting context…"
-                                    else -> s.state.replaceFirstChar { it.uppercase() }
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            SessionStatus(s, ui)
                         }
                         Organize(ui, s, model)
                     }
@@ -134,6 +151,31 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
             }
         }
     }
+}
+
+@Composable private fun SessionStatus(
+    session: CodeSession,
+    ui: WorkbenchState,
+) {
+    val approval = session.approval != null && ui.access?.toolApprovals == true
+    val reply = session.question != null && ui.access?.questions == true
+    val status =
+        when {
+            approval && reply -> "Approval and reply needed"
+            approval -> "Approval needed"
+            reply -> "Reply needed"
+            session.compaction?.state == "compacting" -> "Compacting context…"
+            session.state == "review" -> "Ready for review"
+            else -> session.state.replaceFirstChar { it.uppercase() }
+        }
+    val colors = MaterialTheme.colorScheme
+    val color =
+        when {
+            session.state == "failed" || session.state == "blocked" -> colors.error
+            session.active || session.state == "review" || approval || reply -> colors.primary
+            else -> colors.onSurfaceVariant
+        }
+    Text(status, style = MaterialTheme.typography.labelMedium, color = color)
 }
 
 @Composable fun EmptySessions(ui: WorkbenchState) {

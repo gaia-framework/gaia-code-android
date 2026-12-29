@@ -1,7 +1,7 @@
 package com.gaiaframework.code.android.feature.auth
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -61,14 +63,23 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
             code = ""
         }
     }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val compact = maxHeight < 480.dp
         Column(
-            Modifier.widthIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier
+                .widthIn(max = 460.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = if (compact) 8.dp else 24.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GaiaMark(Modifier.size(40.dp))
-                Text("GAIA Code", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "GAIA Code",
+                    Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
             if (ui.canRetryPairing) {
                 Text(ui.error.orEmpty(), color = MaterialTheme.colorScheme.error)
@@ -78,7 +89,8 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
             }
             if (openingTask) Text("Connect to the same GAIA server and account to open the requested session.")
             Text(
-                "In GAIA Assistant, open More → Code → Pair GAIA Code. Enter your server and one-time code below.",
+                "Get a one-time code from GAIA Assistant. On Android, open More → Code → Pair. " +
+                    "On the web, open Code → Devices → Pair GAIA Code.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )

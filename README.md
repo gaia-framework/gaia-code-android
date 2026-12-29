@@ -23,7 +23,7 @@ Already have a checkout or using Windows? See the [build guide](docs/development
 
 ## Start a task
 
-1. In the Android Assistant, open **More → Code → Pair GAIA Code**. In the web Assistant, use **Code → Devices → Pair GAIA Code**. Open GAIA Code, enter the same HTTPS server and the one-time code, then connect.
+1. In the Android Assistant, open **More → Code → Pair**. In the web Assistant, use **Code → Devices → Pair GAIA Code**. Open GAIA Code, enter the same HTTPS server and the one-time code, then connect.
 2. Choose **New task**, select the repository and model, and enter an instruction. For a first task, try “Read the project’s build instructions and summarize the checks I should run.”
 3. Open **Worked for** to inspect commands and edits. Review **Changes** and run checks before approving a commit. Server permissions determine which actions are available.
 

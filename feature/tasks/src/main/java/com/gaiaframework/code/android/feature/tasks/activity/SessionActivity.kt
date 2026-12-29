@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -168,6 +169,7 @@ private fun QuestionActions(
         TextButton(
             toggle,
             enabled = !ui.busy,
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
             modifier =
                 Modifier.semantics {
                     if (ui.proposal == null) stateDescription = if (open) "Expanded" else "Collapsed"

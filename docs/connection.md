@@ -5,7 +5,7 @@
 Install a [verified release APK](release.md#verify-a-download) or a local debug build.
 Request a one-time code from your signed-in Assistant.
 
-- On Android, open **More → Code** and tap the **Pair GAIA Code** device icon.
+- On Android, open **More → Code** and tap **Pair** (the devices icon).
 - On the web, open **Code → Devices → Pair GAIA Code**. Review existing
   connections under **Code → Devices → Paired sessions**.
 

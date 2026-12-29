@@ -1,6 +1,7 @@
 package com.gaiaframework.code.android.conversation
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -360,8 +362,10 @@ class ConversationUiTest {
         name: String,
         dialog: Boolean = false,
     ) {
-        val runner = InstrumentationRegistry.getInstrumentation()
         if (InstrumentationRegistry.getArguments().getString("conversationShots") != "true") return
+        // Compose can capture dialogs only on API 28+. Keep all assertions on older devices.
+        if (dialog && Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val runner = InstrumentationRegistry.getInstrumentation()
         check(runner.targetContext.packageName == "com.gaiaframework.code.android.qa.pass24" && BuildConfig.DEBUG)
         compose.waitForIdle()
         SystemClock.sleep(350)
@@ -388,9 +392,9 @@ class ConversationUiTest {
         compose.onNodeWithText("The same helper", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Reasoning summary · 1 of 2").assertIsDisplayed()
         compose.onNodeWithText("Reasoning summary · 2 of 2").assertIsDisplayed()
-        val first = compose.onNodeWithText("The same helper", substring = true).fetchSemanticsNode().boundsInRoot
-        val edit = compose.onNodeWithText("Updated src/api/urls.ts").fetchSemanticsNode().boundsInRoot
-        val second = compose.onNodeWithText("Tests cover missing", substring = true).fetchSemanticsNode().boundsInRoot
+        val first = compose.onNodeWithText("The same helper", substring = true).getUnclippedBoundsInRoot()
+        val edit = compose.onNodeWithText("Updated src/api/urls.ts").getUnclippedBoundsInRoot()
+        val second = compose.onNodeWithText("Tests cover missing", substring = true).getUnclippedBoundsInRoot()
         check(first.top < edit.top && edit.top < second.top)
         capture("expanded")
         compose.onNodeWithText("Luna", substring = true).performClick()
@@ -650,7 +654,16 @@ class ConversationUiTest {
         compose.onNodeWithText("Only one summary.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Validate API URLs").assertIsDisplayed()
+        compose.onNodeWithText("Ready for review").assertIsDisplayed()
         capture("sessions")
+        compose.onNodeWithText("Search sessions").performTextInput("no match")
+        compose.onNodeWithText("No matches").performScrollTo().assertIsDisplayed()
+        compose
+            .onNodeWithContentDescription("Clear search")
+            .performScrollTo()
+            .assertTouchHeightIsEqualTo(48.dp)
+            .performClick()
+        compose.onNodeWithText("Validate API URLs").performScrollTo().assertIsDisplayed()
     }
 
     private fun disclosure(
