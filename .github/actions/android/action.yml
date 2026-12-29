@@ -1,0 +1,39 @@
+name: Prepare the GAIA Code Android build
+description: Install the Android toolchain and fetch the reviewed Kotlin SDK sources.
+runs:
+  using: composite
+  steps:
+    - name: Read the SDK revision
+      id: sdk
+      shell: bash
+      run: |
+        revision=$(cat gradle/code-sdk-revision.txt)
+        [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Expected a pinned SDK commit"; exit 1; }
+        echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
+    - name: Check out the standalone Kotlin SDK and version catalog
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        repository: gaia-framework/gaia-android
+        ref: ${{ steps.sdk.outputs.revision }}
+        path: .sdk-source
+        persist-credentials: false
+        sparse-checkout: |
+          sdk/code
+          gradle/libs.versions.toml
+        sparse-checkout-cone-mode: false
+
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+
+    - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      with:
+        packages: platform-tools
+
+    - name: Install Android 37
+      shell: bash
+      run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'

@@ -1,0 +1,336 @@
+package com.gaiaframework.code.android.feature.tasks
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.android.core.designsystem.Caption
+import com.gaiaframework.code.android.core.designsystem.CaptureImage
+import com.gaiaframework.code.android.feature.review.CheckStatusCard
+import com.gaiaframework.code.android.feature.review.diff.PatchView
+import com.gaiaframework.code.android.feature.session.Panel
+import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.conversation.TaskActions
+import com.gaiaframework.code.android.feature.session.conversation.guidance
+import com.gaiaframework.code.android.feature.session.conversation.showsFollowUp
+import com.gaiaframework.code.android.feature.session.projects.NavigationActions
+import com.gaiaframework.code.android.feature.session.review.ReviewActions
+import com.gaiaframework.code.android.feature.session.speech.SpeechActions
+import com.gaiaframework.code.android.feature.session.speech.SpeechState
+import com.gaiaframework.code.android.feature.tasks.activity.BrowserActivityCard
+import com.gaiaframework.code.android.feature.tasks.activity.CallHistoryNavigation
+import com.gaiaframework.code.android.feature.tasks.activity.ConversationTurn
+import com.gaiaframework.code.android.feature.tasks.activity.HistoryPlaceholder
+import com.gaiaframework.code.android.feature.tasks.activity.ObserveTranscript
+import com.gaiaframework.code.android.feature.tasks.composer.FollowUpEditor
+import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
+import com.gaiaframework.code.android.feature.tasks.composer.TaskComposer
+import com.gaiaframework.code.android.feature.tasks.composer.rememberFollowUpEditor
+import com.gaiaframework.code.android.feature.tasks.projects.Organize
+import com.gaiaframework.code.android.feature.tasks.speech.CallBar
+import com.gaiaframework.code.android.feature.tasks.speech.CallDisclosure
+import com.gaiaframework.code.android.feature.tasks.speech.CallLine
+import com.gaiaframework.code.android.feature.tasks.speech.callGroups
+import com.gaiaframework.code.android.feature.tasks.speech.callLines
+import com.gaiaframework.code.android.feature.tasks.speech.callRows
+import com.gaiaframework.code.android.feature.tasks.speech.liveStart
+import com.gaiaframework.code.canInspectCi
+import com.gaiaframework.code.patches
+
+@Composable fun Task(
+    ui: WorkbenchState,
+    model: TaskActions,
+    review: ReviewActions,
+    onPanel: (Panel) -> Unit,
+    s: CodeSession,
+    navigation: NavigationActions,
+    speech: SpeechActions?,
+    call: (@Composable () -> Unit)?,
+    transcript: LazyListState,
+) {
+    ui.restore?.takeIf { ui.canRestore }?.let { decision ->
+        val stale = decision.task != s
+        AlertDialog(
+            onDismissRequest = review::cancelRestore,
+            title = { Text("Restore checkpoint?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(decision.checkpoint)
+                    Text("Restore this snapshot over your retained files. Review these changes before continuing.")
+                    if (stale) Text("The checkout changed. Review it again.")
+                    if (decision.preview.truncated) Text("This preview is incomplete.")
+                    decision.preview.patches().forEach { PatchView(it.copy(lines = it.displayLines())) }
+                }
+            },
+            confirmButton = {
+                Button({ review.restore(decision) }, enabled = !stale && !decision.preview.truncated && !ui.busy) { Text("Restore files") }
+            },
+            dismissButton = { TextButton(review::cancelRestore) { Text("Cancel") } },
+        )
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val audio = speech?.state?.collectAsState()?.value
+        val inCall = audio?.active == true
+        val available = maxHeight
+        val editor = rememberFollowUpEditor(s)
+        Column {
+            ObserveTranscript(s, model.turns, transcript)
+            TaskTranscript(s, ui, model, navigation, review, onPanel, speech, audio, transcript, editor, Modifier.weight(1f))
+            Column(
+                Modifier
+                    .heightIn(
+                        max =
+                            available *
+                                when {
+                                    available < 230.dp -> 0.82f
+                                    // Allow for the permissions banner, voice instructions and submit button on review.
+                                    ui.questionDrafts?.reviewing == true -> 0.85f
+                                    ui.questionDrafts != null -> 0.76f
+                                    inCall -> 0.5f
+                                    else -> 0.68f
+                                },
+                    ).padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val liveControls: (@Composable () -> Unit)? =
+                    if (audio != null && audio.active) {
+                        { CallBar(audio, speech) }
+                    } else {
+                        null
+                    }
+                TaskComposer(s, ui, model, editor, if (inCall) null else call, liveControls)
+            }
+        }
+    }
+}
+
+@Composable private fun TaskTranscript(
+    s: CodeSession,
+    ui: WorkbenchState,
+    model: TaskActions,
+    navigation: NavigationActions,
+    review: ReviewActions,
+    onPanel: (Panel) -> Unit,
+    speech: SpeechActions?,
+    audio: SpeechState?,
+    state: LazyListState,
+    editor: FollowUpEditor,
+    modifier: Modifier,
+) {
+    val window by model.turns.window.collectAsState()
+    val browserActivity by model.browserActivity.collectAsState()
+    val showActions = ui.access?.canReview == true && ui.showsFollowUp(editor.deferredQuestionId)
+    var turns by remember(s.id) { mutableIntStateOf(s.turnCount) }
+    val messages = audio?.messages.orEmpty()
+    val start =
+        remember(messages, audio?.firstLiveId) {
+            messages.liveStart(audio?.firstLiveId)
+        }
+    val live = audio?.active == true
+    val saved = remember(messages, start, live) { if (live) messages.take(start) else messages }
+    val recent = remember(messages, start, live) { if (live) messages.drop(start).callLines() else emptyList() }
+    val hasHistory = saved.isNotEmpty() || audio?.before != null || audio?.after != null
+    var showHistory by remember(s.id, live) { mutableStateOf(false) }
+    val calls = remember(saved, showHistory) { if (showHistory) saved.callGroups() else emptyList() }
+    var expandedCalls by remember(s.id, audio?.before, audio?.after, live) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(live, recent.lastOrNull()?.key) {
+        if (live && !showHistory && !state.isScrollInProgress) {
+            val first = s.turnCount + 1 + if (hasHistory) 1 else 0
+            val last =
+                state.layoutInfo.visibleItemsInfo
+                    .lastOrNull()
+                    ?.index ?: 0
+            // Follow live speech only while the listener is near the current call.
+            if (last >= first + recent.lastIndex - 1) state.scrollToItem(first + recent.lastIndex.coerceAtLeast(0))
+        }
+    }
+    LaunchedEffect(s.turnCount) {
+        val layout = state.layoutInfo
+        val previous = layout.visibleItemsInfo.firstOrNull { it.index == turns }
+        val following = previous != null && previous.offset + previous.size <= layout.viewportEndOffset
+        if (s.turnCount > turns && following && !state.isScrollInProgress && !live && !showHistory) {
+            state.scrollToItem(s.turnCount)
+        }
+        turns = s.turnCount
+    }
+    LazyColumn(
+        modifier.fillMaxWidth().testTag("conversation-turns"),
+        state = state,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(top = if (audio?.active == true) 10.dp else 4.dp, bottom = 4.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    RepositoryIdentity(s.repository, s.branch, s.host)
+                    val mode =
+                        when {
+                            !s.agentEdits -> "Advice only"
+                            s.agentWorkspace == "shared" -> "Shared workspace"
+                            else -> "Separate worktrees"
+                        }
+                    when (s.delegation) {
+                        "standard" -> Caption("Subagents · $mode")
+                        "team" -> Caption("Agent team · $mode")
+                    }
+                }
+                if (s.state in setOf("failed", "stopped", "queued")) {
+                    Caption(s.state.replaceFirstChar { it.uppercase() })
+                }
+                Organize(ui, s, navigation)
+            }
+        }
+        items(s.turnCount, key = { "turn-$it" }, contentType = { "turn" }) { index ->
+            val turn = window.turn(s, index)
+            if (turn == null) {
+                HistoryPlaceholder(index, window.unavailable(index), model.turns)
+            } else {
+                ConversationTurn(
+                    turn,
+                    s.id,
+                    working = s.stoppable && index == s.turnCount - 1,
+                    model,
+                    canOpenFile = ui.interactive && ui.verified && !ui.busy && ui.shell == null,
+                    index = index,
+                    speech = speech,
+                    showActions = showActions,
+                    enabled = !ui.busy,
+                    guidance = ui.guidance(index, turn),
+                    recover = { id ->
+                        if (model.recoverGuidance(s, index, id, editor.deferredQuestionId)) editor.requestFocus = true
+                    },
+                ) { message ->
+                    if (model.insertMessage(s, index, message, editor.deferredQuestionId)) editor.requestFocus = true
+                }
+            }
+        }
+        val latest = s.history.lastOrNull()
+        if (speech != null && audio != null) {
+            val draft: ((CallLine) -> Unit)? =
+                if ((s.resumable || s.canQueue) && s.question == null && ui.proposal == null && s.queuedPrompt == null && !ui.busy) {
+                    { line ->
+                        if (model.insertVoiceMessage(s, line.source, line.text)) editor.requestFocus = true
+                    }
+                } else {
+                    null
+                }
+            if (hasHistory) {
+                item(key = "saved-voice-call-history") {
+                    CallDisclosure(showHistory) {
+                        if (showHistory) speech.stopHiddenReplay { clip -> saved.any { it.id == clip } }
+                        showHistory = !showHistory
+                    }
+                }
+            }
+            if (showHistory && !live && (audio.before != null || audio.after != null)) {
+                item(key = "saved-voice-page-controls") { CallHistoryNavigation(audio, speech) }
+            }
+            if (calls.size == 1) {
+                callRows(calls.single().lines, audio, speech, draft)
+            } else {
+                for (group in calls) {
+                    val expanded = group.key in expandedCalls
+                    item(key = group.key) {
+                        CallDisclosure(expanded, group) {
+                            if (expanded) speech.stopHiddenReplay { clip -> group.lines.any { it.source.id == clip } }
+                            expandedCalls = if (expanded) expandedCalls - group.key else expandedCalls + group.key
+                        }
+                    }
+                    if (expanded) callRows(group.lines, audio, speech, draft)
+                }
+            }
+            if (live && recent.isEmpty()) {
+                item(key = "voice-ready") { Caption("Say “Code status” for progress or “Code answer, …” to reply.") }
+            }
+            if (live) callRows(recent, audio, speech, draft)
+        }
+        if (ui.canBrowse && ui.panel != Panel.BROWSER) {
+            browserActivity?.let { browser ->
+                item(key = "shared-browser") {
+                    BrowserActivityCard(browser, !ui.busy) { onPanel(Panel.BROWSER) }
+                }
+            }
+        }
+        val current = s.message?.trim()
+        val status = current?.removeSuffix(".")
+        val duplicateStatus =
+            status.equals(s.state, ignoreCase = true) ||
+                s.state == "review" &&
+                status.equals("Ready for review", ignoreCase = true)
+        if (!current.isNullOrBlank() && !duplicateStatus && current != latest?.summary?.trim() && (!s.active || latest?.activity == null)) {
+            item { Text(current) }
+        }
+        if (s.state == "blocked") {
+            item {
+                Text("Interrupted task", style = MaterialTheme.typography.titleMedium)
+                when {
+                    ui.canSnapshot -> {
+                        Caption("Load the retained changes for review. This does not restart the task or run commands.")
+                        OutlinedButton({ review.snapshot(s) }, enabled = !ui.busy) { Text("Inspect retained files") }
+                    }
+                    s.review != null -> {
+                        Caption("Inspect the retained changes before deciding whether to recover this checkout.")
+                        OutlinedButton({ onPanel(Panel.CHANGES) }, enabled = !ui.busy) { Text("Review changes") }
+                    }
+                    else -> Caption("Recovery is unavailable for this checkout.")
+                }
+            }
+        }
+        if (s.review != null && s.state == "review" && ui.panel != Panel.CHECKS && ui.panel != Panel.CHANGES) {
+            item { CheckStatusCard(ui, s, review) }
+        }
+        if (s.canInspectCi(ui.access) && ui.panel != Panel.CHECKS) {
+            item {
+                OutlinedButton({ model.inspectCi(true) }, enabled = !ui.busy) { Text("GitHub checks") }
+            }
+        }
+        items(s.debugEvidence) { evidence ->
+            Column {
+                Text(evidence.label, style = MaterialTheme.typography.titleSmall)
+                Caption("Browser snapshot · " + evidence.revision.take(12))
+                CaptureImage(evidence.jpeg, evidence.label)
+            }
+        }
+        if (s.checkpoints.isNotEmpty()) {
+            item {
+                Text("Checkpoints", style = MaterialTheme.typography.titleMedium)
+                s.checkpoints.forEach { checkpoint ->
+                    Caption(checkpoint)
+                    if (ui.canRestore) {
+                        TextButton({ review.preview(s, checkpoint) }, enabled = !ui.busy && !ui.dirty && ui.shell == null) {
+                            Text("Preview restore")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
