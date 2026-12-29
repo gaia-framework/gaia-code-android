@@ -1,5 +1,7 @@
 # GAIA Code for Android
 
+[![CI](https://github.com/gaia-framework/gaia-code-android/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gaia-framework/gaia-code-android/actions/workflows/ci.yml) [![SonarQube Cloud Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=gaia-framework_gaia-code-android&metric=alert_status)](https://sonarcloud.io/dashboard?id=gaia-framework_gaia-code-android)
+
 Work on a repository from an Android phone or tablet. Start a task, steer a running agent, review its patch and run checks against the reviewed revision. The GAIA server and its workspace host execute the work. The Android app gives you the conversation, editor, terminal and review controls.
 
 GAIA Code installs separately from [GAIA Assistant for Android](https://github.com/gaia-framework/gaia-android). You need Android 8.0 or later, a trusted [GAIA server](https://github.com/gaia-framework/gaia-framework) with Code enabled, and access to at least one repository.
