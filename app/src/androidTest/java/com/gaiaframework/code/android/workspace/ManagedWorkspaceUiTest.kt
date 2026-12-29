@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gaiaframework.code.CodeTransport
+import com.gaiaframework.code.RebasePlan
 import com.gaiaframework.code.android.BuildConfig
 import com.gaiaframework.code.android.core.data.network.CodeHttp
 import com.gaiaframework.code.android.core.data.network.HttpConnections
@@ -150,13 +151,7 @@ class ManagedWorkspaceUiTest {
         val fixture = file.useFixture { JSONObject(it.readText()) }
         val id = fixture.getString("id")
         val mode = args.getString("managedMode") ?: "workspace"
-        val adapter =
-            when {
-                extra != null -> extra.runtime
-                workbenchFixture -> "browser"
-                projectEntry != null -> mode.removePrefix("project-")
-                else -> mode.removePrefix("adapter-").takeIf { mode.startsWith("adapter-") && it in adapters }
-            }
+        val adapter = adapterFor(mode)
         val gitWrite = mode in setOf("merge-save", "rebase-apply", "rebase-matrix")
         if (gitWrite) require(args.getString("allowFixtureWrite") == "android85")
         val root = endpoint("http://127.0.0.1:$port")
@@ -164,34 +159,7 @@ class ManagedWorkspaceUiTest {
         val http = CodeHttp(root, grant.token)
         val guarded =
             CodeTransport { path, body ->
-                if (body != null) {
-                    val op = JSONObject(body)
-                    when (path) {
-                        "code/sessions/$id/terminal" ->
-                            check(
-                                op.getString("extensionId") in
-                                    setOf("browser-metrics-phone", "browser-metrics-tablet", "browser-metrics-desktop"),
-                            )
-                        "code/sessions/$id/shell" -> {
-                            check(op.getString("op") in setOf("open", "read", "debug", "close"))
-                            if (op.getString("op") == "debug") {
-                                if (adapter == null) validateDebug(op, mode == "node") else validateAdapter(op, adapter)
-                            }
-                        }
-                        "code/sessions/$id/file" -> {
-                            check(mode == "merge-save" && ui.selected?.targetId == "android85")
-                            check(op.getString("path") == "note.md" && op.getString("content") == "Android merged.\n")
-                            check(op.getString("mergeRevision") == ui.merge?.mergeRevision)
-                        }
-                        "code/sessions/$id/rebase" -> {
-                            check(
-                                (mode in setOf("rebase-apply", "rebase-matrix") && ui.selected?.targetId == "android85") ||
-                                    (mode == "rebase" && !op.getBoolean("apply")),
-                            )
-                        }
-                        else -> error("Unexpected write")
-                    }
-                }
+                if (body != null) validateWrite(path, JSONObject(body), id, mode, adapter)
                 http.exchange(path, body)
             }
         val service = HttpWorkspace(guarded)
@@ -202,75 +170,7 @@ class ManagedWorkspaceUiTest {
                 val state = model.state.collectAsState().value
                 AppTheme { Workbench(state, model) {} }
             }
-            if (gitWrite) {
-                check(ui.selected?.targetId == "android85")
-                if (mode == "merge-save") mergeSave() else inspectRebase(apply = true, matrix = mode == "rebase-matrix")
-                return
-            }
-            if (adapter != null) {
-                check(ui.selected?.targetId == if ((projectEntry == null && extra == null) || workbenchFixture) "metrics" else "android85")
-                tap("Terminal")
-                verifyAdapter(adapter)
-                return
-            }
-            if (mode == "rebase") {
-                inspectRebase()
-                return
-            }
-            if (mode == "node") {
-                tap("Terminal")
-                debugger(node = true)
-                return
-            }
-            check(ui.selected?.targetId == "metrics")
-            if (mode == "viewports") {
-                compareViewports()
-                return
-            }
-            if (mode == "debug") {
-                tap("Terminal")
-                debugger()
-                return
-            }
-            capture("task")
-            tap("Changes")
-            tap("Compare revisions")
-            capture("picker")
-            tap("Compare")
-            check(ui.range != null && ui.currentReview?.base == ui.range?.from)
-            capture("range")
-            tap("Files")
-            tap("hello.js")
-            tap("Compare with target")
-            check(ui.merge != null)
-            capture("merge")
-            tap("Incoming")
-            tap("Use in editor")
-            check(ui.buffer == ui.merge?.theirs)
-            capture("editor")
-            compose.runOnUiThread { model.editor.discard() }
-            ready()
-            tap("Terminal")
-            tap("Workspace extensions")
-            tap("Choose an extension")
-            val size = if (args.getString("tablet") == "true") "tablet" else "phone"
-            tap("Check index.html · $size")
-            tap("Run extension")
-            check(
-                ui.guest
-                    ?.result
-                    ?.evidence
-                    ?.viewport == size,
-            )
-            compose.waitUntil(10000) {
-                runCatching { compose.onNodeWithContentDescription("Isolated guest capture").assertExists() }.isSuccess
-            }
-            capture("evidence")
-            compose.onNodeWithContentDescription("Isolated guest capture").performClick()
-            compose.onNodeWithContentDescription("Expanded isolated guest capture").assertExists()
-            tap("Close capture")
-            tap("Done")
-            if (args.getString("managedDebug") == "true") debugger()
+            exercise(mode, gitWrite, adapter)
         } finally {
             val task = ui.selected
             val shell = ui.shell
@@ -282,6 +182,128 @@ class ManagedWorkspaceUiTest {
                 }
             }
         }
+    }
+
+    private fun adapterFor(mode: String): String? =
+        when {
+            extra != null -> extra.runtime
+            workbenchFixture -> "browser"
+            projectEntry != null -> mode.removePrefix("project-")
+            else -> mode.removePrefix("adapter-").takeIf { mode.startsWith("adapter-") && it in adapters }
+        }
+
+    private fun validateWrite(
+        path: String,
+        op: JSONObject,
+        id: String,
+        mode: String,
+        adapter: String?,
+    ) {
+        when (path) {
+            "code/sessions/$id/terminal" ->
+                check(
+                    op.getString("extensionId") in
+                        setOf("browser-metrics-phone", "browser-metrics-tablet", "browser-metrics-desktop"),
+                )
+            "code/sessions/$id/shell" -> {
+                check(op.getString("op") in setOf("open", "read", "debug", "close"))
+                if (op.getString("op") == "debug") {
+                    if (adapter == null) validateDebug(op, mode == "node") else validateAdapter(op, adapter)
+                }
+            }
+            "code/sessions/$id/file" -> {
+                check(mode == "merge-save" && ui.selected?.targetId == "android85")
+                check(op.getString("path") == "note.md" && op.getString("content") == "Android merged.\n")
+                check(op.getString("mergeRevision") == ui.merge?.mergeRevision)
+            }
+            "code/sessions/$id/rebase" -> {
+                check(
+                    (mode in setOf("rebase-apply", "rebase-matrix") && ui.selected?.targetId == "android85") ||
+                        (mode == "rebase" && !op.getBoolean("apply")),
+                )
+            }
+            else -> error("Unexpected write")
+        }
+    }
+
+    private fun exercise(
+        mode: String,
+        gitWrite: Boolean,
+        adapter: String?,
+    ) {
+        if (gitWrite) {
+            check(ui.selected?.targetId == "android85")
+            if (mode == "merge-save") mergeSave() else inspectRebase(apply = true, matrix = mode == "rebase-matrix")
+            return
+        }
+        if (adapter != null) {
+            check(ui.selected?.targetId == if ((projectEntry == null && extra == null) || workbenchFixture) "metrics" else "android85")
+            tap("Terminal")
+            verifyAdapter(adapter)
+            return
+        }
+        if (mode == "rebase") {
+            inspectRebase()
+            return
+        }
+        if (mode == "node") {
+            tap("Terminal")
+            debugger(node = true)
+            return
+        }
+        verifyMetrics(mode)
+    }
+
+    private fun verifyMetrics(mode: String) {
+        check(ui.selected?.targetId == "metrics")
+        if (mode == "viewports") {
+            compareViewports()
+            return
+        }
+        if (mode == "debug") {
+            tap("Terminal")
+            debugger()
+            return
+        }
+        capture("task")
+        tap("Changes")
+        tap("Compare revisions")
+        capture("picker")
+        tap("Compare")
+        check(ui.range != null && ui.currentReview?.base == ui.range?.from)
+        capture("range")
+        tap("Files")
+        tap("hello.js")
+        tap("Compare with target")
+        check(ui.merge != null)
+        capture("merge")
+        tap("Incoming")
+        tap("Use in editor")
+        check(ui.buffer == ui.merge?.theirs)
+        capture("editor")
+        compose.runOnUiThread { model.editor.discard() }
+        ready()
+        tap("Terminal")
+        tap("Workspace extensions")
+        tap("Choose an extension")
+        val size = if (args.getString("tablet") == "true") "tablet" else "phone"
+        tap("Check index.html · $size")
+        tap("Run extension")
+        check(
+            ui.guest
+                ?.result
+                ?.evidence
+                ?.viewport == size,
+        )
+        compose.waitUntil(10000) {
+            runCatching { compose.onNodeWithContentDescription("Isolated guest capture").assertExists() }.isSuccess
+        }
+        capture("evidence")
+        compose.onNodeWithContentDescription("Isolated guest capture").performClick()
+        compose.onNodeWithContentDescription("Expanded isolated guest capture").assertExists()
+        tap("Close capture")
+        tap("Done")
+        if (args.getString("managedDebug") == "true") debugger()
     }
 
     private fun compareViewports() {
@@ -362,33 +384,7 @@ class ManagedWorkspaceUiTest {
                 compose.onNodeWithText("Apply rebase").assertExists()
                 capture("rebase-ready")
                 if (apply) {
-                    val old = requireNotNull(ui.selected)
-                    check(!plan.preview.upToDate && old.pushed == null)
-                    if (matrix) {
-                        check(plan.preview.commits == 2 && plan.choices.size == 2 && resolved == listOf("binary", "rename"))
-                        val review = requireNotNull(old.review)
-                        check(review.files.map { it.path }.toSet() == setOf("binary116.txt", "task116.txt"))
-                        check(review.diff.contains("+Android revision."))
-                        tap("Apply rebase")
-                        val changed = requireNotNull(ui.selected)
-                        check(ui.rebase == null && changed.version > old.version)
-                        check(changed.review?.base == plan.preview.target && changed.pushed == null)
-                        capture("rebase-matrix-applied")
-                        return
-                    }
-                    check(plan.preview.commits == 1)
-                    check(
-                        old.review
-                            ?.files
-                            ?.singleOrNull()
-                            ?.path == "note.md" &&
-                            old.review?.diff?.contains("+Android merged.") == true,
-                    )
-                    tap("Apply rebase")
-                    check(ui.rebase == null && requireNotNull(ui.selected).version > old.version)
-                    openNote()
-                    check(ui.buffer == "Android merged.\n")
-                    capture("rebase-applied")
+                    applyReadyPlan(plan, matrix, resolved)
                 } else {
                     tap("Back")
                     tap("Cancel")
@@ -413,6 +409,40 @@ class ManagedWorkspaceUiTest {
             tap("Preview choices")
         }
         error("Rebase did not converge within the fixture limit")
+    }
+
+    private fun applyReadyPlan(
+        plan: RebasePlan,
+        matrix: Boolean,
+        resolved: List<String>,
+    ) {
+        val old = requireNotNull(ui.selected)
+        check(!plan.preview.upToDate && old.pushed == null)
+        if (matrix) {
+            check(plan.preview.commits == 2 && plan.choices.size == 2 && resolved == listOf("binary", "rename"))
+            val review = requireNotNull(old.review)
+            check(review.files.map { it.path }.toSet() == setOf("binary116.txt", "task116.txt"))
+            check(review.diff.contains("+Android revision."))
+            tap("Apply rebase")
+            val changed = requireNotNull(ui.selected)
+            check(ui.rebase == null && changed.version > old.version)
+            check(changed.review?.base == plan.preview.target && changed.pushed == null)
+            capture("rebase-matrix-applied")
+            return
+        }
+        check(plan.preview.commits == 1)
+        check(
+            old.review
+                ?.files
+                ?.singleOrNull()
+                ?.path == "note.md" &&
+                old.review?.diff?.contains("+Android merged.") == true,
+        )
+        tap("Apply rebase")
+        check(ui.rebase == null && requireNotNull(ui.selected).version > old.version)
+        openNote()
+        check(ui.buffer == "Android merged.\n")
+        capture("rebase-applied")
     }
 
     private fun chooseFile(path: String) {
@@ -455,16 +485,10 @@ class ManagedWorkspaceUiTest {
 
     private val serverProbe get() = extra?.path == "server/Server.csproj" && extra.line == 5
 
-    private fun verifyAdapter(runtime: String) {
-        val path = extra?.path ?: adapters.getValue(runtime).first
-        val line = breakpointLine(runtime)
-        tap("Open terminal")
-        val runtimes = requireNotNull(ui.shell).runtimes
-        val item = runtimes.single { it.id == runtime }
-        tap("Debugger")
-        if (runtimes.size > 3) tap("Runtime · " + runtimes.first().label)
-        tap(item.label)
-        if (extra?.mode == "test") debugAction("Test")
+    private fun selectDebugSource(
+        runtime: String,
+        path: String,
+    ) {
         if (projectEntry != null && !workbenchFixture) {
             val (entry, source) = requireNotNull(projectEntry)
             debugAction(if (runtime == "browser") "Find web apps" else "Find projects")
@@ -477,6 +501,19 @@ class ManagedWorkspaceUiTest {
                 compose.onNodeWithText("Breakpoint file (optional)").performScrollTo().performTextReplacement(source)
             }
         }
+    }
+
+    private fun verifyAdapter(runtime: String) {
+        val path = extra?.path ?: adapters.getValue(runtime).first
+        val line = breakpointLine(runtime)
+        tap("Open terminal")
+        val runtimes = requireNotNull(ui.shell).runtimes
+        val item = runtimes.single { it.id == runtime }
+        tap("Debugger")
+        if (runtimes.size > 3) tap("Runtime · " + runtimes.first().label)
+        tap(item.label)
+        if (extra?.mode == "test") debugAction("Test")
+        selectDebugSource(runtime, path)
         compose.onNodeWithText("Breakpoint line").performScrollTo().performTextReplacement(line.toString())
         debugAction("Set breakpoint")
         debugAction("Start debugger")

@@ -75,20 +75,37 @@ class CheckGroupActions internal constructor(
             update(pair.group.copy(results = emptyMap(), notice = null))
             val access = authorize(api)
             if (saved) confirm(api, projects)
-            val worker = LinkedRequests(api, access)
-            val items = rows.chunked(2).flatMap { chunk -> worker.load(chunk).toList() }.toMap()
-            ensureConnected(api)
-            if (items.values.any { it.result == LinkResult.DENIED }) throw CodeFailure(403)
+            val items = loadGroup(api, access, rows)
             if (resultsOnly) {
-                confirm(api, projects)
-                val results = projects.checkBatch.associate { it.sessionId to it.result(items.getValue(it.sessionId)) }
-                update(CheckGroup(results = results, notice = "Latest results for these revisions. Refresh again while tasks are running."))
-                publish(items)
+                showResults(api, projects, items)
                 return@once
             }
             val catalog = if (saved) projects else save(api, projects, rows, items)
             dispatch(api, catalog, items)
         }
+    }
+
+    private suspend fun loadGroup(
+        api: CodeSessions,
+        access: CodeCapabilities,
+        rows: List<CodeSession>,
+    ): Map<String, LinkedTask> {
+        val worker = LinkedRequests(api, access)
+        val items = rows.chunked(2).flatMap { chunk -> worker.load(chunk).toList() }.toMap()
+        ensureConnected(api)
+        if (items.values.any { it.result == LinkResult.DENIED }) throw CodeFailure(403)
+        return items
+    }
+
+    private suspend fun showResults(
+        api: CodeSessions,
+        projects: CodeProjects,
+        items: Map<String, LinkedTask>,
+    ) {
+        confirm(api, projects)
+        val results = projects.checkBatch.associate { it.sessionId to it.result(items.getValue(it.sessionId)) }
+        update(CheckGroup(results = results, notice = "Latest results for these revisions. Refresh again while tasks are running."))
+        publish(items)
     }
 
     private suspend fun save(

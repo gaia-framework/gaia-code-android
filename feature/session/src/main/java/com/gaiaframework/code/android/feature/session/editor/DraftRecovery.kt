@@ -1,5 +1,6 @@
 package com.gaiaframework.code.android.feature.session.editor
 
+import com.gaiaframework.code.android.core.domain.GrantVault
 import com.gaiaframework.code.android.core.model.DraftTarget
 import com.gaiaframework.code.android.core.model.EditorDraft
 import com.gaiaframework.code.android.feature.session.SessionStore
@@ -73,25 +74,26 @@ internal class DraftRecovery(
         pending[Destination(target, file.path)] = draft
         store.ui = ui.copy(draftStorage = DraftStorage.WRITING)
         if (writer?.isActive == true) return
-        writer =
-            store.scope.launch {
-                while (true) {
-                    val destination = pending.keys.firstOrNull() ?: break
-                    val latest = pending.remove(destination)
-                    val status =
-                        try {
-                            vault.saveDraft(destination.target, destination.path, latest)
-                            if (latest == null) DraftStorage.TEMPORARY else DraftStorage.SAVED
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            DraftStorage.FAILED
-                        }
-                    if (destination !in pending && store.ui.draftTarget == destination.target) {
-                        store.ui = store.ui.storageFor(destination.path, status)
-                    }
+        writer = store.scope.launch { writePending(vault) }
+    }
+
+    private suspend fun writePending(vault: GrantVault) {
+        while (true) {
+            val destination = pending.keys.firstOrNull() ?: break
+            val latest = pending.remove(destination)
+            val status =
+                try {
+                    vault.saveDraft(destination.target, destination.path, latest)
+                    if (latest == null) DraftStorage.TEMPORARY else DraftStorage.SAVED
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    DraftStorage.FAILED
                 }
+            if (destination !in pending && store.ui.draftTarget == destination.target) {
+                store.ui = store.ui.storageFor(destination.path, status)
             }
+        }
     }
 
     suspend fun remove(path: String) {

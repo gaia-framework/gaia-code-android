@@ -128,13 +128,7 @@ class BrowserController internal constructor(
         val previous = request
         val mutating = open != null || command != null
         value.value = current.copy(busy = mutating || force, paused = false, notice = if (mutating || force) null else current.notice)
-        // A workspace may need to stage a guest before Chromium's launch window starts.
-        val timeout =
-            when {
-                open?.target?.kind == "workspace" -> 140_000L
-                mutating -> 65_000L
-                else -> 18_000L
-            }
+        val timeout = timeoutMillis(open, mutating)
         request =
             scope.launch {
                 // Gestures take precedence over background reads. Never overlap or retry a mutation.
@@ -143,20 +137,7 @@ class BrowserController internal constructor(
                     val result =
                         withTimeoutOrNull(timeout) {
                             withContext(Dispatchers.IO) {
-                                val page = current.page
-                                val catalog = current.catalog
-                                when {
-                                    open != null ->
-                                        requireNotNull(
-                                            catalog,
-                                        ).copy(session = service.open(task, access, open.target, open.address, open.viewport))
-                                    command != null ->
-                                        requireNotNull(
-                                            catalog,
-                                        ).copy(session = service.send(task, access, requireNotNull(page), command))
-                                    page == null -> service.list(task, access)
-                                    else -> requireNotNull(catalog).copy(session = service.read(task, access, page))
-                                }
+                                service.requestCatalog(task, access, current, open, command)
                             }
                         } ?: throw CodeFailure(408)
                     ensureActive()
@@ -169,6 +150,33 @@ class BrowserController internal constructor(
                     recover(service, task, access, current, (failure as? CodeFailure)?.status, mutating)
                 }
             }
+    }
+
+    // A workspace may need to stage a guest before Chromium's launch window starts.
+    private fun timeoutMillis(
+        open: Open?,
+        mutating: Boolean,
+    ) = when {
+        open?.target?.kind == "workspace" -> 140_000L
+        mutating -> 65_000L
+        else -> 18_000L
+    }
+
+    private suspend fun CodeBrowser.requestCatalog(
+        task: CodeSession,
+        access: CodeCapabilities,
+        current: BrowserState,
+        open: Open?,
+        command: BrowserCommand?,
+    ): BrowserCatalog {
+        val page = current.page
+        val catalog = current.catalog
+        return when {
+            open != null -> requireNotNull(catalog).copy(session = this.open(task, access, open.target, open.address, open.viewport))
+            command != null -> requireNotNull(catalog).copy(session = send(task, access, requireNotNull(page), command))
+            page == null -> list(task, access)
+            else -> requireNotNull(catalog).copy(session = read(task, access, page))
+        }
     }
 
     private fun apply(
@@ -196,6 +204,79 @@ class BrowserController internal constructor(
             }
     }
 
+    private fun recoveryMessage(
+        status: Int?,
+        current: BrowserState,
+        mutating: Boolean,
+    ): String =
+        when (status) {
+            403 -> "Browser access denied. Check the destination and server permissions."
+            409 ->
+                if (current.page == null) {
+                    "The task or browser changed. Check for an open session and refresh the task before trying again."
+                } else {
+                    "Browser control changed. Review the current view before trying again."
+                }
+            404, 410 ->
+                if (mutating) {
+                    "Browser disconnected. Check the last action before reopening."
+                } else {
+                    "Browser closed. Choose a destination to reopen."
+                }
+            400, 422 -> "The browser rejected this action. Check the address or input."
+            429 -> "Browser is busy. Wait a moment and refresh."
+            else ->
+                if (mutating) {
+                    "Action unconfirmed. Refresh before trying again."
+                } else {
+                    "Couldn’t update the browser. Refresh to reconnect."
+                }
+        }
+
+    private suspend fun refreshAfterFailure(
+        service: CodeBrowser,
+        task: CodeSession,
+        access: CodeCapabilities,
+        current: BrowserState,
+        conflict: Boolean,
+        message: String,
+    ): Boolean {
+        val catalog = current.catalog ?: return false
+        try {
+            val result =
+                withTimeoutOrNull(18_000L) {
+                    withContext(Dispatchers.IO) {
+                        val page = current.page
+                        if (conflict && page != null) {
+                            catalog.copy(session = service.read(task, access, page))
+                        } else {
+                            service.list(task, access)
+                        }
+                    }
+                } ?: return false
+            apply(result, message, current.page)
+            return true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            currentCoroutineContext().ensureActive()
+            return handleAccessFailure(failure)
+        }
+    }
+
+    private fun handleAccessFailure(failure: Exception): Boolean {
+        if (failure !is CodeFailure) return false
+        when (failure.status) {
+            401 -> store.handle(failure)
+            403, 404, 410 -> {
+                card.value = null
+                value.value = BrowserState(error = "Browser access changed. Refresh to check available destinations.")
+            }
+            else -> return false
+        }
+        return true
+    }
+
     private suspend fun recover(
         service: CodeBrowser,
         task: CodeSession,
@@ -208,64 +289,8 @@ class BrowserController internal constructor(
             store.handle(CodeFailure(status))
             return
         }
-        val message =
-            when (status) {
-                403 -> "Browser access denied. Check the destination and server permissions."
-                409 ->
-                    if (current.page == null) {
-                        "The task or browser changed. Check for an open session and refresh the task before trying again."
-                    } else {
-                        "Browser control changed. Review the current view before trying again."
-                    }
-                404, 410 ->
-                    if (mutating) {
-                        "Browser disconnected. Check the last action before reopening."
-                    } else {
-                        "Browser closed. Choose a destination to reopen."
-                    }
-                400, 422 -> "The browser rejected this action. Check the address or input."
-                429 -> "Browser is busy. Wait a moment and refresh."
-                else ->
-                    if (mutating) {
-                        "Action unconfirmed. Refresh before trying again."
-                    } else {
-                        "Couldn’t update the browser. Refresh to reconnect."
-                    }
-            }
-
-        if (status in listOf(404, 410, 409) && current.catalog != null) {
-            try {
-                val result =
-                    withTimeoutOrNull(18_000L) {
-                        withContext(Dispatchers.IO) {
-                            if (status == 409 && current.page != null) {
-                                current.catalog.copy(session = service.read(task, access, requireNotNull(current.page)))
-                            } else {
-                                service.list(task, access)
-                            }
-                        }
-                    }
-                if (result != null) {
-                    apply(result, message, current.page)
-                    return
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                currentCoroutineContext().ensureActive()
-                if (failure is CodeFailure) {
-                    if (failure.status == 401) {
-                        store.handle(failure)
-                        return
-                    }
-                    if (failure.status in listOf(403, 404, 410)) {
-                        card.value = null
-                        value.value = BrowserState(error = "Browser access changed. Refresh to check available destinations.")
-                        return
-                    }
-                }
-            }
-        }
+        val message = recoveryMessage(status, current, mutating)
+        if (status in listOf(404, 410, 409) && refreshAfterFailure(service, task, access, current, status == 409, message)) return
         if (status == 403 || status == 404 || status == 410 || mutating && current.page == null) {
             card.value = null
             value.value = BrowserState(error = message)

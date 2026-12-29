@@ -234,6 +234,38 @@ class SharedBrowserUiTest {
         }
     }
 
+    private fun exerciseWorkspaceInput() {
+        canvas.performTouchInput { click(Offset(width * 0.37f, height * 0.31f)) }
+        compose.waitUntil(10000) {
+            state.ready &&
+                state.page
+                    ?.events
+                    ?.lastOrNull()
+                    ?.title == "Clicked the page"
+        }
+        button("Browser keyboard")
+        compose.onNodeWithText("Type into page").performTextReplacement("Pack field notes")
+        select("Send text")
+        compose.waitUntil(10000) {
+            state.ready &&
+                state.page
+                    ?.events
+                    ?.lastOrNull()
+                    ?.title == "Entered text"
+        }
+        shot("live-workspace-typed")
+        button("Browser keyboard")
+        select("Enter")
+        compose.waitUntil(10000) {
+            state.ready &&
+                state.page
+                    ?.events
+                    ?.lastOrNull()
+                    ?.title == "Pressed a key"
+        }
+        shot("live-workspace-entered")
+    }
+
     private fun exerciseLabBrowser() {
         val kind = args.getString("browserDestination") ?: "workspace"
         val destination = requireNotNull(state.catalog).targets.first { it.kind == kind }
@@ -252,35 +284,7 @@ class SharedBrowserUiTest {
         shot("live-$kind-open")
         if (kind == "workspace" && args.getString("browserManual") == "true") {
             check(initial.width == 376 && initial.height == 601)
-            canvas.performTouchInput { click(Offset(width * 0.37f, height * 0.31f)) }
-            compose.waitUntil(10000) {
-                state.ready &&
-                    state.page
-                        ?.events
-                        ?.lastOrNull()
-                        ?.title == "Clicked the page"
-            }
-            button("Browser keyboard")
-            compose.onNodeWithText("Type into page").performTextReplacement("Pack field notes")
-            select("Send text")
-            compose.waitUntil(10000) {
-                state.ready &&
-                    state.page
-                        ?.events
-                        ?.lastOrNull()
-                        ?.title == "Entered text"
-            }
-            shot("live-workspace-typed")
-            button("Browser keyboard")
-            select("Enter")
-            compose.waitUntil(10000) {
-                state.ready &&
-                    state.page
-                        ?.events
-                        ?.lastOrNull()
-                        ?.title == "Pressed a key"
-            }
-            shot("live-workspace-entered")
+            exerciseWorkspaceInput()
         }
         if (kind == "private") {
             button("Browser tabs")

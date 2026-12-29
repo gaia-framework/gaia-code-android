@@ -1,9 +1,11 @@
 package com.gaiaframework.code.android.feature.session.editor
 
 import com.gaiaframework.code.CodeFailure
+import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.DebugAction
 import com.gaiaframework.code.DebugRequest
 import com.gaiaframework.code.DebugRuntime
+import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.core.model.DebugLaunch
 import com.gaiaframework.code.android.core.model.FileBrowser
 import com.gaiaframework.code.android.core.model.Shell
@@ -35,75 +37,111 @@ class DebugActions internal constructor(
             try {
                 val result = service.debug(task, lease, request)
                 if (store.api !== service) return@once
-                val freshFrame = request.action == DebugAction.CAPTURE && !result.debug?.screenshot.isNullOrBlank()
-                val reset = freshFrame || request.action == DebugAction.START || request.action == DebugAction.STOP
-                store.ui = ui.copy(shell = result, unconfirmedBrowserLease = ui.unconfirmedBrowserLease.takeUnless { reset })
-                if (request.action == DebugAction.START && result.debug?.state != "error") {
-                    // Saving a conditional line without its private expression would change its behavior.
-                    val launch =
-                        DebugLaunch(
-                            requireNotNull(request.runtime).id,
-                            requireNotNull(request.path),
-                            request.mode,
-                            request.lines.filterNot(request.conditions::containsKey),
-                            request.breakpointPath,
-                        )
-                    store.launches[task.id] = launch
-                    try {
-                        store.vault?.rememberLaunch(task.id, launch)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        if (store.api === service) store.ui = ui.copy(error = "Launch preferences saved for this session only.")
-                    }
-                }
+                applyResult(service, task.id, request, result)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 if (store.api !== service || (error as? CodeFailure)?.denied == true) throw error
-                try {
-                    val reconciled = service.shell(task, "read", lease)
-                    if (store.api !== service) return@once
-                    store.ui = ui.copy(shell = reconciled)
-                    // The host consumes a sequence even if adapter startup fails.
-                    // Reconcile a lost launch only when the new process is visible.
-                    val current = reconciled.debug
-                    // A read reconciles the lease, but the guest can still be showing an old frame.
-                    // Never repeat a tap, key or scroll after a missing acknowledgment.
-                    if ((gesture || request.action == DebugAction.CAPTURE) && current?.runtime == "browser" && current.active) {
-                        val message =
-                            if (gesture) {
-                                "The page may have received your input. Refresh the view to check what happened."
-                            } else {
-                                "The browser is still open. Refresh the view to get a current image."
-                            }
-                        store.ui = ui.copy(unconfirmedBrowserLease = reconciled.id, error = message)
-                        return@once
-                    }
-                    if (request.action == DebugAction.START &&
-                        reconciled.sequence > lease.sequence &&
-                        current?.active == true &&
-                        current.runtime == request.runtime?.id &&
-                        current.path == request.path
-                    ) {
-                        return@once
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (readError: Exception) {
-                    if (store.api === service) store.ui = ui.copy(shell = null, reconnect = true)
-                    throw readError
-                }
-                if (request.action == DebugAction.START && (error as? CodeFailure)?.status == 503) {
-                    store.ui =
-                        ui.copy(
-                            error = "The debugger is unavailable on this host. Check the runtime image and host capacity before retrying.",
-                        )
-                    return@once
-                }
-                throw error
+                recover(service, task, lease, request, gesture, error)
             }
         }
+    }
+
+    private suspend fun applyResult(
+        service: WorkspaceRepository,
+        taskId: String,
+        request: DebugRequest,
+        result: Shell,
+    ) {
+        val freshFrame = request.action == DebugAction.CAPTURE && !result.debug?.screenshot.isNullOrBlank()
+        val reset = freshFrame || request.action == DebugAction.START || request.action == DebugAction.STOP
+        store.ui = ui.copy(shell = result, unconfirmedBrowserLease = ui.unconfirmedBrowserLease.takeUnless { reset })
+        if (request.action == DebugAction.START && result.debug?.state != "error") {
+            rememberLaunch(service, taskId, request)
+        }
+    }
+
+    private suspend fun rememberLaunch(
+        service: WorkspaceRepository,
+        taskId: String,
+        request: DebugRequest,
+    ) {
+        // Saving a conditional line without its private expression would change its behavior.
+        val launch =
+            DebugLaunch(
+                requireNotNull(request.runtime).id,
+                requireNotNull(request.path),
+                request.mode,
+                request.lines.filterNot(request.conditions::containsKey),
+                request.breakpointPath,
+            )
+        store.launches[taskId] = launch
+        try {
+            store.vault?.rememberLaunch(taskId, launch)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (store.api === service) store.ui = ui.copy(error = "Launch preferences saved for this session only.")
+        }
+    }
+
+    private suspend fun recover(
+        service: WorkspaceRepository,
+        task: CodeSession,
+        lease: Shell,
+        request: DebugRequest,
+        gesture: Boolean,
+        error: Exception,
+    ) {
+        try {
+            val reconciled = service.shell(task, "read", lease)
+            if (store.api !== service) return
+            store.ui = ui.copy(shell = reconciled)
+            if (needsFreshFrame(reconciled, request, gesture)) return
+            if (launchConfirmed(reconciled, lease, request)) return
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (readError: Exception) {
+            if (store.api === service) store.ui = ui.copy(shell = null, reconnect = true)
+            throw readError
+        }
+        if (request.action != DebugAction.START || (error as? CodeFailure)?.status != 503) throw error
+        store.ui =
+            ui.copy(
+                error = "The debugger is unavailable on this host. Check the runtime image and host capacity before retrying.",
+            )
+    }
+
+    // A lease read does not refresh the image. Never replay a tap, key or scroll after a missing acknowledgment.
+    private fun needsFreshFrame(
+        reconciled: Shell,
+        request: DebugRequest,
+        gesture: Boolean,
+    ): Boolean {
+        val current = reconciled.debug
+        if ((!gesture && request.action != DebugAction.CAPTURE) || current?.runtime != "browser" || !current.active) return false
+        val message =
+            if (gesture) {
+                "The page may have received your input. Refresh the view to check what happened."
+            } else {
+                "The browser is still open. Refresh the view to get a current image."
+            }
+        store.ui = ui.copy(unconfirmedBrowserLease = reconciled.id, error = message)
+        return true
+    }
+
+    // The host consumes a sequence even if startup fails. Require the new process to be visible.
+    private fun launchConfirmed(
+        reconciled: Shell,
+        lease: Shell,
+        request: DebugRequest,
+    ): Boolean {
+        val current = reconciled.debug
+        return request.action == DebugAction.START &&
+            reconciled.sequence > lease.sequence &&
+            current?.active == true &&
+            current.runtime == request.runtime?.id &&
+            current.path == request.path
     }
 
     suspend fun savedLaunch(): DebugLaunch? {

@@ -43,35 +43,33 @@ internal fun LazyListScope.transcript(
     agent: RunAgent,
     load: (TranscriptRequest) -> Unit,
 ) {
-    item("heading") {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Transcript", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            when {
-                panel.unavailable -> Caption("No further transcript is available for this assignment.")
-                panel.failed != null -> Caption("Couldn’t load messages. Your place is saved.")
-                !panel.loaded -> CircularProgressIndicator(Modifier.size(24.dp))
-                panel.messages.isEmpty() -> Caption(if (agent.active) "Waiting for agent updates…" else "No messages were recorded.")
-            }
-            if (panel.hasEarlier || panel.failed == TranscriptRequest.LATEST) {
-                PageButton(
-                    panel,
-                    if (panel.failed ==
-                        TranscriptRequest.LATEST
-                    ) {
-                        TranscriptRequest.LATEST
-                    } else {
-                        TranscriptRequest.EARLIER
-                    },
-                    load,
-                )
-            }
-        }
-    }
+    item("heading") { TranscriptHeading(panel, agent, load) }
     items(panel.messages, key = { "message:" + it.id }, contentType = { it.role }) { message ->
         Message(agent.name, message)
     }
     if (panel.hasNewer) {
         item("newer") { PageButton(panel, TranscriptRequest.NEWER, load) }
+    }
+}
+
+@Composable
+private fun TranscriptHeading(
+    panel: AgentPanel,
+    agent: RunAgent,
+    load: (TranscriptRequest) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Transcript", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        when {
+            panel.unavailable -> Caption("No further transcript is available for this assignment.")
+            panel.failed != null -> Caption("Couldn’t load messages. Your place is saved.")
+            !panel.loaded -> CircularProgressIndicator(Modifier.size(24.dp))
+            panel.messages.isEmpty() -> Caption(if (agent.active) "Waiting for agent updates…" else "No messages were recorded.")
+        }
+        if (panel.hasEarlier || panel.failed == TranscriptRequest.LATEST) {
+            val latest = panel.failed == TranscriptRequest.LATEST
+            PageButton(panel, if (latest) TranscriptRequest.LATEST else TranscriptRequest.EARLIER, load)
+        }
     }
 }
 

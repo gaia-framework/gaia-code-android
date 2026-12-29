@@ -37,11 +37,11 @@ class SharedBrowserStateTest : WorkbenchFixture() {
         val original = page().inputTarget
         assertEquals(original, page(frame = "updated").inputTarget)
         assertNotEquals(original, page(address = "other.html").inputTarget)
-        assertNotEquals(original, page(tab = "other").inputTarget)
+        assertNotEquals(original, page(tabIds = listOf("other")).inputTarget)
         assertNotEquals(original, page(version = 3).inputTarget)
         assertNotEquals(original, page(width = 600).inputTarget)
         assertNotEquals(original, page(controller = "agent").inputTarget)
-        assertNotEquals(page(chrome = true).inputTarget, page(chrome = true, includeGuide = true).inputTarget)
+        assertNotEquals(page(chrome = true).inputTarget, page(chrome = true, tabIds = listOf("one", "guide")).inputTarget)
     }
 
     @Test
@@ -56,12 +56,11 @@ class SharedBrowserStateTest : WorkbenchFixture() {
     private fun page(
         frame: String = "jpeg",
         address: String = "index.html",
-        tab: String = "one",
+        tabIds: List<String> = listOf("one"),
         version: Long = 2,
         width: Int = 480,
         controller: String = "human",
         chrome: Boolean = false,
-        includeGuide: Boolean = false,
     ) = BrowserSession(
         id = "session",
         version = version,
@@ -73,10 +72,6 @@ class SharedBrowserStateTest : WorkbenchFixture() {
         width = width,
         height = 700,
         jpeg = frame,
-        tabs =
-            buildList {
-                add(BrowserTab(tab, "Page", true))
-                if (includeGuide) add(BrowserTab("guide", "Guide", false))
-            },
+        tabs = tabIds.mapIndexed { index, id -> BrowserTab(id, if (id == "guide") "Guide" else "Page", index == 0) },
     )
 }

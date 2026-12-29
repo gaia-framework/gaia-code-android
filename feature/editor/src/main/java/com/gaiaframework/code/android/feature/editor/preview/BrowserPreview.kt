@@ -87,19 +87,7 @@ internal fun BrowserPreview(
     val inputReady = interactive && DebugAction.BROWSER_INPUT.available(debug)
     val input = { command: BrowserInput -> send(DebugRequest(DebugAction.BROWSER_INPUT, input = command)) }
     val refresh = { send(DebugRequest(DebugAction.CAPTURE)) }
-    val watchGestures =
-        Modifier.pointerInput(updates) {
-            if (updates == null) return@pointerInput
-            try {
-                awaitPointerEventScope {
-                    while (true) {
-                        updates.touching = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
-                    }
-                }
-            } finally {
-                updates.touching = false
-            }
-        }
+    val watchGestures = Modifier.watchBrowserGestures(updates)
     // Keep browser navigation reachable while scrolling between the page and the input controls.
     if (live) {
         if (needsCapture) {
@@ -128,60 +116,18 @@ internal fun BrowserPreview(
                 )
             bitmap == null -> Caption(if (frame?.data == data) "Frame unavailable. Try capturing again." else "Loading page…")
             else -> {
-                var x by remember(data) { mutableStateOf("") }
-                var y by remember(data) { mutableStateOf("") }
-                var zoomed by remember { mutableStateOf(false) }
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val zoom = if (zoomed) Modifier.horizontalScroll(rememberScrollState()).width(maxWidth * 2) else Modifier.fillMaxWidth()
-                    Viewport(
-                        bitmap,
-                        frame?.viewport ?: viewport,
-                        interactive,
-                        dimmed = needsCapture,
-                        swipe = inputReady && !zoomed,
-                        click = { px, py ->
-                            if (live) {
-                                send(DebugRequest(DebugAction.CLICK, x = px, y = py, viewport = viewport))
-                            } else {
-                                x = px.toString()
-                                y = py.toString()
-                            }
-                        },
-                        scroll = input,
-                        modifier = zoom,
-                    )
-                }
-                if (live && supportsInput && debug.state == "running") {
-                    BrowserKeyboard(inputReady, input, updates, paused = needsCapture)
-                }
-                when {
-                    needsCapture -> Unit
-                    debug.paused -> Caption("Continue in the debugger to interact with this page.")
-                    !live -> {
-                        Caption("Tap to choose a point, then confirm the click.")
-                        Coordinates(viewport, x, y, { x = it }, { y = it }, interactive, send)
-                    }
-                    supportsInput && zoomed -> Caption("Drag to pan. Use the arrows to scroll the page.")
-                    supportsInput -> Caption("Tap to click or swipe to scroll. Use test data only.")
-                    else -> Caption("Tap to click. This host supports clicks and refresh only.")
-                }
-                if (!live && supportsInput && debug.state == "running") {
-                    if (!needsCapture) BrowserNavigation(viewport, true, inputReady, input)
-                    BrowserKeyboard(inputReady, input, updates, paused = needsCapture)
-                }
-                if (needsCapture) return@Column
-                if (updates != null && debug.state == "running") RefreshToggle(updates)
-                var expanded by remember { mutableStateOf(false) }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (layout != null) BrowserLayoutButton(layout, viewport, ready && !needsCapture)
-                    TextButton({ zoomed = !zoomed }) { Text(if (zoomed) "Fit page" else "Zoom in") }
-                    if (!debug.page.isNullOrBlank()) {
-                        TextButton({ expanded = !expanded }) { Text(if (expanded) "Hide page text" else "Page text") }
-                    }
-                }
-                if (expanded && !debug.page.isNullOrBlank()) {
-                    SelectionContainer { Caption(debug.page.orEmpty()) }
-                }
+                PreviewFrame(
+                    debug,
+                    data,
+                    bitmap,
+                    frame?.viewport ?: viewport,
+                    viewport,
+                    PreviewControls(ready, interactive, supportsInput, inputReady, needsCapture),
+                    send,
+                    input,
+                    updates,
+                    layout,
+                )
             }
         }
     }
@@ -304,5 +250,110 @@ private fun Coordinates(
             changeX("")
             changeY("")
         }, enabled = interactive && valid) { Text("Click") }
+    }
+}
+
+private fun Modifier.watchBrowserGestures(updates: BrowserRefresh?) =
+    pointerInput(updates) {
+        if (updates == null) return@pointerInput
+        try {
+            awaitPointerEventScope {
+                while (true) {
+                    updates.touching = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+                }
+            }
+        } finally {
+            updates.touching = false
+        }
+    }
+
+private data class PreviewControls(
+    val ready: Boolean,
+    val interactive: Boolean,
+    val supportsInput: Boolean,
+    val inputReady: Boolean,
+    val needsCapture: Boolean,
+)
+
+@Composable
+private fun PreviewFrame(
+    debug: DebugSnapshot,
+    data: String,
+    bitmap: ImageBitmap,
+    frameSize: BrowserViewport,
+    viewport: BrowserViewport,
+    controls: PreviewControls,
+    send: (DebugRequest) -> Unit,
+    input: (BrowserInput) -> Unit,
+    updates: BrowserRefresh?,
+    layout: BrowserLayout?,
+) {
+    val live = updates != null
+    val (ready, interactive, supportsInput, inputReady, needsCapture) = controls
+    var x by remember(data) { mutableStateOf("") }
+    var y by remember(data) { mutableStateOf("") }
+    var zoomed by remember { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val zoom = if (zoomed) Modifier.horizontalScroll(rememberScrollState()).width(maxWidth * 2) else Modifier.fillMaxWidth()
+        Viewport(
+            bitmap,
+            frameSize,
+            interactive,
+            dimmed = needsCapture,
+            swipe = inputReady && !zoomed,
+            click = { px, py ->
+                if (live) {
+                    send(DebugRequest(DebugAction.CLICK, x = px, y = py, viewport = viewport))
+                } else {
+                    x = px.toString()
+                    y = py.toString()
+                }
+            },
+            scroll = input,
+            modifier = zoom,
+        )
+    }
+    if (live && supportsInput && debug.state == "running") {
+        BrowserKeyboard(inputReady, input, updates, paused = needsCapture)
+    }
+    when {
+        needsCapture -> Unit
+        debug.paused -> Caption("Continue in the debugger to interact with this page.")
+        !live -> {
+            Caption("Tap to choose a point, then confirm the click.")
+            Coordinates(viewport, x, y, { x = it }, { y = it }, interactive, send)
+        }
+        supportsInput && zoomed -> Caption("Drag to pan. Use the arrows to scroll the page.")
+        supportsInput -> Caption("Tap to click or swipe to scroll. Use test data only.")
+        else -> Caption("Tap to click. This host supports clicks and refresh only.")
+    }
+    if (!live && supportsInput && debug.state == "running") {
+        if (!needsCapture) BrowserNavigation(viewport, true, inputReady, input)
+        BrowserKeyboard(inputReady, input, updates, paused = needsCapture)
+    }
+    if (needsCapture) return
+    if (updates != null && debug.state == "running") RefreshToggle(updates)
+    PreviewDisplayOptions(debug, layout, viewport, ready, zoomed) { zoomed = !zoomed }
+}
+
+@Composable
+private fun PreviewDisplayOptions(
+    debug: DebugSnapshot,
+    layout: BrowserLayout?,
+    viewport: BrowserViewport,
+    ready: Boolean,
+    zoomed: Boolean,
+    toggleZoom: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (layout != null) BrowserLayoutButton(layout, viewport, ready)
+        TextButton(toggleZoom) { Text(if (zoomed) "Fit page" else "Zoom in") }
+        if (!debug.page.isNullOrBlank()) {
+            TextButton({ expanded = !expanded }) { Text(if (expanded) "Hide page text" else "Page text") }
+        }
+    }
+    if (expanded && !debug.page.isNullOrBlank()) {
+        SelectionContainer { Caption(debug.page.orEmpty()) }
     }
 }

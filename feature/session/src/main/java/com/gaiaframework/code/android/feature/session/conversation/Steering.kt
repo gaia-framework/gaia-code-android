@@ -16,6 +16,14 @@ internal fun CodeCommand.Steer.receipt(snapshot: CodeSession): SteeringMessage? 
         ?: snapshot.history.asReversed().firstNotNullOfOrNull { it.steering.firstOrNull(::matches) }
 }
 
+private fun SessionStore.steeringFailed(error: Exception) {
+    if (error is CodeFailure && error.conflict) {
+        ui = ui.copy(error = "Not delivered. Your draft is saved here. Refresh to check the current run.")
+    } else {
+        handle(error)
+    }
+}
+
 /** Steering never changes the queued turn or the selected model, effort or permissions. */
 internal fun SessionStore.steer(rendered: CodeSession) {
     val current = ui
@@ -30,13 +38,7 @@ internal fun SessionStore.steer(rendered: CodeSession) {
         current.attemptedSteer?.takeIf { session.sameWorkAs(it.session) && it.prompt == text }
             ?: CodeCommand.Steer(session, text, access)
 
-    once(onFailure = { error ->
-        if (error is CodeFailure && error.conflict) {
-            ui = ui.copy(error = "Not delivered. Your draft is saved here. Refresh to check the current run.")
-        } else {
-            handle(error)
-        }
-    }) {
+    once(onFailure = ::steeringFailed) {
         ui = ui.copy(attemptedSteer = command)
         val next = service.sessions.submit(command)
         if (api !== service || ui.selected?.id != session.id) return@once

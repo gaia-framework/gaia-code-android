@@ -8,6 +8,7 @@ import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.parser.Parser
 import org.commonmark.renderer.html.HtmlRenderer
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.TextNode
 import org.jsoup.safety.Cleaner
 import org.jsoup.safety.Safelist
@@ -112,28 +113,7 @@ internal fun parseDocument(
     val html = if (markdown) renderer.render(parser.parse(text)) else text
     val document = Jsoup.parse(html)
     val hasScript = !markdown && document.selectFirst("script") != null
-    val sheets = mutableListOf<Sheet>()
-    var skipped = false
-    val linked = mutableSetOf<String>()
-    for (style in document.select("style,link[rel]")) {
-        if (markdown || style.hasAttr("disabled")) continue
-        if (style.normalName() == "link" && !style.attr("rel").trim().equals("stylesheet", ignoreCase = true)) continue
-        val media = style.attr("media").trim()
-        if (style.normalName() == "style") {
-            sheets += Sheet(inline = style.data(), media = media)
-        } else {
-            // Only a checkout-root document has an unambiguous web root. Resolve through the
-            // same path policy and approved file reader as a normal relative stylesheet.
-            val href = style.attr("href").trim()
-            val css = relativeFile(path, if ('/' !in path) href.removePrefix("/") else href)
-            if (css != null && css.endsWith(".css", ignoreCase = true) && (css in linked || linked.size < 4)) {
-                linked += css
-                sheets += Sheet(path = css, media = media)
-            } else {
-                skipped = true
-            }
-        }
-    }
+    val styles = if (markdown) DocumentStyles() else document.collectStyles(path)
     document.select("script,style,iframe,frame,object,embed,noscript,template,base,link,meta,svg,math").remove()
     document.select("img").forEach { it.after(TextNode(it.attr("alt"))).remove() }
     document.select("input[type=checkbox]").forEach {
@@ -148,9 +128,49 @@ internal fun parseDocument(
     if (markdown) clean.indexHeadings()
     val links = clean.rewriteLinks(path)
     clean.outputSettings().prettyPrint(false)
+    return DocumentPage(clean.body().outerHtml(), links, styles.sheets, styles.skipped, hasScript && !clean.body().hasText())
+}
+
+private data class DocumentStyles(
+    val sheets: List<Sheet> = emptyList(),
+    val skipped: Boolean = false,
+)
+
+private fun Document.collectStyles(path: String): DocumentStyles {
+    val sheets = mutableListOf<Sheet>()
+    var skipped = false
+    val linked = mutableSetOf<String>()
+    for (style in select("style,link[rel]")) {
+        if (style.hasAttr("disabled")) continue
+        if (style.normalName() == "link" && !style.attr("rel").trim().equals("stylesheet", ignoreCase = true)) continue
+        val media = style.attr("media").trim()
+        if (style.normalName() == "style") {
+            sheets += Sheet(inline = style.data(), media = media)
+        } else {
+            // Only a checkout-root document has an unambiguous web root. Resolve through the
+            // same path policy and approved file reader as a normal relative stylesheet.
+            val href = style.attr("href").trim()
+            val css = stylesheetPath(path, href)
+            if (css != null && linked.acceptStylesheet(css)) {
+                sheets += Sheet(path = css, media = media)
+            } else {
+                skipped = true
+            }
+        }
+    }
     // The last occurrence determines cascade order. Keep distinct media queries.
-    val cascade = sheets.asReversed().distinct().asReversed()
-    return DocumentPage(clean.body().outerHtml(), links, cascade, skipped, hasScript && !clean.body().hasText())
+    return DocumentStyles(sheets.asReversed().distinct().asReversed(), skipped)
+}
+
+private fun stylesheetPath(
+    path: String,
+    href: String,
+) = relativeFile(path, if ('/' !in path) href.removePrefix("/") else href)
+
+private fun MutableSet<String>.acceptStylesheet(path: String): Boolean {
+    if (!path.endsWith(".css", ignoreCase = true) || (size >= 4 && path !in this)) return false
+    add(path)
+    return true
 }
 
 internal data class RenderedPage(
@@ -187,9 +207,13 @@ private fun DocumentPage.assemble(
     var omitted = skippedStyles
     val styles = StringBuilder()
     for (sheet in sheets) {
-        val css = sheet.inline ?: sheet.path?.let(local::get)
-        val bytes = css?.toByteArray()?.size
-        if (css == null || bytes == null || bytes > budget) {
+        val css: String? = sheet.inline ?: sheet.path?.let(local::get)
+        if (css == null) {
+            omitted = true
+            continue
+        }
+        val bytes = css.toByteArray().size
+        if (bytes > budget) {
             omitted = true
             continue
         }

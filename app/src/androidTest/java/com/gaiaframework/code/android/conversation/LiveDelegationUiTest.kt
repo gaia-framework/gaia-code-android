@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
+import com.gaiaframework.code.RunAgent
 import com.gaiaframework.code.SessionPermissions
 import com.gaiaframework.code.android.BuildConfig
 import com.gaiaframework.code.android.core.data.network.CodeHttp
@@ -73,13 +74,7 @@ class LiveDelegationUiTest {
         check(workers.all { (it.team != null) == (mode == "team") })
         check(refreshed.agentEdits == edits)
         val shared = refreshed.agentWorkspace == "shared"
-        if (edits) {
-            val actualWorkspace = if (shared) "shared" else "isolated"
-            if (savedId == null) check(actualWorkspace == workspace)
-            check(workers.all { it.workspace == actualWorkspace && it.integration == "applied" })
-            val paths = workers.flatMap { it.changes }.map { it.path }.toSet()
-            if (savedId == null) check(paths == setOf("dates.md", "times.md")) else check(paths.size >= 2)
-        }
+        if (edits) checkWorkerChanges(workers, shared, savedId, workspace)
 
         val tag =
             when {
@@ -87,6 +82,29 @@ class LiveDelegationUiTest {
                 edits -> "parallel-$mode"
                 else -> "live-$mode"
             }
+        inspectWorkers(workers, tag, edits, shared)
+        if (shared) checkSharedOptions(mode, requireNotNull(refreshed.targetId))
+    }
+
+    private fun checkWorkerChanges(
+        workers: List<RunAgent>,
+        shared: Boolean,
+        savedId: String?,
+        workspace: String?,
+    ) {
+        val actualWorkspace = if (shared) "shared" else "isolated"
+        if (savedId == null) check(actualWorkspace == workspace)
+        check(workers.all { it.workspace == actualWorkspace && it.integration == "applied" })
+        val paths = workers.flatMap { it.changes }.map { it.path }.toSet()
+        if (savedId == null) check(paths == setOf("dates.md", "times.md")) else check(paths.size >= 2)
+    }
+
+    private fun inspectWorkers(
+        workers: List<RunAgent>,
+        tag: String,
+        edits: Boolean,
+        shared: Boolean,
+    ) {
         compose.onNodeWithTag("conversation-turns").performScrollToNode(hasText("Agents"))
         capture("$tag-task")
         compose.onNodeWithText("Agents").performScrollTo().performClick()
@@ -112,7 +130,6 @@ class LiveDelegationUiTest {
             compose.onNodeWithContentDescription("Back to agents").performClick()
         }
         compose.onNodeWithContentDescription("Close agents").performClick()
-        if (shared) checkSharedOptions(mode, requireNotNull(refreshed.targetId))
     }
 
     private fun checkSharedOptions(

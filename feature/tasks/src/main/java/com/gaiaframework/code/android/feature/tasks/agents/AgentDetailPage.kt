@@ -220,9 +220,10 @@ private fun Assignment(
         remember(agent.task, panel.messages) {
             agent.task.takeUnless { panel.includesPreview(AgentRole.LEAD, it) }
         }
+    val summaryText = agent.summary
     val summary =
-        remember(agent.summary, panel.messages) {
-            agent.summary?.takeUnless { panel.includesPreview(AgentRole.ASSISTANT, it) }
+        remember(summaryText, panel.messages) {
+            summaryText.orEmpty().takeUnless { panel.includesPreview(AgentRole.ASSISTANT, it) }
         }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

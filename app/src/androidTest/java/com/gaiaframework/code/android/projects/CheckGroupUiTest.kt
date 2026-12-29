@@ -112,6 +112,29 @@ class CheckGroupUiTest {
         }
     }
 
+    private fun validateWrite(
+        path: String,
+        op: JSONObject,
+        ids: Set<String>,
+    ) {
+        val action = op.getString("action")
+        when (action) {
+            "saveCheckBatch" -> {
+                require(path == "code/projects")
+                val rows = op.getJSONArray("reviews")
+                require(List(rows.length()) { rows.getJSONObject(it).getString("sessionId") }.toSet() == ids)
+            }
+            "forgetCheckBatch" -> require(path == "code/projects")
+            "rerun" -> {
+                val receipt = checkNotNull(state.projects).checkBatch.single { it.requestId == op.getString("requestId") }
+                require(receipt.sessionId in ids && path == "code/sessions/${receipt.sessionId}/actions")
+                require(receipt.version == op.getLong("version") && receipt.revision == op.getString("revision"))
+            }
+            else -> error("Unexpected write")
+        }
+        writes.add(action)
+    }
+
     @Test fun runAndResume() {
         val args = InstrumentationRegistry.getArguments()
         val port = args.getString("groupPort")?.toIntOrNull()
@@ -126,25 +149,7 @@ class CheckGroupUiTest {
         require(ids.size == 3)
         val transport =
             CodeTransport { path, body ->
-                if (body != null) {
-                    val op = JSONObject(body)
-                    val action = op.getString("action")
-                    when (action) {
-                        "saveCheckBatch" -> {
-                            require(path == "code/projects")
-                            val rows = op.getJSONArray("reviews")
-                            require(List(rows.length()) { rows.getJSONObject(it).getString("sessionId") }.toSet() == ids)
-                        }
-                        "forgetCheckBatch" -> require(path == "code/projects")
-                        "rerun" -> {
-                            val receipt = checkNotNull(state.projects).checkBatch.single { it.requestId == op.getString("requestId") }
-                            require(receipt.sessionId in ids && path == "code/sessions/${receipt.sessionId}/actions")
-                            require(receipt.version == op.getLong("version") && receipt.revision == op.getString("revision"))
-                        }
-                        else -> error("Unexpected write")
-                    }
-                    writes.add(action)
-                }
+                if (body != null) validateWrite(path, JSONObject(body), ids)
                 connection.exchange(path, body)
             }
         runBlocking { model.pairing.signIn(HttpWorkspace(transport), root.toString(), ids.first()) }

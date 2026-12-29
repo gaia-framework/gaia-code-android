@@ -149,26 +149,36 @@ import com.gaiaframework.code.validReply
                         Text(title, style = MaterialTheme.typography.titleSmall)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (open) Tool(Icons.Outlined.Fullscreen, "Open full question", click = expand)
-                    TextButton(
-                        toggle,
-                        enabled = !ui.busy,
-                        modifier =
-                            Modifier.semantics {
-                                if (ui.proposal == null) stateDescription = if (open) "Expanded" else "Collapsed"
-                            },
-                    ) {
-                        if (ui.proposal != null) {
-                            Text("View approval")
-                        } else {
-                            Text(if (open) "Later" else "Reply")
-                            DisclosureArrow(open)
-                        }
-                    }
-                }
+                QuestionActions(ui, open, expand, toggle)
             }
             if (open) QuestionContent(ui, model, question, inCall)
+        }
+    }
+}
+
+@Composable
+private fun QuestionActions(
+    ui: WorkbenchState,
+    open: Boolean,
+    expand: () -> Unit,
+    toggle: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (open) Tool(Icons.Outlined.Fullscreen, "Open full question", click = expand)
+        TextButton(
+            toggle,
+            enabled = !ui.busy,
+            modifier =
+                Modifier.semantics {
+                    if (ui.proposal == null) stateDescription = if (open) "Expanded" else "Collapsed"
+                },
+        ) {
+            if (ui.proposal != null) {
+                Text("View approval")
+            } else {
+                Text(if (open) "Later" else "Reply")
+                DisclosureArrow(open)
+            }
         }
     }
 }

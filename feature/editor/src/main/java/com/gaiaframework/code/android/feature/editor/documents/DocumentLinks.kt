@@ -45,14 +45,7 @@ internal fun Document.rewriteLinks(path: String): Map<String, DocumentLink> {
         if (href.isEmpty() || href.length > 2048) continue
         val samePage = href.startsWith('#')
         val target = if (samePage) path else relativeFile(path, href) ?: continue
-        val section =
-            if ('#' in href) {
-                runCatching { URI(href.replace(" ", "%20")).fragment }
-                    .getOrNull()
-                    ?.takeUnless { it.any(Char::isISOControl) || ":~:" in it }
-            } else {
-                null
-            }
+        val section = href.localSection()
         if (target == path) {
             if (section != null) element.attr("href", URI(null, null, section).toASCIIString())
         } else {
@@ -62,4 +55,11 @@ internal fun Document.rewriteLinks(path: String): Map<String, DocumentLink> {
         }
     }
     return links
+}
+
+private fun String.localSection(): String? {
+    if ('#' !in this) return null
+    return runCatching { URI(replace(" ", "%20")).fragment }
+        .getOrNull()
+        ?.takeUnless { it.any(Char::isISOControl) || ":~:" in it }
 }

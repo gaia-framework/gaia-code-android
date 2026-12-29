@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.gaiaframework.code.QuestionItem
 import com.gaiaframework.code.android.core.designsystem.Tool
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.conversation.AnswerDraft
@@ -104,30 +105,7 @@ internal fun GroupQuestions(
     if (item == null) {
         if (fullScreen) Text("Review answers", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
         ReviewAnswers(group, enabled, page)
-        val followUp = ui.selected?.state == "review" && ui.proposal == null
-        val localEdits = group.items.any(group::differsFromVoice)
-        val canSpeak = inCall && group.complete && !localEdits
-
-        if (inCall && localEdits) {
-            Hint("Submit here to include edits on this device. “Code submit answers” sends only the voice drafts.")
-        } else if (canSpeak) {
-            Hint(
-                if (followUp) "Say “Code submit answers” or tap below to start a follow-up." else "You can also say “Code submit answers”.",
-            )
-        }
-        if (ui.proposal != null) {
-            Hint("Submitting answers won’t approve the action.")
-        } else if (followUp && !canSpeak) {
-            Hint("Submitting answers starts a follow-up.")
-        }
-
-        Button(
-            { model.answer(group.groupId) },
-            Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            enabled = enabled && group.complete,
-        ) {
-            Text("Submit all")
-        }
+        SubmitAnswers(ui, model, group, inCall)
         return
     }
 
@@ -145,31 +123,9 @@ internal fun GroupQuestions(
     key(item.id) {
         Text(item.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
         if (inCall) VoiceQuestionHelp()
-        if (spoken.resolved && !group.edited(item)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Mic, null, Modifier.padding(end = 6.dp))
-                Hint(if (spoken.skipped) "Skipped by voice" else "Draft from voice call")
-            }
-        } else if (spoken.resolved && group.differsFromVoice(item)) {
-            if (!spoken.skipped) Hint("Voice draft · ${spoken.text}")
-            TextButton({ edit(null) }, enabled = enabled) {
-                Text(if (spoken.skipped) "Use skip from voice call" else "Use voice draft")
-            }
-        }
-        if (!draft.skipped) {
-            if (item.options.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    item.options.forEach { option ->
-                        FilterChip(
-                            selected = draft.text == option,
-                            onClick = { edit(AnswerDraft(option)) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            enabled = enabled,
-                            label = { Text(option, Modifier.padding(vertical = 6.dp)) },
-                        )
-                    }
-                }
-            }
+        VoiceDraft(group, item, spoken, enabled, edit)
+        if (!draft.skipped && item.options.isNotEmpty()) {
+            AnswerOptions(item, draft, enabled, edit)
         }
 
         // Bring the actions into view with the field when the keyboard opens.
@@ -223,26 +179,7 @@ internal fun GroupQuestions(
             } else if (group.edited(item)) {
                 Hint("Skipped")
             }
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(
-                    { edit(draft.copy(skipped = !draft.skipped)) },
-                    enabled = enabled,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(if (draft.skipped) "Undo skip" else "Skip")
-                }
-                Button(
-                    advance,
-                    enabled = enabled,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(if (review) "Review answers" else "Next")
-                }
-            }
+            AnswerActions(draft, enabled, review, edit, advance)
         }
     }
 }
@@ -298,6 +235,110 @@ private fun ReviewAnswers(
                 )
             }
             Icon(Icons.Outlined.Edit, "Edit answer ${index + 1}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun SubmitAnswers(
+    ui: WorkbenchState,
+    model: TaskActions,
+    group: QuestionDrafts,
+    inCall: Boolean,
+) {
+    val followUp = ui.selected?.state == "review" && ui.proposal == null
+    val localEdits = group.items.any(group::differsFromVoice)
+    val canSpeak = inCall && group.complete && !localEdits
+
+    if (inCall && localEdits) {
+        Hint("Submit here to include edits on this device. “Code submit answers” sends only the voice drafts.")
+    } else if (canSpeak) {
+        Hint(
+            if (followUp) "Say “Code submit answers” or tap below to start a follow-up." else "You can also say “Code submit answers”.",
+        )
+    }
+    if (ui.proposal != null) {
+        Hint("Submitting answers won’t approve the action.")
+    } else if (followUp && !canSpeak) {
+        Hint("Submitting answers starts a follow-up.")
+    }
+
+    Button(
+        { model.answer(group.groupId) },
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        enabled = ui.canAnswer && group.complete,
+    ) {
+        Text("Submit all")
+    }
+}
+
+@Composable
+private fun VoiceDraft(
+    group: QuestionDrafts,
+    item: QuestionItem,
+    spoken: AnswerDraft,
+    enabled: Boolean,
+    edit: (AnswerDraft?) -> Unit,
+) {
+    if (spoken.resolved && !group.edited(item)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Mic, null, Modifier.padding(end = 6.dp))
+            Hint(if (spoken.skipped) "Skipped by voice" else "Draft from voice call")
+        }
+    } else if (spoken.resolved && group.differsFromVoice(item)) {
+        if (!spoken.skipped) Hint("Voice draft · ${spoken.text}")
+        TextButton({ edit(null) }, enabled = enabled) {
+            Text(if (spoken.skipped) "Use skip from voice call" else "Use voice draft")
+        }
+    }
+}
+
+@Composable
+private fun AnswerOptions(
+    item: QuestionItem,
+    draft: AnswerDraft,
+    enabled: Boolean,
+    edit: (AnswerDraft) -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        item.options.forEach { option ->
+            FilterChip(
+                selected = draft.text == option,
+                onClick = { edit(AnswerDraft(option)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+                enabled = enabled,
+                label = { Text(option, Modifier.padding(vertical = 6.dp)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AnswerActions(
+    draft: AnswerDraft,
+    enabled: Boolean,
+    review: Boolean,
+    edit: (AnswerDraft) -> Unit,
+    advance: () -> Unit,
+) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(
+            { edit(draft.copy(skipped = !draft.skipped)) },
+            enabled = enabled,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(if (draft.skipped) "Undo skip" else "Skip")
+        }
+        Button(
+            advance,
+            enabled = enabled,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(if (review) "Review answers" else "Next")
         }
     }
 }
