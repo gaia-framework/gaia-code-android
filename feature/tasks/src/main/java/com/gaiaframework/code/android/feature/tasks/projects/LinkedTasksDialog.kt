@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.core.designsystem.Confirm
 import com.gaiaframework.code.android.core.designsystem.Tool
@@ -79,79 +80,7 @@ fun LinkedTasksDialog(
                         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Caption("Compare independent worktrees. Only the instructions you approve go to the other task.")
-                        ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        val available = !ui.busy && !pair.locked
-                        val projects = ui.projects?.projects.orEmpty()
-                        val choices = remember(pair.projectId, ui.projects, ui.sessions) { pair.choices(ui) }
-                        if (ui.savedCheckPair.isNotEmpty()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(actions::openSaved, enabled = available) { Text("Open last check pair") }
-                                TextButton(actions::forgetSaved, enabled = available) { Text("Forget pair") }
-                            }
-                        }
-                        Picker(
-                            "Code project",
-                            projects.firstOrNull { it.id == pair.projectId }?.name ?: "All active tasks",
-                            listOf(Choice("", "All active tasks")) + projects.map { Choice(it.id, it.name) },
-                            available,
-                        ) {
-                            actions.project(it.ifBlank { null })
-                        }
-                        if (ui.canCheckGroups) {
-                            CheckGroupPanel(ui, pair, choices, actions.groups, available)
-                        }
-                        if (choices.size < 2) Caption("Choose a project with two active tasks or use all active tasks.")
-                        if (pair.complete) {
-                            val pending = pair.pending(ui).size
-                            if (pending > 0) {
-                                FilledTonalButton(actions::resumePending, Modifier.fillMaxWidth(), enabled = available) {
-                                    Text("Resume pending checks ($pending)")
-                                }
-                            }
-                            if (ui.access?.linkedChecks == true) Caption("Rerunning both saves this pair for recovery on your account.")
-                            FilledTonalButton(
-                                { actions.rerun() },
-                                Modifier.fillMaxWidth(),
-                                enabled = available && pair.ids.all { pair.details[it]?.canCheck(ui) == true },
-                            ) { Text("Rerun both checks") }
-                        }
-                        val side: @Composable (Int) -> Unit = { index ->
-                            val id = if (index == 0) pair.first else pair.second
-                            val other = if (index == 0) pair.second else pair.first
-                            val options =
-                                choices.filter { it.id != other }.map {
-                                    Choice(
-                                        it.id,
-                                        it.title,
-                                        it.repository + " · " + it.branch,
-                                    )
-                                }
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Picker(
-                                    "Task " + (index + 1),
-                                    options.firstOrNull { it.id == id }?.name ?: "Choose a task",
-                                    options,
-                                    available,
-                                ) {
-                                    actions.choose(index, it)
-                                }
-                                if (id != null) {
-                                    key(id) {
-                                        pair.details[id]?.let { LinkedTaskCard(ui, pair, id, it, actions) }
-                                    }
-                                }
-                            }
-                        }
-                        if (wide) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Box(Modifier.weight(1f)) { side(0) }
-                                Box(Modifier.weight(1f)) { side(1) }
-                            }
-                        } else {
-                            side(0)
-                            side(1)
-                        }
+                        LinkedTaskComparison(ui, pair, actions, wide)
                     }
                 }
             }
@@ -209,5 +138,107 @@ private fun Picker(
                 }
             }
         }, confirmButton = { TextButton({ open = false }) { Text("Cancel") } })
+    }
+}
+
+@Composable
+private fun LinkedTaskComparison(
+    ui: WorkbenchState,
+    pair: LinkedTasks,
+    actions: LinkedActions,
+    wide: Boolean,
+) {
+    Caption("Compare independent worktrees. Only the instructions you approve go to the other task.")
+    ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    val available = !ui.busy && !pair.locked
+    val projects = ui.projects?.projects.orEmpty()
+    val choices = remember(pair.projectId, ui.projects, ui.sessions) { pair.choices(ui) }
+    if (ui.savedCheckPair.isNotEmpty()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(actions::openSaved, enabled = available) { Text("Open last check pair") }
+            TextButton(actions::forgetSaved, enabled = available) { Text("Forget pair") }
+        }
+    }
+    Picker(
+        "Code project",
+        projects.firstOrNull { it.id == pair.projectId }?.name ?: "All active tasks",
+        listOf(Choice("", "All active tasks")) + projects.map { Choice(it.id, it.name) },
+        available,
+    ) {
+        actions.project(it.ifBlank { null })
+    }
+    if (ui.canCheckGroups) {
+        CheckGroupPanel(ui, pair, choices, actions.groups, available)
+    }
+    if (choices.size < 2) Caption("Choose a project with two active tasks or use all active tasks.")
+    if (pair.complete) CheckPairActions(ui, pair, actions, available)
+    val side: @Composable (Int) -> Unit = { index ->
+        LinkedTaskPicker(ui, pair, actions, index, choices, available)
+    }
+    if (wide) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.weight(1f)) { side(0) }
+            Box(Modifier.weight(1f)) { side(1) }
+        }
+    } else {
+        side(0)
+        side(1)
+    }
+}
+
+@Composable
+private fun CheckPairActions(
+    ui: WorkbenchState,
+    pair: LinkedTasks,
+    actions: LinkedActions,
+    available: Boolean,
+) {
+    val pending = pair.pending(ui).size
+    if (pending > 0) {
+        FilledTonalButton(actions::resumePending, Modifier.fillMaxWidth(), enabled = available) {
+            Text("Resume pending checks ($pending)")
+        }
+    }
+    if (ui.access?.linkedChecks == true) Caption("Rerunning both saves this pair for recovery on your account.")
+    FilledTonalButton(
+        { actions.rerun() },
+        Modifier.fillMaxWidth(),
+        enabled = available && pair.ids.all { pair.details[it]?.canCheck(ui) == true },
+    ) { Text("Rerun both checks") }
+}
+
+@Composable
+private fun LinkedTaskPicker(
+    ui: WorkbenchState,
+    pair: LinkedTasks,
+    actions: LinkedActions,
+    index: Int,
+    choices: List<CodeSession>,
+    available: Boolean,
+) {
+    val id = if (index == 0) pair.first else pair.second
+    val other = if (index == 0) pair.second else pair.first
+    val options =
+        choices.filter { it.id != other }.map {
+            Choice(
+                it.id,
+                it.title,
+                it.repository + " · " + it.branch,
+            )
+        }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Picker(
+            "Task " + (index + 1),
+            options.firstOrNull { it.id == id }?.name ?: "Choose a task",
+            options,
+            available,
+        ) {
+            actions.choose(index, it)
+        }
+        if (id != null) {
+            key(id) {
+                pair.details[id]?.let { LinkedTaskCard(ui, pair, id, it, actions) }
+            }
+        }
     }
 }

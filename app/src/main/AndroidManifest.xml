@@ -4,6 +4,7 @@
         android:protectionLevel="signature" />
     <application android:label="GAIA Code" android:allowBackup="false" android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_policy" android:icon="@drawable/ic_code"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".HandoffActivity" android:exported="true"

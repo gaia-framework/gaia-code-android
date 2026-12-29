@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.media.ExifInterface
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Base64
@@ -30,6 +29,11 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.exifinterface.media.ExifInterface
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.captureToBitmap
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gaiaframework.code.CodeReply
 import com.gaiaframework.code.SessionPermissions
@@ -44,6 +48,7 @@ import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
 import com.gaiaframework.code.android.feature.session.speech.voiceTask
 import com.gaiaframework.code.android.feature.workbench.Workbench
 import com.gaiaframework.code.android.fixtures.captureQaWindow
+import com.gaiaframework.code.android.fixtures.useFixture
 import com.gaiaframework.code.media.CodeAttachment
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
@@ -378,9 +383,8 @@ class AttachmentUiTest {
 
     @Test fun jpegPreviewRespectsCameraOrientation() {
         openFixture()
-        val photo = File.createTempFile("orientation-", ".jpg", context.cacheDir)
         val bytes =
-            try {
+            File.createTempFile("orientation-", ".jpg", context.cacheDir).useFixture { photo ->
                 val pixels = IntArray(320 * 320) { if (it < 160 * 320) Color.RED else Color.BLUE }
                 val bitmap = Bitmap.createBitmap(pixels, 320, 320, Bitmap.Config.ARGB_8888)
                 photo.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it)) }
@@ -389,18 +393,22 @@ class AttachmentUiTest {
                 metadata.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
                 metadata.saveAttributes()
                 photo.readBytes()
-            } finally {
-                photo.delete()
             }
         attach("camera.jpg", "image/jpeg", bytes)
         compose.onNodeWithText("camera.jpg").performClick()
         val preview = compose.onNodeWithContentDescription("Preview of camera.jpg")
         compose.waitUntil(5000) { preview.isDisplayed() }
-        val image = preview.captureToImage().asAndroidBitmap()
-        val side = minOf(image.height, image.width) / 5
-        check(Color.blue(image.getPixel(image.width / 2 - side, image.height / 2)) > 225)
-        check(Color.red(image.getPixel(image.width / 2 + side, image.height / 2)) > 225)
-        image.recycle()
+        // Compose cannot capture dialogs below API 28. Sample the preview inside this app's dialog.
+        val bounds = preview.fetchSemanticsNode().boundsInWindow
+        val side = minOf(bounds.height, bounds.width) / 5
+        lateinit var image: Bitmap
+        onView(isRoot()).inRoot(isDialog()).perform(captureToBitmap { image = it })
+        try {
+            check(Color.blue(image.getPixel((bounds.center.x - side).toInt(), bounds.center.y.toInt())) > 225)
+            check(Color.red(image.getPixel((bounds.center.x + side).toInt(), bounds.center.y.toInt())) > 225)
+        } finally {
+            image.recycle()
+        }
         capture("orientation")
         compose.onNodeWithText("Close").performClick()
     }
@@ -470,12 +478,7 @@ class AttachmentUiTest {
         assumeTrue(port != null)
         check(requireNotNull(port) in 1024..65535 && BuildConfig.DEBUG && context.packageName.endsWith(".qa.pass24"))
         val file = File(context.cacheDir, "attachment-lab")
-        val service =
-            try {
-                HttpWorkspace(CodeHttp(endpoint("http://127.0.0.1:$port"), file.readText().trim()))
-            } finally {
-                file.delete()
-            }
+        val service = file.useFixture { HttpWorkspace(CodeHttp(endpoint("http://127.0.0.1:$port"), it.readText().trim())) }
         open(service, null)
         val access = requireNotNull(ui.access)
         val chosen = args.getString("mediaModel") ?: requireNotNull(access.model)

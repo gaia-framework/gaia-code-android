@@ -42,6 +42,8 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.conversation.TaskActions
 import com.gaiaframework.code.android.feature.tasks.activity.shortTime
 
+private const val REVIEW_ACTIONS = "Review actions"
+
 @Composable internal fun ToolApprovalCard(
     request: ToolApproval,
     ui: WorkbenchState,
@@ -56,11 +58,11 @@ import com.gaiaframework.code.android.feature.tasks.activity.shortTime
     if (compact) {
         if (showLabel) {
             TextButton({ expanded = true }, enabled = !ui.busy) {
-                Icon(Icons.Outlined.Shield, "Review actions")
+                Icon(Icons.Outlined.Shield, REVIEW_ACTIONS)
                 Text("Review", Modifier.padding(start = 8.dp))
             }
         } else {
-            Tool(Icons.Outlined.Shield, "Review actions", !ui.busy) { expanded = true }
+            Tool(Icons.Outlined.Shield, REVIEW_ACTIONS, !ui.busy) { expanded = true }
         }
     } else {
         Surface(
@@ -78,7 +80,7 @@ import com.gaiaframework.code.android.feature.tasks.activity.shortTime
                     Text(if (ui.busy) "Sending your decision…" else "Refresh the task to confirm the result.")
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                        Button({ expanded = true }, enabled = !ui.busy) { Text("Review actions") }
+                        Button({ expanded = true }, enabled = !ui.busy) { Text(REVIEW_ACTIONS) }
                         if (viewQuestion != null) {
                             TextButton(viewQuestion, enabled = !ui.busy) { Text("View question") }
                         }
@@ -97,7 +99,7 @@ import com.gaiaframework.code.android.feature.tasks.activity.shortTime
         onDismissRequest = { expanded = false },
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Review actions", Modifier.weight(1f))
+                Text(REVIEW_ACTIONS, Modifier.weight(1f))
                 IconButton({ expanded = false }) { Icon(Icons.Outlined.Close, "Review later") }
             }
         },

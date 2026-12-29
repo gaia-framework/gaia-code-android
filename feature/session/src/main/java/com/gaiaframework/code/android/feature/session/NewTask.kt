@@ -1,5 +1,6 @@
 package com.gaiaframework.code.android.feature.session
 
+import com.gaiaframework.code.CodeCapabilities
 import com.gaiaframework.code.CodeCommand
 import com.gaiaframework.code.SessionPermissions
 import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
@@ -20,6 +21,9 @@ data class NewTask(
     val agentWorkspace: String? = null,
 ) {
     val agentEdits get() = agentWorkspace != null
+
+    /** Prefer the draft selection, then the server default. An ambiguous catalog has no implicit choice. */
+    fun resolvedModel(access: CodeCapabilities?): String? = model ?: access?.model ?: access?.models?.singleOrNull()
 
     val retry get() =
         attempted?.takeIf {

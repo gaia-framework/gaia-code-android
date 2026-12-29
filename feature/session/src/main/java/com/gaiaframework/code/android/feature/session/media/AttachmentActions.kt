@@ -5,6 +5,7 @@ import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.android.feature.session.SessionStore
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.media.CodeAttachment
+import com.gaiaframework.code.media.CodeAttachments
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -101,7 +102,7 @@ class AttachmentActions internal constructor(
         val task = ui.newTask
         if (target != ui.attachmentTarget || store.api == null) return
         val drafts = (task?.attachments ?: ui.attachments) + files
-        val model = if (task == null) ui.composerModel else task.model ?: ui.access?.model ?: ui.access?.models?.singleOrNull()
+        val model = if (task == null) ui.composerModel else task.resolvedModel(ui.access)
         val inputs = ui.access.inputsFor(model)
         drafts.invalidFor(inputs)?.let { throw SelectionFailure(it) }
         if (drafts.ids.distinct().size != drafts.size) throw SelectionFailure("This attachment is already in your draft.")
@@ -151,49 +152,69 @@ class AttachmentActions internal constructor(
         val job = currentCoroutineContext()[Job]
         uploadJob = job
         try {
-            for (draft in drafts) {
-                if (draft.uploaded) continue
-                if (!current()) return false
-                val file = draft.file
-                store.ui = store.ui.copy(upload = UploadProgress(file.name, 0))
-                withContext(Dispatchers.IO) {
-                    draft.open().use { source ->
-                        var last = 0
-                        transport.upload(file, source) { offset ->
-                            val percent = (100L * offset / file.size).toInt()
-                            if (percent >= last + 5 || percent == 100) {
-                                last = percent
-                                withContext(Dispatchers.Main.immediate) {
-                                    if (!current()) throw CancellationException()
-                                    store.ui = store.ui.copy(upload = UploadProgress(file.name, percent))
-                                }
-                            }
-                        }
-                    }
-                }
-                if (!current()) return false
-                draft.uploaded = true
-            }
-            return current()
+            return uploadPending(transport, drafts, ::current)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!current()) return false
-            if (e is CodeFailure && e.status in setOf(401, 403)) throw e
-            val message =
-                when {
-                    e is CodeFailure && e.status == 413 -> "File too large. Choose a smaller one."
-                    e is CodeFailure && e.status == 409 -> "The file changed. Remove it and attach it again."
-                    e is CodeFailure && e.status in setOf(400, 415, 422) -> "Unsupported media. Check the file format and size."
-                    else -> "Couldn’t upload a file. Retry or reselect it. Your draft is still here."
-                }
-            store.ui = store.ui.copy(error = message)
+            uploadFailed(e)
             return false
         } finally {
             // An old tap cannot cancel the actual session submission after the final receipt.
             if (uploadJob === job) uploadJob = null
             if (current()) store.ui = store.ui.copy(upload = null)
         }
+    }
+
+    private suspend fun uploadPending(
+        transport: CodeAttachments,
+        drafts: List<AttachmentDraft>,
+        current: () -> Boolean,
+    ): Boolean {
+        for (draft in drafts) {
+            if (draft.uploaded) continue
+            if (!current()) return false
+            upload(transport, draft, current)
+            if (!current()) return false
+            draft.uploaded = true
+        }
+        return current()
+    }
+
+    private suspend fun upload(
+        transport: CodeAttachments,
+        draft: AttachmentDraft,
+        current: () -> Boolean,
+    ) {
+        val file = draft.file
+        store.ui = store.ui.copy(upload = UploadProgress(file.name, 0))
+        withContext(Dispatchers.IO) {
+            draft.open().use { source ->
+                var last = 0
+                transport.upload(file, source) { offset ->
+                    val percent = (100L * offset / file.size).toInt()
+                    if (percent >= last + 5 || percent == 100) {
+                        last = percent
+                        withContext(Dispatchers.Main.immediate) {
+                            if (!current()) throw CancellationException()
+                            store.ui = store.ui.copy(upload = UploadProgress(file.name, percent))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun uploadFailed(e: Exception) {
+        if (e is CodeFailure && e.status in setOf(401, 403)) throw e
+        val message =
+            when {
+                e is CodeFailure && e.status == 413 -> "File too large. Choose a smaller one."
+                e is CodeFailure && e.status == 409 -> "The file changed. Remove it and attach it again."
+                e is CodeFailure && e.status in setOf(400, 415, 422) -> "Unsupported media. Check the file format and size."
+                else -> "Couldn’t upload a file. Retry or reselect it. Your draft is still here."
+            }
+        store.ui = store.ui.copy(error = message)
     }
 
     suspend fun download(

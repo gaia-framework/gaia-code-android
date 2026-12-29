@@ -56,10 +56,17 @@ private val PatchLine.addition get() = old == null && new != null
  * can form pairs. Never pair across headers, context or no-newline markers. */
 internal fun FilePatch.present(options: DiffOptions): DiffPresentation {
     val split = options.split && lines.any { it.old != null } && lines.any { it.new != null }
-    val rows = mutableListOf<DiffRow>()
-    var hidden = 0
+    return DiffRows(options, split).build(lines)
+}
 
-    fun cell(
+private class DiffRows(
+    private val options: DiffOptions,
+    private val split: Boolean,
+) {
+    private val rows = mutableListOf<DiffRow>()
+    private var hidden = 0
+
+    private fun cell(
         line: PatchLine?,
         partner: PatchLine? = null,
     ): DiffCell? {
@@ -78,20 +85,30 @@ internal fun FilePatch.present(options: DiffOptions): DiffPresentation {
         return DiffCell(line, words?.let { it.first + 1..it.last + 1 })
     }
 
-    var index = 0
-    while (index < lines.size) {
-        val current = lines[index]
-        if (!current.deletion && !current.addition) {
-            cell(current)?.let { rows += DiffRow(it, it.takeIf { split }) }
-            index++
-            continue
+    fun build(lines: List<PatchLine>): DiffPresentation {
+        var index = 0
+        while (index < lines.size) {
+            val current = lines[index]
+            if (!current.deletion && !current.addition) {
+                cell(current)?.let { rows += DiffRow(it, it.takeIf { split }) }
+                index++
+                continue
+            }
+            val start = index
+            while (index < lines.size && lines[index].deletion) index++
+            val middle = index
+            while (index < lines.size && lines[index].addition) index++
+            val removed = lines.subList(start, middle)
+            val added = lines.subList(middle, index)
+            appendChanges(removed, added)
         }
-        val start = index
-        while (index < lines.size && lines[index].deletion) index++
-        val middle = index
-        while (index < lines.size && lines[index].addition) index++
-        val removed = lines.subList(start, middle)
-        val added = lines.subList(middle, index)
+        return DiffPresentation(split, rows, hidden)
+    }
+
+    private fun appendChanges(
+        removed: List<PatchLine>,
+        added: List<PatchLine>,
+    ) {
         val following = mutableListOf<DiffRow>()
         repeat(maxOf(added.size, removed.size)) { offset ->
             val before = removed.getOrNull(offset)
@@ -107,5 +124,4 @@ internal fun FilePatch.present(options: DiffOptions): DiffPresentation {
         }
         rows += following
     }
-    return DiffPresentation(split, rows, hidden)
 }

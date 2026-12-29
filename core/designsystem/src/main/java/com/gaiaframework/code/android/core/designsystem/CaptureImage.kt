@@ -93,6 +93,19 @@ internal fun IntSize.matchesCapture(
     return error <= maxOf(width, height)
 }
 
+// Keep large, verified browser frames within the same decoded memory budget as ordinary captures.
+private fun sampleSize(
+    pixels: Int,
+    height: Int,
+    thumbnailHeight: Int?,
+): Int {
+    var sample = if (pixels > 5_000_000) 2 else 1
+    if (thumbnailHeight != null && thumbnailHeight > 0) {
+        while (height / (sample * 2) >= thumbnailHeight) sample *= 2
+    }
+    return sample
+}
+
 private fun decodeCapture(
     data: String,
     expectedSize: IntSize?,
@@ -112,14 +125,7 @@ private fun decodeCapture(
     if (expectedSize != null && !expectedSize.matchesCapture(IntSize(bounds.outWidth, bounds.outHeight), allowUniformScaling)) return null
     val pixels = bounds.outWidth * bounds.outHeight
     if (pixels > 8_388_608 || (pixels > 5_000_000 && expectedSize == null)) return null
-    // Keep large, verified browser frames within the same decoded memory budget as ordinary captures.
-    val options =
-        BitmapFactory.Options().apply {
-            inSampleSize = if (pixels > 5_000_000) 2 else 1
-            if (thumbnailHeight != null && thumbnailHeight > 0) {
-                while (bounds.outHeight / (inSampleSize * 2) >= thumbnailHeight) inSampleSize *= 2
-            }
-        }
+    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(pixels, bounds.outHeight, thumbnailHeight) }
     val result = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
     return DecodedCapture(result.asImageBitmap(), options.inSampleSize > 1)
 }

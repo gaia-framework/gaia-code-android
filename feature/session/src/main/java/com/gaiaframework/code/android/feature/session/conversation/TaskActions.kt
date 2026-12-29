@@ -1,6 +1,7 @@
 package com.gaiaframework.code.android.feature.session.conversation
 
 import com.gaiaframework.code.ActivityDetail
+import com.gaiaframework.code.CodeCapabilities
 import com.gaiaframework.code.CodeCommand
 import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeRoutine
@@ -18,6 +19,7 @@ import com.gaiaframework.code.android.feature.session.SessionStore
 import com.gaiaframework.code.android.feature.session.StopState
 import com.gaiaframework.code.android.feature.session.editor.EditorActions
 import com.gaiaframework.code.android.feature.session.media.AttachmentActions
+import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
 import com.gaiaframework.code.android.feature.session.media.ids
 import com.gaiaframework.code.android.feature.session.projects.NavigationActions
 import com.gaiaframework.code.android.feature.session.projects.WorkflowActions
@@ -347,7 +349,7 @@ class TaskActions internal constructor(
     fun draft(task: NewTask?) {
         val ui = store.ui
         if (ui.busy) return
-        val supported = ui.access?.effortsFor(task?.model ?: ui.access.model ?: ui.access.models.singleOrNull()).orEmpty()
+        val supported = ui.access?.effortsFor(task?.resolvedModel(ui.access)).orEmpty()
         val effort = task?.reasoningEffort?.takeIf { task.model == ui.newTask?.model && it in supported }
         val grant = task?.permissions?.takeIf { task.targetId == ui.newTask?.targetId } ?: SessionPermissions.Off
         val permissions = ui.access.permissionOptions(task?.targetId).restrict(grant)
@@ -411,6 +413,14 @@ class TaskActions internal constructor(
         }
     }
 
+    private fun NewTask.canStartWith(access: CodeCapabilities): Boolean {
+        if (!access.supportsDelegation(delegation)) return false
+        if (!access.supportsAgentWorkspace(delegation, targetId, agentWorkspace)) return false
+        if (allowDebug && access.targets.none { it.id == targetId && it.agentDebug && !it.local }) return false
+        if (allowDebug && permissions.debug) return false
+        return access.permissionOptions(targetId).restrict(permissions) == permissions
+    }
+
     fun start() {
         val service = store.api ?: return
         val draft = store.ui.newTask ?: return
@@ -418,14 +428,10 @@ class TaskActions internal constructor(
 
         if (!access.canCreate || access.targets.none { it.id == draft.targetId } || store.ui.dirty || store.ui.shell != null) return
         if (draft.prompt.isBlank() || draft.model != null && draft.model !in access.models) return
-        if (!access.supportsDelegation(draft.delegation)) return
-        if (!access.supportsAgentWorkspace(draft.delegation, draft.targetId, draft.agentWorkspace)) return
-        if (draft.allowDebug && access.targets.none { it.id == draft.targetId && it.agentDebug && !it.local }) return
-        if (draft.allowDebug && draft.permissions.debug) return
-        if (access.permissionOptions(draft.targetId).restrict(draft.permissions) != draft.permissions) return
+        if (!draft.canStartWith(access)) return
 
         store.once {
-            if (!media.prepare(draft.attachments, draft.model ?: access.model ?: access.models.singleOrNull())) return@once
+            if (!media.prepare(draft.attachments, draft.resolvedModel(access))) return@once
             val command =
                 draft.retry ?: CodeCommand.Start(
                     draft.targetId,
@@ -548,19 +554,25 @@ class TaskActions internal constructor(
             val result = service.sessions.submit(command)
             if (store.api !== service) return@once
             store.update(result)
-            if (store.ui.taskDraft.trim() == prompt && store.ui.attachments == attachments) {
-                store.ui =
-                    store.ui.copy(
-                        taskDraft = "",
-                        attachments = emptyList(),
-                        turnModel = null,
-                        reasoningChoice = null,
-                        attemptedTurn = null,
-                        permissionDraft = null,
-                        approvedDebugVersion = null,
-                    )
-            }
+            clearSubmittedDraft(prompt, attachments)
         }
+    }
+
+    private fun clearSubmittedDraft(
+        prompt: String,
+        attachments: List<AttachmentDraft>,
+    ) {
+        if (store.ui.taskDraft.trim() != prompt || store.ui.attachments != attachments) return
+        store.ui =
+            store.ui.copy(
+                taskDraft = "",
+                attachments = emptyList(),
+                turnModel = null,
+                reasoningChoice = null,
+                attemptedTurn = null,
+                permissionDraft = null,
+                approvedDebugVersion = null,
+            )
     }
 
     fun discuss() {

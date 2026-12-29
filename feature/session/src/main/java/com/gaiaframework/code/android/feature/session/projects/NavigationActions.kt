@@ -10,6 +10,7 @@ import com.gaiaframework.code.SessionBrowser
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.SessionStore
+import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.asSummary
 import com.gaiaframework.code.android.feature.session.connection.RECONNECT
 import com.gaiaframework.code.android.feature.session.editor.EditorActions
@@ -90,35 +91,40 @@ class NavigationActions internal constructor(
             if (store.api !== service || !retainAccess(access)) return@once
             store.ui = store.ui.withAccess(access)
             loadList(service)
-            if (requested != null) {
-                val entry = store.ui.sessions.singleOrNull { it.id == requested }
-                if (entry == null || access.archive && store.ui.projects?.archived(entry) == true) {
-                    if (store.ui.selected?.id == requested) store.clearSelection()
-                    store.ui = store.ui.copy(error = "This session is unavailable for the connected account.")
-                } else {
-                    val detail = service.sessions.detail(requested)
-                    if (detail.version < entry.version) throw CodeFailure(409)
-                    if (detail.id == store.ui.selected?.id) {
-                        store.update(detail)
-                        store.ui = store.ui.copy(panel = Panel.TASK)
-                    } else {
-                        store.select(detail)
-                    }
-                }
-                return@once
-            }
-            val previous = store.ui.selected ?: return@once
-            if (store.ui.sessions.none { it.id == previous.id }) {
-                store.select(null)
-            } else {
-                store.update(service.sessions.detail(previous.id))
-                if (store.ui.panel == Panel.FILES &&
-                    store.ui.interactive &&
-                    store.ui.fileBrowser.needsLoad
-                ) {
-                    editor.requestFiles(store.ui.fileBrowser)
-                }
-            }
+            if (requested == null) refreshSelection(service) else openRequested(service, access, requested)
+        }
+    }
+
+    private suspend fun openRequested(
+        service: WorkspaceRepository,
+        access: CodeCapabilities,
+        requested: String,
+    ) {
+        val entry = store.ui.sessions.singleOrNull { it.id == requested }
+        if (entry == null || access.archive && store.ui.projects?.archived(entry) == true) {
+            if (store.ui.selected?.id == requested) store.clearSelection()
+            store.ui = store.ui.copy(error = "This session is unavailable for the connected account.")
+            return
+        }
+        val detail = service.sessions.detail(requested)
+        if (detail.version < entry.version) throw CodeFailure(409)
+        if (detail.id == store.ui.selected?.id) {
+            store.update(detail)
+            store.ui = store.ui.copy(panel = Panel.TASK)
+        } else {
+            store.select(detail)
+        }
+    }
+
+    private suspend fun refreshSelection(service: WorkspaceRepository) {
+        val previous = store.ui.selected ?: return
+        if (store.ui.sessions.none { it.id == previous.id }) {
+            store.select(null)
+            return
+        }
+        store.update(service.sessions.detail(previous.id))
+        if (store.ui.panel == Panel.FILES && store.ui.interactive && store.ui.fileBrowser.needsLoad) {
+            editor.requestFiles(store.ui.fileBrowser)
         }
     }
 
@@ -161,6 +167,11 @@ class NavigationActions internal constructor(
         }
     }
 
+    private fun canArchive(session: CodeSession): Boolean {
+        if (store.ui.access?.archive != true || store.ui.dirty || store.ui.shell != null) return false
+        return store.ui.sessions.any { it.id == session.id && it.version == session.version && !it.active }
+    }
+
     fun project(
         catalog: CodeProjects,
         change: ProjectChange,
@@ -168,10 +179,7 @@ class NavigationActions internal constructor(
         val service = store.api ?: return
         if (store.ui.projects != catalog) return
         val archive = change as? ProjectChange.Archive
-        if (archive != null) {
-            if (store.ui.access?.archive != true || store.ui.dirty || store.ui.shell != null) return
-            if (store.ui.sessions.none { it.id == archive.session.id && it.version == archive.session.version && !it.active }) return
-        }
+        if (archive != null && !canArchive(archive.session)) return
         store.once {
             try {
                 store.ui = store.ui.copy(projects = service.sessions.changeProjects(catalog.version, change))
@@ -191,27 +199,43 @@ class NavigationActions internal constructor(
         val call = store.speech?.state?.value
         val voiceActive = call?.active == true && store.ui.newTask == null
         if (s == null || store.ui.error != null || (!forceDetail && !voiceActive && !s.needsDetail())) {
-            try {
-                val before = store.ui
-                val access = service.sessions.capabilities()
-                if (store.api !== service || !retainAccess(access)) return
-                if (before === store.ui) {
-                    val needsList = before.reconnecting || before.sessions.any { it.active || it.question != null || it.approval != null }
-                    if (s == null && before.error == null && needsList) {
-                        val list = service.sessions.sessions()
-                        if (store.api === service && before === store.ui) store.ui = before.copy(sessions = list, reconnecting = false)
-                    } else if (before.reconnecting) {
-                        store.ui = before.copy(reconnecting = false)
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val revoked = (e as? CodeFailure)?.status in setOf(401, 403)
-                if (store.api === service && (revoked || store.ui.error == null && !store.ui.busy)) readFailed(e)
-            }
-            return
+            pollAccess(service)
+        } else {
+            pollSelected(service, s)
         }
+    }
+
+    private suspend fun pollAccess(service: WorkspaceRepository) {
+        val before = store.ui
+        try {
+            val access = service.sessions.capabilities()
+            if (store.api !== service || !retainAccess(access) || before !== store.ui) return
+            refreshSessions(service, before)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val revoked = (e as? CodeFailure)?.status in setOf(401, 403)
+            if (store.api === service && (revoked || store.ui.error == null && !store.ui.busy)) readFailed(e)
+        }
+    }
+
+    private suspend fun refreshSessions(
+        service: WorkspaceRepository,
+        before: WorkbenchState,
+    ) {
+        val needsList = before.reconnecting || before.sessions.any { it.active || it.question != null || it.approval != null }
+        if (before.selected == null && before.error == null && needsList) {
+            val list = service.sessions.sessions()
+            if (store.api === service && before === store.ui) store.ui = before.copy(sessions = list, reconnecting = false)
+        } else if (before.reconnecting) {
+            store.ui = before.copy(reconnecting = false)
+        }
+    }
+
+    private suspend fun pollSelected(
+        service: WorkspaceRepository,
+        selected: CodeSession,
+    ) {
         val epoch = store.generation
         val lease = store.ui.visibleShell
 
@@ -222,40 +246,42 @@ class NavigationActions internal constructor(
                 !store.ui.busy &&
                 !store.ui.answerPending &&
                 !store.ui.decisionPending &&
-                s == store.ui.selected &&
+                selected == store.ui.selected &&
                 lease == store.ui.visibleShell
         try {
             if (lease != null) {
-                val next = service.shell(s, "read", lease)
+                val next = service.shell(selected, "read", lease)
                 if (valid()) store.ui = store.ui.copy(shell = next)
             } else {
-                val next = service.sessions.detail(s.id)
-                val verification = service.sessions.checkout(next, store.ui.access)
-                if (valid() && next.version >= s.version) {
-                    store.applySnapshot(next, verification)
-                    if (next.version > s.version &&
-                        store.ui.panel == Panel.FILES &&
-                        store.ui.interactive &&
-                        !store.ui.dirty
-                    ) {
-                        editor.panel(Panel.FILES)
-                    }
-                }
+                pollDetail(service, selected, ::valid)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Navigating away invalidates a snapshot, but a denial still applies to this pairing.
-            if (samePairing() && (e as? CodeFailure)?.status in setOf(401, 403)) {
-                store.handle(e)
-            } else if (valid()) {
-                if (lease != null) {
+            when {
+                samePairing() && (e as? CodeFailure)?.status in setOf(401, 403) -> store.handle(e)
+                !valid() -> return
+                lease == null -> readFailed(e)
+                else -> {
                     store.ui = store.ui.copy(shell = null, reconnect = true)
                     store.handle(e)
-                } else {
-                    readFailed(e)
                 }
             }
+        }
+    }
+
+    private suspend fun pollDetail(
+        service: WorkspaceRepository,
+        selected: CodeSession,
+        valid: () -> Boolean,
+    ) {
+        val next = service.sessions.detail(selected.id)
+        val verification = service.sessions.checkout(next, store.ui.access)
+        if (!valid() || next.version < selected.version) return
+        store.applySnapshot(next, verification)
+        if (next.version > selected.version && store.ui.panel == Panel.FILES && store.ui.interactive && !store.ui.dirty) {
+            editor.panel(Panel.FILES)
         }
     }
 

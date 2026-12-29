@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.gaiaframework.code.BrowserViewport
 import com.gaiaframework.code.android.feature.session.browser.BrowserController
+import com.gaiaframework.code.android.feature.session.browser.BrowserState
 
 @Composable
 fun SharedBrowser(
@@ -68,22 +69,7 @@ fun SharedBrowser(
                         BrowserControls(page, state, controller, viewport, compact, zoom) { zoom = !zoom }
                         HorizontalDivider()
                         if (state.paused) {
-                            Column(
-                                Modifier.fillMaxSize().padding(14.dp),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text("View paused", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    if (page.kind == "computer") {
-                                        "You still have desktop control."
-                                    } else {
-                                        "The browser stays open. Agent work can continue."
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                                TextButton(controller::refresh, enabled = !state.busy) { Text("Resume view") }
-                            }
+                            PausedBrowser(page.kind == "computer", state, controller)
                         } else {
                             if (zoom) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -101,5 +87,29 @@ fun SharedBrowser(
         }
         // Keep progress out of the layout so in-flight input never shifts the target frame.
         if (state.busy && state.catalog != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun PausedBrowser(
+    desktop: Boolean,
+    state: BrowserState,
+    controller: BrowserController,
+) {
+    Column(
+        Modifier.fillMaxSize().padding(14.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("View paused", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (desktop) {
+                "You still have desktop control."
+            } else {
+                "The browser stays open. Agent work can continue."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        TextButton(controller::refresh, enabled = !state.busy) { Text("Resume view") }
     }
 }

@@ -1,6 +1,7 @@
 package com.gaiaframework.code.android.conversation
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -105,23 +107,27 @@ class ConversationUiTest {
              "id":"$checkId","state":"$state","hasDetail":$finished}"""
     }
 
+    private fun activityStatus(finished: Boolean): String =
+        when {
+            stopped -> "stopped"
+            finished -> "completed"
+            else -> "running"
+        }
+
+    private fun sessionState(status: String): String =
+        when {
+            status == "completed" -> "review"
+            stopping -> "stopping"
+            else -> status
+        }
+
     private fun task(
         finished: Boolean,
         question: Boolean,
     ): String {
         val finishedAt = start.plusSeconds(92)
-        val status =
-            when {
-                stopped -> "stopped"
-                finished -> "completed"
-                else -> "running"
-            }
-        val state =
-            when {
-                status == "completed" -> "review"
-                stopping -> "stopping"
-                else -> status
-            }
+        val status = activityStatus(finished)
+        val state = sessionState(status)
         val attempt = if (state == "running") ""","attempt":"attempt-1","steerable":$steering""" else ""
         val receipt =
             steeringId
@@ -132,29 +138,14 @@ class ConversationUiTest {
         val result = if (finished) ""","summary":${JSONObject.quote(summary)}""" else ""
         val reviewMessage = if (finished) ""","message":"Ready for review"""" else ""
         val compact = if (finished) """,{"kind":"compaction","text":"Context automatically compacted","at":"$finishedAt"}""" else ""
-        val request =
-            if (grouped && !stopped && !answered) {
-                ""","question":{"id":"group","text":"Which environment?","items":[
-                    {"id":"environment","text":"Which environment?","options":["Local","Staging"]},
-                    {"id":"checks","text":"Which checks should run?","options":["Unit tests","All tests"]},
-                    {"id":"docs","text":"Should the examples include screenshots?"}]}"""
-            } else if (question && !stopped && !answered) {
-                ""","question":{"id":"question","text":${JSONObject.quote(questionText)},"options":${JSONArray(options)}}"""
-            } else {
-                ""
-            }
+        val request = questionPayload(question)
         val followUp =
             if (queued) {
                 ""","queuedPrompt":"Update the integration tests.","queuedModel":"Atlas","queuedReasoningEffort":"medium""""
             } else {
                 ""
             }
-        val events =
-            """{"kind":"tool","text":"Read src/api/urls.ts","at":"$start"},
-            {"kind":"reasoning","text":"The same helper handles local and hosted URLs.","at":"${start.plusSeconds(12)}"},
-            {"kind":"tool","text":"Updated src/api/urls.ts","at":"${start.plusSeconds(38)}"},
-            {"kind":"reasoning","text":"Tests cover missing slashes and existing prefixes.","at":"${start.plusSeconds(43)}"},
-            {"kind":"progress","text":"Running URL validation tests","at":"${start.plusSeconds(52)}"}"""
+        val progress = progressEntries(finished)
         val proposal =
             if (approval) {
                 ""","approval":{"id":"a1","summary":"Update the helper and check the result.","createdAt":"$start",
@@ -163,17 +154,7 @@ class ConversationUiTest {
             } else {
                 ""
             }
-        val progress =
-            when {
-                longHistory ->
-                    (1..150).joinToString(",") { index ->
-                        """{"kind":"reasoning","text":"Summary $index","at":"$start"},
-                        {"kind":"progress","text":"Step $index","at":"$start"}"""
-                    }
-                rich -> tools(finished)
-                oneSummary -> """{"kind":"reasoning","text":"Only one summary.","at":"$start"}"""
-                else -> events
-            }
+
         val accuracy = if (finished) "measured" else "estimated"
         val review = if (sized && finished) ""","review":{"revision":"test","diff":"","checks":[]}""" else ""
         val grant = if (granted) ""","permissions":{"debug":true,"autoApprove":true}""" else ""
@@ -186,6 +167,166 @@ class ConversationUiTest {
             $request$followUp$proposal$grant$review$reviewMessage$receipt}"""
     }
 
+    private fun questionPayload(question: Boolean): String =
+        if (grouped && !stopped && !answered) {
+            ""","question":{"id":"group","text":"Which environment?","items":[
+                {"id":"environment","text":"Which environment?","options":["Local","Staging"]},
+                {"id":"checks","text":"Which checks should run?","options":["Unit tests","All tests"]},
+                {"id":"docs","text":"Should the examples include screenshots?"}]}"""
+        } else if (question && !stopped && !answered) {
+            ""","question":{"id":"question","text":${JSONObject.quote(questionText)},"options":${JSONArray(options)}}"""
+        } else {
+            ""
+        }
+
+    private fun progressEntries(finished: Boolean): String {
+        val events =
+            """{"kind":"tool","text":"Read src/api/urls.ts","at":"$start"},
+            {"kind":"reasoning","text":"The same helper handles local and hosted URLs.","at":"${start.plusSeconds(12)}"},
+            {"kind":"tool","text":"Updated src/api/urls.ts","at":"${start.plusSeconds(38)}"},
+            {"kind":"reasoning","text":"Tests cover missing slashes and existing prefixes.","at":"${start.plusSeconds(43)}"},
+            {"kind":"progress","text":"Running URL validation tests","at":"${start.plusSeconds(52)}"}"""
+        return when {
+            longHistory ->
+                (1..150).joinToString(",") { index ->
+                    """{"kind":"reasoning","text":"Summary $index","at":"$start"},
+                    {"kind":"progress","text":"Step $index","at":"$start"}"""
+                }
+            rich -> tools(finished)
+            oneSummary -> """{"kind":"reasoning","text":"Only one summary.","at":"$start"}"""
+            else -> events
+        }
+    }
+
+    private fun recordAnswers(input: JSONObject) {
+        if (grouped) {
+            check(input.getString("questionId") == "group" && input.length() == 2)
+            val replies = input.getJSONArray("answers")
+            check(replies.length() == 3)
+            check(replies.getJSONObject(0).getString("id") == "environment")
+            check(replies.getJSONObject(0).getString("answer") == "Staging")
+            check(replies.getJSONObject(1).getString("id") == "checks")
+            check(replies.getJSONObject(1).getString("answer") == "Only the smoke tests")
+            check(replies.getJSONObject(2).getString("id") == "docs")
+            check(replies.getJSONObject(2).getBoolean("skip") && !replies.getJSONObject(2).has("answer"))
+            groupWrites++
+        } else {
+            check(approval && input.getString("questionId") == "question")
+            check(input.getString("answer") == "Local" && input.length() == 2)
+        }
+        answered = true
+        version++
+    }
+
+    private fun conversationReply(
+        path: String,
+        body: String?,
+        finished: Boolean,
+        question: Boolean,
+    ): CodeReply {
+        val response =
+            when (path) {
+                "code/capabilities" ->
+                    """{"version":1,"enabled":true,"canReview":true,"questions":true,"renameSessions":true,
+                    "toolApprovals":true,"interactive":$rich,"sessionPermissions":$policy,"groupedQuestions":$grouped,"steering":$steering,
+                    "targets":[{"id":"one","name":"Lab","branch":"topic","host":"Lab","interactive":$rich,"agentDebug":true,
+                    "autoApproveTools":["workspace_debug_start"]}],
+                    "turnModels":true,"models":["Luna","Atlas","Basic"],
+                    "reasoningEfforts":{"Luna":["low","medium","high","xhigh"],"Atlas":["low","medium"]}}"""
+                "code/sessions" -> """{"sessions":[${task(finished, question)}]}"""
+                "code/sessions/demo" -> task(finished, question)
+                "code/sessions/demo/turns" -> {
+                    val input = JSONObject(requireNotNull(body))
+                    val grant = input.getJSONObject("permissions")
+                    check(input.getLong("version") == version.toLong() && !input.has("allowDebug"))
+                    check(grant.getBoolean("debug") && grant.getBoolean("autoApprove"))
+                    granted = true
+                    version++
+                    task(finished, question)
+                }
+                "code/sessions/demo/permissions" -> {
+                    val input = JSONObject(requireNotNull(body))
+                    val grant = input.getJSONObject("permissions")
+                    check(input.getLong("version") == version.toLong() && input.length() == 2)
+                    check(!grant.getBoolean("debug") && !grant.getBoolean("autoApprove"))
+                    granted = false
+                    revoked++
+                    version++
+                    task(finished, question)
+                }
+                "code/sessions/demo/answer" -> {
+                    recordAnswers(JSONObject(requireNotNull(body)))
+                    if (loseGroupReceipt) return CodeReply(503, "")
+                    task(finished, question)
+                }
+                "code/sessions/demo/approval" -> {
+                    val input = JSONObject(requireNotNull(body))
+                    check(approval && input.getString("approvalId") == "a1" && input.length() == 2)
+                    decisions += input.getString("decision")
+                    version++
+                    approval = false
+                    task(finished, question)
+                }
+                "code/sessions/demo/activity/$editId" -> {
+                    check(body == null)
+                    activityReads += editId
+                    val patch =
+                        """diff --git a/src/api/urls.ts b/src/api/urls.ts
+                            |--- a/src/api/urls.ts
+                            |+++ b/src/api/urls.ts
+                            |@@ -14,3 +14,4 @@
+                            | function parse(url: string) {
+                            |-  return url
+                            |+  const api = new URL(url)
+                            |+  return api.href
+                            | }
+                        """.trimMargin()
+                    JSONObject().put("patch", patch).put("truncated", false).toString()
+                }
+                "code/sessions/demo/activity/$checkId" -> {
+                    check(body == null)
+                    activityReads += checkId
+                    """{"output":"PASS test/urls.ts\n12 tests passed in 1.4 s","truncated":false}"""
+                }
+                "code/sessions/demo/tree?limit=250&q=src%2Fapi%2Furls.ts",
+                "code/sessions/demo/tree?limit=250",
+                -> """{"files":["src/api/urls.ts"]}"""
+                "code/sessions/demo/file?path=src%2Fapi%2Furls.ts" ->
+                    """{"path":"src/api/urls.ts","content":"function parse(url: string) {}","revision":"digest"}"""
+                "code/sessions/demo/steer" -> {
+                    val input = JSONObject(requireNotNull(body))
+                    check(steeringId == null && input.length() == 3)
+                    check(input.getString("attempt") == "attempt-1" && input.getString("prompt") == "Check mobile")
+                    steeringId = input.getString("requestId")
+                    version++
+                    task(finished, question)
+                }
+                "code/sessions/demo/queue" -> {
+                    val input = JSONObject(requireNotNull(body))
+                    check(input.getString("attempt") == "attempt-1")
+                    check(input.getString("prompt") == "Update the integration tests.")
+                    check(!queued && input.getString("model") == "Atlas")
+                    check(input.getString("reasoningEffort") == "medium")
+                    version++
+                    queued = true
+                    task(finished, question)
+                }
+                "code/sessions/demo/stop" -> {
+                    check(JSONObject(requireNotNull(body)).getString("attempt") == "attempt-1")
+                    version++
+                    queued = false
+                    if (loseStopReply) {
+                        stopping = true
+                        return CodeReply(503, "")
+                    }
+                    stopped = true
+                    task(finished, question)
+                }
+                else -> error("Unexpected request")
+            }
+        return CodeReply(200, response)
+    }
+
     private fun open(
         finished: Boolean = false,
         question: Boolean = false,
@@ -194,127 +335,7 @@ class ConversationUiTest {
         scale: Float = 1f,
     ) {
         sized = width != null
-        val service =
-            HttpWorkspace { path, body ->
-                val response =
-                    when (path) {
-                        "code/capabilities" ->
-                            """{"version":1,"enabled":true,"canReview":true,"questions":true,"renameSessions":true,
-                            "toolApprovals":true,"interactive":$rich,"sessionPermissions":$policy,"groupedQuestions":$grouped,"steering":$steering,
-                            "targets":[{"id":"one","name":"Lab","branch":"topic","host":"Lab","interactive":$rich,"agentDebug":true,
-                            "autoApproveTools":["workspace_debug_start"]}],
-                            "turnModels":true,"models":["Luna","Atlas","Basic"],
-                            "reasoningEfforts":{"Luna":["low","medium","high","xhigh"],"Atlas":["low","medium"]}}"""
-                        "code/sessions" -> """{"sessions":[${task(finished, question)}]}"""
-                        "code/sessions/demo" -> task(finished, question)
-                        "code/sessions/demo/turns" -> {
-                            val input = JSONObject(requireNotNull(body))
-                            val grant = input.getJSONObject("permissions")
-                            check(input.getLong("version") == version.toLong() && !input.has("allowDebug"))
-                            check(grant.getBoolean("debug") && grant.getBoolean("autoApprove"))
-                            granted = true
-                            version++
-                            task(finished, question)
-                        }
-                        "code/sessions/demo/permissions" -> {
-                            val input = JSONObject(requireNotNull(body))
-                            val grant = input.getJSONObject("permissions")
-                            check(input.getLong("version") == version.toLong() && input.length() == 2)
-                            check(!grant.getBoolean("debug") && !grant.getBoolean("autoApprove"))
-                            granted = false
-                            revoked++
-                            version++
-                            task(finished, question)
-                        }
-                        "code/sessions/demo/answer" -> {
-                            val input = JSONObject(requireNotNull(body))
-                            if (grouped) {
-                                check(input.getString("questionId") == "group" && input.length() == 2)
-                                val replies = input.getJSONArray("answers")
-                                check(replies.length() == 3)
-                                check(replies.getJSONObject(0).getString("id") == "environment")
-                                check(replies.getJSONObject(0).getString("answer") == "Staging")
-                                check(replies.getJSONObject(1).getString("id") == "checks")
-                                check(replies.getJSONObject(1).getString("answer") == "Only the smoke tests")
-                                check(replies.getJSONObject(2).getString("id") == "docs")
-                                check(replies.getJSONObject(2).getBoolean("skip") && !replies.getJSONObject(2).has("answer"))
-                                groupWrites++
-                            } else {
-                                check(approval && input.getString("questionId") == "question")
-                                check(input.getString("answer") == "Local" && input.length() == 2)
-                            }
-                            answered = true
-                            version++
-                            if (loseGroupReceipt) return@HttpWorkspace CodeReply(503, "")
-                            task(finished, question)
-                        }
-                        "code/sessions/demo/approval" -> {
-                            val input = JSONObject(requireNotNull(body))
-                            check(approval && input.getString("approvalId") == "a1" && input.length() == 2)
-                            decisions += input.getString("decision")
-                            version++
-                            approval = false
-                            task(finished, question)
-                        }
-                        "code/sessions/demo/activity/$editId" -> {
-                            check(body == null)
-                            activityReads += editId
-                            val patch =
-                                """diff --git a/src/api/urls.ts b/src/api/urls.ts
-                                    |--- a/src/api/urls.ts
-                                    |+++ b/src/api/urls.ts
-                                    |@@ -14,3 +14,4 @@
-                                    | function parse(url: string) {
-                                    |-  return url
-                                    |+  const api = new URL(url)
-                                    |+  return api.href
-                                    | }
-                                """.trimMargin()
-                            JSONObject().put("patch", patch).put("truncated", false).toString()
-                        }
-                        "code/sessions/demo/activity/$checkId" -> {
-                            check(body == null)
-                            activityReads += checkId
-                            """{"output":"PASS test/urls.ts\n12 tests passed in 1.4 s","truncated":false}"""
-                        }
-                        "code/sessions/demo/tree?limit=250&q=src%2Fapi%2Furls.ts",
-                        "code/sessions/demo/tree?limit=250",
-                        -> """{"files":["src/api/urls.ts"]}"""
-                        "code/sessions/demo/file?path=src%2Fapi%2Furls.ts" ->
-                            """{"path":"src/api/urls.ts","content":"function parse(url: string) {}","revision":"digest"}"""
-                        "code/sessions/demo/steer" -> {
-                            val input = JSONObject(requireNotNull(body))
-                            check(steeringId == null && input.length() == 3)
-                            check(input.getString("attempt") == "attempt-1" && input.getString("prompt") == "Check mobile")
-                            steeringId = input.getString("requestId")
-                            version++
-                            task(finished, question)
-                        }
-                        "code/sessions/demo/queue" -> {
-                            val input = JSONObject(requireNotNull(body))
-                            check(input.getString("attempt") == "attempt-1")
-                            check(input.getString("prompt") == "Update the integration tests.")
-                            check(!queued && input.getString("model") == "Atlas")
-                            check(input.getString("reasoningEffort") == "medium")
-                            version++
-                            queued = true
-                            task(finished, question)
-                        }
-                        "code/sessions/demo/stop" -> {
-                            check(JSONObject(requireNotNull(body)).getString("attempt") == "attempt-1")
-                            version++
-                            queued = false
-                            if (loseStopReply) {
-                                stopping = true
-                                return@HttpWorkspace CodeReply(503, "")
-                            }
-                            stopped = true
-                            task(finished, question)
-                        }
-                        else -> error("Unexpected request")
-                    }
-                CodeReply(200, response)
-            }
+        val service = HttpWorkspace { path, body -> conversationReply(path, body, finished, question) }
         runBlocking { model.pairing.signIn(service, "local", "demo") }
         compose.runOnUiThread { compose.activity.enableEdgeToEdge() }
         compose.setContent {
@@ -341,8 +362,10 @@ class ConversationUiTest {
         name: String,
         dialog: Boolean = false,
     ) {
-        val runner = InstrumentationRegistry.getInstrumentation()
         if (InstrumentationRegistry.getArguments().getString("conversationShots") != "true") return
+        // Compose can capture dialogs only on API 28+. Keep all assertions on older devices.
+        if (dialog && Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val runner = InstrumentationRegistry.getInstrumentation()
         check(runner.targetContext.packageName == "com.gaiaframework.code.android.qa.pass24" && BuildConfig.DEBUG)
         compose.waitForIdle()
         SystemClock.sleep(350)
@@ -369,9 +392,9 @@ class ConversationUiTest {
         compose.onNodeWithText("The same helper", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Reasoning summary · 1 of 2").assertIsDisplayed()
         compose.onNodeWithText("Reasoning summary · 2 of 2").assertIsDisplayed()
-        val first = compose.onNodeWithText("The same helper", substring = true).fetchSemanticsNode().boundsInRoot
-        val edit = compose.onNodeWithText("Updated src/api/urls.ts").fetchSemanticsNode().boundsInRoot
-        val second = compose.onNodeWithText("Tests cover missing", substring = true).fetchSemanticsNode().boundsInRoot
+        val first = compose.onNodeWithText("The same helper", substring = true).getUnclippedBoundsInRoot()
+        val edit = compose.onNodeWithText("Updated src/api/urls.ts").getUnclippedBoundsInRoot()
+        val second = compose.onNodeWithText("Tests cover missing", substring = true).getUnclippedBoundsInRoot()
         check(first.top < edit.top && edit.top < second.top)
         capture("expanded")
         compose.onNodeWithText("Luna", substring = true).performClick()
@@ -631,7 +654,16 @@ class ConversationUiTest {
         compose.onNodeWithText("Only one summary.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Validate API URLs").assertIsDisplayed()
+        compose.onNodeWithText("Ready for review").assertIsDisplayed()
         capture("sessions")
+        compose.onNodeWithText("Search sessions").performTextInput("no match")
+        compose.onNodeWithText("No matches").performScrollTo().assertIsDisplayed()
+        compose
+            .onNodeWithContentDescription("Clear search")
+            .performScrollTo()
+            .assertTouchHeightIsEqualTo(48.dp)
+            .performClick()
+        compose.onNodeWithText("Validate API URLs").performScrollTo().assertIsDisplayed()
     }
 
     private fun disclosure(

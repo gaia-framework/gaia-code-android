@@ -3,6 +3,7 @@ package com.gaiaframework.code.android.feature.session.speech
 import com.gaiaframework.code.CodeSpeech
 import com.gaiaframework.code.SpeechChoice
 import com.gaiaframework.code.VoiceMessage
+import com.gaiaframework.code.VoiceResponse
 import com.gaiaframework.code.VoiceTask
 import com.gaiaframework.code.android.core.domain.PcmSpeaker
 import com.gaiaframework.code.android.core.domain.SpeechDevice
@@ -132,72 +133,95 @@ internal class VoiceStream(
         speaker.drain()
     }
 
+    private suspend fun recordInput() {
+        capture.collectLatest { active ->
+            if (active == null) return@collectLatest
+            withContext(Dispatchers.IO) {
+                device.microphone().use { recorder ->
+                    while (capture.value === active && currentCoroutineContext().isActive) {
+                        val bytes = recorder.read()
+                        currentCoroutineContext().ensureActive()
+                        if (capture.value === active) microphone.trySend(Packet(active, bytes))
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun playAudio(output: Channel<ByteArray>) {
+        device.speaker().use { speaker ->
+            playback = speaker
+            try {
+                // Audio deadlines should not depend on Compose layout or rendering.
+                withContext(Dispatchers.IO) { playOutput(speaker, output) }
+            } finally {
+                playback = null
+            }
+        }
+    }
+
+    private suspend fun exchange(
+        id: String,
+        sequence: Long,
+    ): VoiceResponse {
+        val packet = if (capture.value != null) withTimeoutOrNull(200) { microphone.receive() } else null
+        val current = packet?.takeIf { it.capture === capture.value }
+        val pcm = current?.let { Base64.getEncoder().encodeToString(it.bytes) }
+        return api.exchangeWithRecovery(id, sequence, pcm) { current?.capture === capture.value }
+    }
+
+    private suspend fun handleResponse(
+        response: VoiceResponse,
+        output: Channel<ByteArray>,
+    ): VoiceProviderException? {
+        // A transport can finish an exchange after hangup or a change of task.
+        currentCoroutineContext().ensureActive()
+        response.sessionId?.takeIf(String::isNotBlank)?.let(onTask)
+        if (ready != response.ready) {
+            ready = response.ready
+            onReady(ready)
+            updateCapture()
+        }
+        var providerError: VoiceProviderException? = null
+        for (event in response.events) {
+            when (event.type) {
+                "audio" -> enqueueAudio(output, requireNotNull(event.pcm))
+                "interrupted" -> interruptAudio(output)
+                "transcript" -> event.transcript()?.let(onTranscript)
+                "error" -> if (providerError?.advice == null) providerError = VoiceProviderException(event.message)
+            }
+        }
+        return providerError
+    }
+
+    private suspend fun enqueueAudio(
+        output: Channel<ByteArray>,
+        pcm: String,
+    ) {
+        val data = Base64.getDecoder().decode(pcm)
+        // Fixed 100 ms slices keep the playback queue bounded even for bursty providers.
+        for (offset in data.indices step 4800) {
+            output.send(data.copyOfRange(offset, minOf(data.size, offset + 4800)))
+        }
+    }
+
+    private suspend fun interruptAudio(output: Channel<ByteArray>) {
+        while (output.tryReceive().isSuccess) {
+            // Drop the superseded response before flushing the hardware buffer.
+        }
+        output.send(ByteArray(0))
+    }
+
     private suspend fun pump(id: String) =
         coroutineScope {
             val output = Channel<ByteArray>(96)
-            val input =
-                launch {
-                    capture.collectLatest { active ->
-                        if (active != null) {
-                            withContext(Dispatchers.IO) {
-                                device.microphone().use { recorder ->
-                                    while (capture.value === active && currentCoroutineContext().isActive) {
-                                        val bytes = recorder.read()
-                                        currentCoroutineContext().ensureActive()
-                                        if (capture.value === active) microphone.trySend(Packet(active, bytes))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            val play =
-                launch {
-                    device.speaker().use { speaker ->
-                        playback = speaker
-                        try {
-                            // Audio deadlines should not depend on Compose layout or rendering.
-                            withContext(Dispatchers.IO) { playOutput(speaker, output) }
-                        } finally {
-                            playback = null
-                        }
-                    }
-                }
+            val input = launch { recordInput() }
+            val play = launch { playAudio(output) }
             var sequence = 0L
             try {
                 while (isActive) {
-                    val packet = if (capture.value != null) withTimeoutOrNull(200) { microphone.receive() } else null
-                    val current = packet?.takeIf { it.capture === capture.value }
-                    val pcm = current?.let { Base64.getEncoder().encodeToString(it.bytes) }
-                    val response = api.exchangeWithRecovery(id, sequence++, pcm) { current?.capture === capture.value }
-                    // A transport can finish an exchange after hangup or a change of task.
-                    currentCoroutineContext().ensureActive()
-                    response.sessionId?.takeIf(String::isNotBlank)?.let(onTask)
-                    if (ready != response.ready) {
-                        ready = response.ready
-                        onReady(ready)
-                        updateCapture()
-                    }
-                    var providerError: VoiceProviderException? = null
-                    for (event in response.events) {
-                        when (event.type) {
-                            "audio" -> {
-                                val data = Base64.getDecoder().decode(requireNotNull(event.pcm))
-                                // Fixed 100 ms slices keep the playback queue bounded even for bursty providers.
-                                for (offset in data.indices step 4800) {
-                                    output.send(data.copyOfRange(offset, minOf(data.size, offset + 4800)))
-                                }
-                            }
-                            "interrupted" -> {
-                                while (output.tryReceive().isSuccess) {
-                                    // Drop the superseded response before flushing the hardware buffer.
-                                }
-                                output.send(ByteArray(0))
-                            }
-                            "transcript" -> event.transcript()?.let(onTranscript)
-                            "error" -> if (providerError?.advice == null) providerError = VoiceProviderException(event.message)
-                        }
-                    }
+                    val response = exchange(id, sequence++)
+                    val providerError = handleResponse(response, output)
                     if (response.closed || providerError != null) {
                         // A terminal error can share the last batch with playable audio.
                         // Release the microphone now, but finish the reply unless the user hangs up.

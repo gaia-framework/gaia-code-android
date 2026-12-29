@@ -46,6 +46,12 @@ bash gradlew :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=com.gaiaframework.code.android.browser.SharedBrowserUiTest
 ```
 
+When changing transport policy, run `EndpointTest` using the unit test command
+above. On a disposable emulator, run the same device
+test command with `com.gaiaframework.code.android.connection.NetworkPolicyTest`
+to check Android's effective policy. Release builds require HTTPS even for
+localhost. Debug builds allow HTTP only to `127.0.0.1` for the local relay.
+
 See [Emulator scenarios](emulator-scenarios.md) for end-to-end pairing, handoff, file navigation and managed review flows.
 
 Use a disposable account and a test workspace for changes that reach a server. Never commit pairing codes or signing material. See [Architecture](architecture.md) for ownership and lifecycle constraints, [Chrome setup](shared-browser.md) for build overrides and [Releases](release.md) for version checks.

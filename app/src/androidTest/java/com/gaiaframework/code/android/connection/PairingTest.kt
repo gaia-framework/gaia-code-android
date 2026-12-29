@@ -144,22 +144,21 @@ class PairingTest {
         )
     }
 
-    @Test fun afterRevocation() {
-        initialize()
-        waitFor { it.error?.contains("revoked") == true }
-        Assert.assertTrue(
-            model.state.value.access == null &&
-                model.state.value.sessions
-                    .isEmpty(),
-        )
-        Assert.assertFalse(store.present)
-        connect(true)
-        waitFor { it.access == null && it.error?.contains("expired") == true }
+    private fun waitForPairingEnd() {
+        // Expiry and revocation share the same reconnect prompt.
+        waitFor { it.access == null && !it.canRetryPairing && it.error?.contains("Reconnect") == true }
         Assert.assertFalse(store.present)
         Assert.assertTrue(
             model.state.value.sessions
                 .isEmpty(),
         )
+    }
+
+    @Test fun afterRevocation() {
+        initialize()
+        waitForPairingEnd()
+        connect(true)
+        waitForPairingEnd()
         connect(false)
         compose.runOnIdle { model.pairing.disconnect() }
         waitFor { it.access == null }

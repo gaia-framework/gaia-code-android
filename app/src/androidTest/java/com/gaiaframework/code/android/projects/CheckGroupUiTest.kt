@@ -24,6 +24,7 @@ import com.gaiaframework.code.android.core.data.network.endpoint
 import com.gaiaframework.code.android.core.designsystem.AppTheme
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.workbench.Workbench
+import com.gaiaframework.code.android.fixtures.useFixture
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
@@ -62,12 +63,7 @@ class CheckGroupUiTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         require(context.packageName == "com.gaiaframework.code.android.qa.pilot89" && BuildConfig.DEBUG)
         val file = File(context.cacheDir, "workflow")
-        val input =
-            try {
-                JSONObject(file.readText())
-            } finally {
-                file.delete()
-            }
+        val input = file.useFixture { JSONObject(it.readText()) }
         val root = endpoint("http://127.0.0.1:$port")
         val connection = CodeHttp(root, input.getString("token"))
         val ids = listOf("storefront-check", "catalog-check", "metrics-check", "downstream")
@@ -116,6 +112,29 @@ class CheckGroupUiTest {
         }
     }
 
+    private fun validateWrite(
+        path: String,
+        op: JSONObject,
+        ids: Set<String>,
+    ) {
+        val action = op.getString("action")
+        when (action) {
+            "saveCheckBatch" -> {
+                require(path == "code/projects")
+                val rows = op.getJSONArray("reviews")
+                require(List(rows.length()) { rows.getJSONObject(it).getString("sessionId") }.toSet() == ids)
+            }
+            "forgetCheckBatch" -> require(path == "code/projects")
+            "rerun" -> {
+                val receipt = checkNotNull(state.projects).checkBatch.single { it.requestId == op.getString("requestId") }
+                require(receipt.sessionId in ids && path == "code/sessions/${receipt.sessionId}/actions")
+                require(receipt.version == op.getLong("version") && receipt.revision == op.getString("revision"))
+            }
+            else -> error("Unexpected write")
+        }
+        writes.add(action)
+    }
+
     @Test fun runAndResume() {
         val args = InstrumentationRegistry.getArguments()
         val port = args.getString("groupPort")?.toIntOrNull()
@@ -123,37 +142,14 @@ class CheckGroupUiTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         require(context.packageName == "com.gaiaframework.code.android.qa.pilot89" && BuildConfig.DEBUG)
         val file = File(context.cacheDir, "check-group")
-        val input =
-            try {
-                JSONObject(file.readText())
-            } finally {
-                file.delete()
-            }
+        val input = file.useFixture { JSONObject(it.readText()) }
         val root = endpoint("http://127.0.0.1:$port")
         val connection = CodeHttp(root, input.getString("token"))
         val ids = input.getJSONArray("ids").let { a -> List(a.length()) { a.getString(it) }.toSet() }
         require(ids.size == 3)
         val transport =
             CodeTransport { path, body ->
-                if (body != null) {
-                    val op = JSONObject(body)
-                    val action = op.getString("action")
-                    when (action) {
-                        "saveCheckBatch" -> {
-                            require(path == "code/projects")
-                            val rows = op.getJSONArray("reviews")
-                            require(List(rows.length()) { rows.getJSONObject(it).getString("sessionId") }.toSet() == ids)
-                        }
-                        "forgetCheckBatch" -> require(path == "code/projects")
-                        "rerun" -> {
-                            val receipt = checkNotNull(state.projects).checkBatch.single { it.requestId == op.getString("requestId") }
-                            require(receipt.sessionId in ids && path == "code/sessions/${receipt.sessionId}/actions")
-                            require(receipt.version == op.getLong("version") && receipt.revision == op.getString("revision"))
-                        }
-                        else -> error("Unexpected write")
-                    }
-                    writes.add(action)
-                }
+                if (body != null) validateWrite(path, JSONObject(body), ids)
                 connection.exchange(path, body)
             }
         runBlocking { model.pairing.signIn(HttpWorkspace(transport), root.toString(), ids.first()) }

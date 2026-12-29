@@ -36,6 +36,12 @@ export async function routineRecovery(target: Device, { call, paired }: PairedAd
     );
     requireQA(approved && caps.routines && caps.interactive && approved.id && approved.revision);
 
+    async function visibleSessions() {
+      if (!accepted) return ok({ sessions: [] });
+      const list = await call('/code/sessions', undefined, token);
+      return ok({ sessions: entries(list.sessions).filter((t) => t.id === accepted?.id) });
+    }
+
     async function route({ path, body, method, authorization }: Request) {
       if (path === '/code/exchange' && method === 'POST' && body?.code === nonce && ++exchange === 1) {
         return ok(grant(local, 600));
@@ -61,21 +67,15 @@ export async function routineRecovery(target: Device, { call, paired }: PairedAd
         return ok(accepted);
       }
       requireQA(method === 'GET');
-      if (path === '/code/capabilities') {
-        if (outage) {
-          outage = false;
-          retried = true;
-          return { status: 503, data: {} };
-        }
-        return ok(await call(path, undefined, token));
+      if (path === '/code/capabilities' && outage) {
+        outage = false;
+        retried = true;
+        return { status: 503, data: {} };
       }
+      if (path === '/code/capabilities') return ok(await call(path, undefined, token));
       if (path === '/code/routines') return ok({ routines: [{ ...approved, recentRuns: [] }] });
       if (path === '/code/projects') return ok({ version: 1, items: [], projects: [] });
-      if (path === '/code/sessions') {
-        if (!accepted) return ok({ sessions: [] });
-        const list = await call(path, undefined, token);
-        return ok({ sessions: entries(list.sessions).filter((t) => t.id === accepted?.id) });
-      }
+      if (path === '/code/sessions') return visibleSessions();
       if (accepted && path === '/code/sessions/' + accepted.id) {
         details++;
         return ok(await call(path, undefined, token));

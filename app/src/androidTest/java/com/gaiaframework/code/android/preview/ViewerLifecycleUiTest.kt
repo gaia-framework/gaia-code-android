@@ -119,8 +119,6 @@ class ViewerLifecycleUiTest {
     private fun sample(stage: String) {
         compose.waitForIdle()
         Runtime.getRuntime().gc()
-        Runtime.getRuntime().runFinalization()
-        Runtime.getRuntime().gc()
         val memory = Debug.MemoryInfo()
         Debug.getMemoryInfo(memory)
         val cache =
@@ -170,6 +168,37 @@ class ViewerLifecycleUiTest {
             frames.add(WeakReference(full))
         }
 
+    private fun rotateWithDraft(original: String) {
+        val draft = "$original<p>Unsaved local note</p>"
+        compose.runOnUiThread {
+            model.editor.preview(false)
+            model.editor.edit(draft)
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread { model.editor.preview(true) }
+        awaitPage()
+        repeat(3) {
+            rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
+            rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
+        }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitPage()
+        check(ui.buffer == draft && ui.activeDirty)
+        sample("resumed")
+        compose.runOnUiThread { model.editor.edit(original) }
+    }
+
+    private fun awaitRetiredPreviews() {
+        // Give Chromium and the view hierarchy time to retire any pending frame callbacks.
+        // Poll weak references outside the collector's stack so the test cannot keep a page alive.
+        for (delay in listOf(500L, 1500L, 3000L)) {
+            if (!retiredPagesReachable() && retiredHostCount() == 0) break
+            Thread.sleep(delay)
+            sample("idle-after-${delay}ms")
+        }
+    }
+
     @Test fun reopenPreviewsRotateAndResumeWithoutLosingDraftOrRetainingClosedFiles() {
         assumeTrue(context.packageName == "com.gaiaframework.code.android.qa.pass24" && BuildConfig.DEBUG)
         compose.waitForIdle()
@@ -187,27 +216,7 @@ class ViewerLifecycleUiTest {
             val path = if (index % 2 == 0) "README.md" else "index.html"
             compose.runOnUiThread { model.editor.open(path) }
             awaitPage()
-            val original = ui.buffer
-            if (index == 1) {
-                val draft = "$original<p>Unsaved local note</p>"
-                compose.runOnUiThread {
-                    model.editor.preview(false)
-                    model.editor.edit(draft)
-                }
-                compose.waitForIdle()
-                compose.runOnUiThread { model.editor.preview(true) }
-                awaitPage()
-                repeat(3) {
-                    rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
-                    rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
-                }
-                compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-                compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-                awaitPage()
-                check(ui.buffer == draft && ui.activeDirty)
-                sample("resumed")
-                compose.runOnUiThread { model.editor.edit(original) }
-            }
+            if (index == 1) rotateWithDraft(ui.buffer)
             compose.runOnUiThread { model.editor.open(null) }
             compose.waitUntil(10_000) { ui.opened == null && !ui.busy }
             compose.waitForIdle()
@@ -223,13 +232,7 @@ class ViewerLifecycleUiTest {
         sample("background")
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         sample("returned")
-        // Give Chromium and the view hierarchy time to retire any pending frame callbacks.
-        // Poll weak references outside the collector's stack so the test cannot keep a page alive.
-        for (delay in listOf(500L, 1500L, 3000L)) {
-            if (!retiredPagesReachable() && retiredHostCount() == 0) break
-            Thread.sleep(delay)
-            sample("idle-after-${delay}ms")
-        }
+        awaitRetiredPreviews()
         // Recreate an empty host separately from tab changes to distinguish a retired
         // orientation's window from a preview still owned by the retained view model.
         compose.activityRule.scenario.recreate()

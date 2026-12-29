@@ -192,43 +192,7 @@ private fun WebView.displayDocument(
     importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     isSaveEnabled = false
     setDownloadListener { _, _, _, _, _ -> }
-    webViewClient =
-        object : WebViewClient() {
-            private var initial = true
-
-            override fun onPageFinished(
-                view: WebView,
-                url: String,
-            ) {
-                if (!initial || position == null) return
-                initial = false
-                if (position.scrollY > 0) {
-                    view.postVisualStateCallback(0, RestorePreviewScroll(view, position.scrollY))
-                }
-            }
-
-            override fun shouldOverrideUrlLoading(
-                view: WebView,
-                request: WebResourceRequest,
-            ): Boolean {
-                if (!request.isForMainFrame) return true
-                val url = request.url.toString()
-                if (url.startsWith(PREVIEW_ROOT + "#")) return false
-                if (request.hasGesture()) page.links[url]?.let(open)
-                return true
-            }
-
-            override fun shouldInterceptRequest(
-                view: WebView,
-                request: WebResourceRequest,
-            ): WebResourceResponse {
-                val base = request.url.toString().substringBefore('#')
-                if (request.isForMainFrame && base == PREVIEW_ROOT) {
-                    return WebResourceResponse("text/html", "UTF-8", page.html.byteInputStream())
-                }
-                return WebResourceResponse("text/plain", "UTF-8", 403, "Offline preview", emptyMap(), null)
-            }
-        }
+    webViewClient = DocumentClient(page, position, open)
     // Deliver a real document URL so Chromium applies the fragment during its first layout.
     // shouldInterceptRequest serves only this WebView's in-memory page and never delegates.
     val suffix = position?.section?.let { "#" + Uri.encode(it) }.orEmpty()
@@ -253,4 +217,45 @@ private fun WebView.displayDocument(
             }
         }.also { resources.pendingLayout = it },
     )
+}
+
+private class DocumentClient(
+    private val page: RenderedPage,
+    private val position: ReadingPosition?,
+    private val open: (DocumentLink) -> Unit,
+) : WebViewClient() {
+    private var initial = true
+
+    override fun onPageFinished(
+        view: WebView,
+        url: String,
+    ) {
+        if (!initial || position == null) return
+        initial = false
+        if (position.scrollY > 0) {
+            view.postVisualStateCallback(0, RestorePreviewScroll(view, position.scrollY))
+        }
+    }
+
+    override fun shouldOverrideUrlLoading(
+        view: WebView,
+        request: WebResourceRequest,
+    ): Boolean {
+        if (!request.isForMainFrame) return true
+        val url = request.url.toString()
+        if (url.startsWith(PREVIEW_ROOT + "#")) return false
+        if (request.hasGesture()) page.links[url]?.let(open)
+        return true
+    }
+
+    override fun shouldInterceptRequest(
+        view: WebView,
+        request: WebResourceRequest,
+    ): WebResourceResponse {
+        val base = request.url.toString().substringBefore('#')
+        if (request.isForMainFrame && base == PREVIEW_ROOT) {
+            return WebResourceResponse("text/html", "UTF-8", page.html.byteInputStream())
+        }
+        return WebResourceResponse("text/plain", "UTF-8", 403, "Offline preview", emptyMap(), null)
+    }
 }

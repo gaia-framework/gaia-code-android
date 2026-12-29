@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -149,26 +150,37 @@ import com.gaiaframework.code.validReply
                         Text(title, style = MaterialTheme.typography.titleSmall)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (open) Tool(Icons.Outlined.Fullscreen, "Open full question", click = expand)
-                    TextButton(
-                        toggle,
-                        enabled = !ui.busy,
-                        modifier =
-                            Modifier.semantics {
-                                if (ui.proposal == null) stateDescription = if (open) "Expanded" else "Collapsed"
-                            },
-                    ) {
-                        if (ui.proposal != null) {
-                            Text("View approval")
-                        } else {
-                            Text(if (open) "Later" else "Reply")
-                            DisclosureArrow(open)
-                        }
-                    }
-                }
+                QuestionActions(ui, open, expand, toggle)
             }
             if (open) QuestionContent(ui, model, question, inCall)
+        }
+    }
+}
+
+@Composable
+private fun QuestionActions(
+    ui: WorkbenchState,
+    open: Boolean,
+    expand: () -> Unit,
+    toggle: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (open) Tool(Icons.Outlined.Fullscreen, "Open full question", click = expand)
+        TextButton(
+            toggle,
+            enabled = !ui.busy,
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+            modifier =
+                Modifier.semantics {
+                    if (ui.proposal == null) stateDescription = if (open) "Expanded" else "Collapsed"
+                },
+        ) {
+            if (ui.proposal != null) {
+                Text("View approval")
+            } else {
+                Text(if (open) "Later" else "Reply")
+                DisclosureArrow(open)
+            }
         }
     }
 }

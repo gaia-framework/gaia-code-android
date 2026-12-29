@@ -41,8 +41,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.gaiaframework.code.AgentQuestion
 import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.CodeTurn
+import com.gaiaframework.code.RunContext
+import com.gaiaframework.code.ToolApproval
 import com.gaiaframework.code.android.feature.session.StopState
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.conversation.FOLLOW_UP_LIMIT
@@ -88,10 +93,8 @@ import com.gaiaframework.code.android.feature.tasks.questions.ToolApprovalCard
         QuestionReader(ui, model, question, liveControls) { reading = false }
     }
     val composing = ui.showsFollowUp(editor.deferredQuestionId)
-    val ready = !ui.busy && !ui.dirty && ui.shell == null
     val length = ui.taskDraft.trim().length
     val inputs = ui.access.inputsFor(ui.composerModel)
-    val submit = ready && length in 1..FOLLOW_UP_LIMIT && ui.attachments.invalidFor(inputs) == null
     val showSteer = composing && ui.canSteer && length > 0
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val density = LocalDensity.current
@@ -99,34 +102,22 @@ import com.gaiaframework.code.android.feature.tasks.questions.ToolApprovalCard
         // An IME resize must not remove the field while the user is typing.
         val keyboard = with(density) { WindowInsets.ime.getBottom(this).toDp() }
         val short = maxHeight + keyboard < 185.dp * scale.coerceAtMost(1.4f)
-        val shortcut = short && question != null && (!later || request != null)
-        val approvalShortcut = short && request != null && !ui.decisionPending
-        val approvalLabel = maxWidth >= 280.dp * scale + 144.dp
-        val minimumModel = 124.dp * scale
-        val runButtons = if (showSteer && session.canQueue) 152.dp * scale else 96.dp * scale
-        val controls =
-            (if (ui.manualPermissions) 80.dp * scale else 0.dp) +
-                (if (context != null) 48.dp else 0.dp) +
-                (if (showSteer) runButtons else 48.dp) +
-                (if (session.stoppable) 48.dp else 0.dp)
-        val showPicker = composing && queued == null
-        val stacked = showPicker && maxWidth < minimumModel + controls
-        val contextByModel = stacked && showSteer
+        val layout =
+            ComposerLayout(
+                maxWidth,
+                scale,
+                short,
+                ui,
+                session,
+                question != null,
+                request != null,
+                later,
+                composing && queued == null,
+                showSteer,
+                context != null,
+            )
         val picker: @Composable () -> Unit = {
-            val access = ui.access
-            if (showPicker && access != null) {
-                val current = ui.composerModel ?: session.model
-                val models = if (access.canChooseTurnModel) access.models else listOf(current)
-                GenerationControls(
-                    models,
-                    current,
-                    !ui.busy,
-                    access,
-                    ui.turnEffort,
-                    model::chooseModel,
-                    model::chooseReasoning,
-                )
-            }
+            if (layout.showPicker) ComposerModel(ui, session, model)
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -140,100 +131,47 @@ import com.gaiaframework.code.android.feature.tasks.questions.ToolApprovalCard
                         ),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (stopping || ui.stopState != null) StopStatus(ui.stopState)
-                if (showApproval && !reading && !approvalShortcut) {
-                    val viewQuestion: (() -> Unit)? = question?.let { { viewingQuestion = true } }
-                    ToolApprovalCard(request, ui, model, viewQuestion)
-                }
-                ui.savedPermissions?.let { grant ->
-                    key(session.id, session.version) {
-                        SavedPermissions(grant, !ui.busy) { model.revokePermissions(session.id, session.version) }
-                    }
-                }
-                if (question != null && !showApproval && !shortcut && !reading) {
-                    InlineQuestion(ui, model, question, request != null || !later, liveControls != null, expand = { reading = true }) {
-                        if (request != null) viewingQuestion = false else editor.later = !later
-                    }
-                }
-                if (queued != null) {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val reasoning = session.queuedReasoningEffort?.let { " · " + effortName(it) }.orEmpty()
-                            Text("Up next · ${session.queuedModel ?: session.model}$reasoning", style = MaterialTheme.typography.labelLarge)
-                            Text(queued, style = MaterialTheme.typography.bodyMedium)
-                            SavedFiles(session.id, session.queuedAttachments, model.media, pending = true)
-                        }
-                    }
-                }
-                if (composing) {
-                    val attachable = (session.canQueue || session.resumable) && ui.access?.mediaInputs?.isNotEmpty() == true
-                    val upload = ui.upload.takeIf { ui.newTask == null }
-                    AttachmentField(model.media, attachable, inputs, ui.attachments, !ui.busy, upload) { attach ->
-                        FollowUpField(editor, session, ui, call, attach) { model.editFollowUp(session, editor.deferredQuestionId, it) }
-                    }
-                }
-                if (contextByModel && latest != null && context != null) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { picker() }
-                        ContextButton(latest, context)
-                    }
-                } else if (stacked) {
-                    picker()
-                }
+                ComposerPrompts(
+                    session,
+                    ui,
+                    model,
+                    request,
+                    question,
+                    stopping,
+                    showApproval,
+                    layout,
+                    reading,
+                    later,
+                    liveControls != null,
+                    viewQuestion = { viewingQuestion = true },
+                    expand = { reading = true },
+                    toggle = { if (request != null) viewingQuestion = false else editor.later = !later },
+                )
+                if (queued != null) QueuedPrompt(session, queued, model)
+                if (composing) ComposerInput(session, ui, model, editor, call, inputs)
+                ModelAndContext(layout, latest, context, picker)
             }
-            if (shortcut || approvalShortcut || composing || session.stoppable || stopping || context != null || call != null) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (approvalShortcut) {
-                        ToolApprovalCard(request, ui, model, compact = true, showLabel = approvalLabel)
-                    }
-                    if (shortcut) {
-                        Box(Modifier.weight(1f)) { OpenQuestionButton { reading = true } }
-                    } else if (!stacked) {
-                        Box(Modifier.weight(1f)) { picker() }
-                    }
-                    if (composing && ui.manualPermissions) {
-                        key(session.id, session.version) {
-                            SessionAccess(ui.permissionOptions, ui.nextPermissions, ui.allowDebug, !ui.busy, true, model::permissions)
-                        }
-                    }
-                    if (stacked) Spacer(Modifier.weight(1f))
-                    if (!contextByModel && latest != null && context != null) ContextButton(latest, context)
+            if (layout.shortcut ||
+                layout.approvalShortcut ||
+                composing ||
+                session.stoppable ||
+                stopping ||
+                context != null ||
+                call != null
+            ) {
+                ComposerActions(
+                    ui,
+                    session,
+                    model,
+                    layout,
+                    request,
+                    composing,
+                    picker,
+                    expand = { reading = true },
+                ) {
+                    if (!layout.contextByModel && latest != null && context != null) ContextButton(latest, context)
                     if (!composing) call?.invoke()
-                    if (session.stoppable && !stopping) {
-                        FilledIconButton(
-                            onClick = { model.stop(session) },
-                            enabled = !ui.busy,
-                            colors =
-                                IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                ),
-                        ) {
-                            Icon(Icons.Filled.Stop, "Stop task", Modifier.size(24.dp))
-                        }
-                    }
-                    if (showSteer) {
-                        SteerActions(
-                            enabled = submit,
-                            steer = { model.steer(session, editor.deferredQuestionId) },
-                            queue = session.attempt?.takeIf { session.canQueue }?.let { attempt -> { model.queue(attempt) } },
-                        )
-                    } else if (composing) {
-                        val attempt = session.attempt
-                        if (session.resumable) {
-                            FilledIconButton({ model.task() }, enabled = submit) {
-                                Icon(Icons.Outlined.ArrowUpward, "Send follow-up", Modifier.size(24.dp))
-                            }
-                        } else if (session.canQueue && attempt != null && length > 0) {
-                            FilledIconButton({ model.queue(attempt) }, enabled = submit) {
-                                Icon(Icons.AutoMirrored.Outlined.ScheduleSend, "Queue follow-up", Modifier.size(22.dp))
-                            }
-                        }
-                    }
+                    RunButtons(session, ui, model, editor, stopping, composing, showSteer, length, inputs)
                 }
             }
         }
@@ -286,4 +224,233 @@ private fun SteerActions(
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+private class ComposerLayout(
+    maxWidth: Dp,
+    scale: Float,
+    short: Boolean,
+    ui: WorkbenchState,
+    session: CodeSession,
+    hasQuestion: Boolean,
+    hasRequest: Boolean,
+    later: Boolean,
+    val showPicker: Boolean,
+    showSteer: Boolean,
+    hasContext: Boolean,
+) {
+    val shortcut = short && hasQuestion && (!later || hasRequest)
+    val approvalShortcut = short && hasRequest && !ui.decisionPending
+    val approvalLabel = maxWidth >= 280.dp * scale + 144.dp
+    private val minimumModel = 124.dp * scale
+    private val runButtons = if (showSteer && session.canQueue) 152.dp * scale else 96.dp * scale
+    private val controls =
+        (if (ui.manualPermissions) 80.dp * scale else 0.dp) +
+            (if (hasContext) 48.dp else 0.dp) +
+            (if (showSteer) runButtons else 48.dp) +
+            (if (session.stoppable) 48.dp else 0.dp)
+    val stacked = showPicker && maxWidth < minimumModel + controls
+    val contextByModel = stacked && showSteer
+}
+
+@Composable
+private fun ComposerModel(
+    ui: WorkbenchState,
+    session: CodeSession,
+    model: TaskActions,
+) {
+    val access = ui.access ?: return
+    val current = ui.composerModel ?: session.model
+    val models = if (access.canChooseTurnModel) access.models else listOf(current)
+    GenerationControls(
+        models,
+        current,
+        !ui.busy,
+        access,
+        ui.turnEffort,
+        model::chooseModel,
+        model::chooseReasoning,
+    )
+}
+
+@Composable
+private fun ComposerPrompts(
+    session: CodeSession,
+    ui: WorkbenchState,
+    model: TaskActions,
+    request: ToolApproval?,
+    question: AgentQuestion?,
+    stopping: Boolean,
+    showApproval: Boolean,
+    layout: ComposerLayout,
+    reading: Boolean,
+    later: Boolean,
+    inCall: Boolean,
+    viewQuestion: () -> Unit,
+    expand: () -> Unit,
+    toggle: () -> Unit,
+) {
+    if (stopping || ui.stopState != null) StopStatus(ui.stopState)
+    if (showApproval && request != null && !reading && !layout.approvalShortcut) {
+        ToolApprovalCard(request, ui, model, question?.let { viewQuestion })
+    }
+    ui.savedPermissions?.let { grant ->
+        key(session.id, session.version) {
+            SavedPermissions(grant, !ui.busy) { model.revokePermissions(session.id, session.version) }
+        }
+    }
+    if (question != null && !showApproval && !layout.shortcut && !reading) {
+        InlineQuestion(ui, model, question, request != null || !later, inCall, expand, toggle)
+    }
+}
+
+@Composable
+private fun QueuedPrompt(
+    session: CodeSession,
+    queued: String,
+    model: TaskActions,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val reasoning = session.queuedReasoningEffort?.let { " · " + effortName(it) }.orEmpty()
+            Text("Up next · ${session.queuedModel ?: session.model}$reasoning", style = MaterialTheme.typography.labelLarge)
+            Text(queued, style = MaterialTheme.typography.bodyMedium)
+            SavedFiles(session.id, session.queuedAttachments, model.media, pending = true)
+        }
+    }
+}
+
+@Composable
+private fun ComposerInput(
+    session: CodeSession,
+    ui: WorkbenchState,
+    model: TaskActions,
+    editor: FollowUpEditor,
+    call: (@Composable () -> Unit)?,
+    inputs: Set<String>,
+) {
+    val attachable = (session.canQueue || session.resumable) && ui.access?.mediaInputs?.isNotEmpty() == true
+    val upload = ui.upload.takeIf { ui.newTask == null }
+    AttachmentField(model.media, attachable, inputs, ui.attachments, !ui.busy, upload) { attach ->
+        FollowUpField(editor, session, ui, call, attach) { model.editFollowUp(session, editor.deferredQuestionId, it) }
+    }
+}
+
+@Composable
+private fun ComposerActions(
+    ui: WorkbenchState,
+    session: CodeSession,
+    model: TaskActions,
+    layout: ComposerLayout,
+    request: ToolApproval?,
+    composing: Boolean,
+    picker: @Composable () -> Unit,
+    expand: () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (layout.approvalShortcut && request != null) {
+            ToolApprovalCard(request, ui, model, compact = true, showLabel = layout.approvalLabel)
+        }
+        if (layout.shortcut) {
+            Box(Modifier.weight(1f)) { OpenQuestionButton(expand) }
+        } else if (!layout.stacked) {
+            Box(Modifier.weight(1f)) { picker() }
+        }
+        if (composing && ui.manualPermissions) {
+            key(session.id, session.version) {
+                SessionAccess(ui.permissionOptions, ui.nextPermissions, ui.allowDebug, !ui.busy, true, model::permissions)
+            }
+        }
+        if (layout.stacked) Spacer(Modifier.weight(1f))
+        trailing()
+    }
+}
+
+@Composable
+private fun StopTaskButton(
+    session: CodeSession,
+    ui: WorkbenchState,
+    model: TaskActions,
+) {
+    FilledIconButton(
+        onClick = { model.stop(session) },
+        enabled = !ui.busy,
+        colors =
+            IconButtonDefaults.filledIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ),
+    ) {
+        Icon(Icons.Filled.Stop, "Stop task", Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun SubmitFollowUp(
+    session: CodeSession,
+    ui: WorkbenchState,
+    model: TaskActions,
+    editor: FollowUpEditor,
+    showSteer: Boolean,
+    length: Int,
+    inputs: Set<String>,
+) {
+    val ready = !ui.busy && !ui.dirty && ui.shell == null
+    val submit = ready && length in 1..FOLLOW_UP_LIMIT && ui.attachments.invalidFor(inputs) == null
+    if (showSteer) {
+        SteerActions(
+            enabled = submit,
+            steer = { model.steer(session, editor.deferredQuestionId) },
+            queue = session.attempt?.takeIf { session.canQueue }?.let { attempt -> { model.queue(attempt) } },
+        )
+    } else {
+        val attempt = session.attempt
+        if (session.resumable) {
+            FilledIconButton({ model.task() }, enabled = submit) {
+                Icon(Icons.Outlined.ArrowUpward, "Send follow-up", Modifier.size(24.dp))
+            }
+        } else if (session.canQueue && attempt != null && length > 0) {
+            FilledIconButton({ model.queue(attempt) }, enabled = submit) {
+                Icon(Icons.AutoMirrored.Outlined.ScheduleSend, "Queue follow-up", Modifier.size(22.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelAndContext(
+    layout: ComposerLayout,
+    latest: CodeTurn?,
+    context: RunContext?,
+    picker: @Composable () -> Unit,
+) {
+    if (layout.contextByModel && latest != null && context != null) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { picker() }
+            ContextButton(latest, context)
+        }
+    } else if (layout.stacked) {
+        picker()
+    }
+}
+
+@Composable
+private fun RunButtons(
+    session: CodeSession,
+    ui: WorkbenchState,
+    model: TaskActions,
+    editor: FollowUpEditor,
+    stopping: Boolean,
+    composing: Boolean,
+    showSteer: Boolean,
+    length: Int,
+    inputs: Set<String>,
+) {
+    if (session.stoppable && !stopping) StopTaskButton(session, ui, model)
+    if (composing) SubmitFollowUp(session, ui, model, editor, showSteer, length, inputs)
 }

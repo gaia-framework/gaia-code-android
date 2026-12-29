@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +40,7 @@ import com.gaiaframework.code.android.feature.review.diff.PatchView
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.conversation.TaskActions
+import com.gaiaframework.code.android.feature.session.conversation.TurnWindow
 import com.gaiaframework.code.android.feature.session.conversation.guidance
 import com.gaiaframework.code.android.feature.session.conversation.showsFollowUp
 import com.gaiaframework.code.android.feature.session.projects.NavigationActions
@@ -57,6 +59,7 @@ import com.gaiaframework.code.android.feature.tasks.composer.rememberFollowUpEdi
 import com.gaiaframework.code.android.feature.tasks.projects.Organize
 import com.gaiaframework.code.android.feature.tasks.speech.CallBar
 import com.gaiaframework.code.android.feature.tasks.speech.CallDisclosure
+import com.gaiaframework.code.android.feature.tasks.speech.CallGroup
 import com.gaiaframework.code.android.feature.tasks.speech.CallLine
 import com.gaiaframework.code.android.feature.tasks.speech.callGroups
 import com.gaiaframework.code.android.feature.tasks.speech.callLines
@@ -163,13 +166,7 @@ import com.gaiaframework.code.patches
     var expandedCalls by remember(s.id, audio?.before, audio?.after, live) { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(live, recent.lastOrNull()?.key) {
         if (live && !showHistory && !state.isScrollInProgress) {
-            val first = s.turnCount + 1 + if (hasHistory) 1 else 0
-            val last =
-                state.layoutInfo.visibleItemsInfo
-                    .lastOrNull()
-                    ?.index ?: 0
-            // Follow live speech only while the listener is near the current call.
-            if (last >= first + recent.lastIndex - 1) state.scrollToItem(first + recent.lastIndex.coerceAtLeast(0))
+            state.followCall(s.turnCount, hasHistory, recent.lastIndex)
         }
     }
     LaunchedEffect(s.turnCount) {
@@ -187,61 +184,12 @@ import com.gaiaframework.code.patches
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(top = if (audio?.active == true) 10.dp else 4.dp, bottom = 4.dp),
     ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    RepositoryIdentity(s.repository, s.branch, s.host)
-                    val mode =
-                        when {
-                            !s.agentEdits -> "Advice only"
-                            s.agentWorkspace == "shared" -> "Shared workspace"
-                            else -> "Separate worktrees"
-                        }
-                    when (s.delegation) {
-                        "standard" -> Caption("Subagents · $mode")
-                        "team" -> Caption("Agent team · $mode")
-                    }
-                }
-                if (s.state in setOf("failed", "stopped", "queued")) {
-                    Caption(s.state.replaceFirstChar { it.uppercase() })
-                }
-                Organize(ui, s, navigation)
-            }
-        }
+        item { TranscriptHeading(s, ui, navigation) }
         items(s.turnCount, key = { "turn-$it" }, contentType = { "turn" }) { index ->
-            val turn = window.turn(s, index)
-            if (turn == null) {
-                HistoryPlaceholder(index, window.unavailable(index), model.turns)
-            } else {
-                ConversationTurn(
-                    turn,
-                    s.id,
-                    working = s.stoppable && index == s.turnCount - 1,
-                    model,
-                    canOpenFile = ui.interactive && ui.verified && !ui.busy && ui.shell == null,
-                    index = index,
-                    speech = speech,
-                    showActions = showActions,
-                    enabled = !ui.busy,
-                    guidance = ui.guidance(index, turn),
-                    recover = { id ->
-                        if (model.recoverGuidance(s, index, id, editor.deferredQuestionId)) editor.requestFocus = true
-                    },
-                ) { message ->
-                    if (model.insertMessage(s, index, message, editor.deferredQuestionId)) editor.requestFocus = true
-                }
-            }
+            TranscriptTurn(s, ui, model, editor, speech, window, index, showActions)
         }
-        val latest = s.history.lastOrNull()
         if (speech != null && audio != null) {
-            val draft: ((CallLine) -> Unit)? =
-                if ((s.resumable || s.canQueue) && s.question == null && ui.proposal == null && s.queuedPrompt == null && !ui.busy) {
-                    { line ->
-                        if (model.insertVoiceMessage(s, line.source, line.text)) editor.requestFocus = true
-                    }
-                } else {
-                    null
-                }
+            val draft = voiceDraftAction(s, ui, model, editor)
             if (hasHistory) {
                 item(key = "saved-voice-call-history") {
                     CallDisclosure(showHistory) {
@@ -253,24 +201,9 @@ import com.gaiaframework.code.patches
             if (showHistory && !live && (audio.before != null || audio.after != null)) {
                 item(key = "saved-voice-page-controls") { CallHistoryNavigation(audio, speech) }
             }
-            if (calls.size == 1) {
-                callRows(calls.single().lines, audio, speech, draft)
-            } else {
-                for (group in calls) {
-                    val expanded = group.key in expandedCalls
-                    item(key = group.key) {
-                        CallDisclosure(expanded, group) {
-                            if (expanded) speech.stopHiddenReplay { clip -> group.lines.any { it.source.id == clip } }
-                            expandedCalls = if (expanded) expandedCalls - group.key else expandedCalls + group.key
-                        }
-                    }
-                    if (expanded) callRows(group.lines, audio, speech, draft)
-                }
+            voiceMessages(audio, speech, calls, recent, draft, expandedCalls) { key, expanded ->
+                expandedCalls = if (expanded) expandedCalls - key else expandedCalls + key
             }
-            if (live && recent.isEmpty()) {
-                item(key = "voice-ready") { Caption("Say “Code status” for progress or “Code answer, …” to reply.") }
-            }
-            if (live) callRows(recent, audio, speech, draft)
         }
         if (ui.canBrowse && ui.panel != Panel.BROWSER) {
             browserActivity?.let { browser ->
@@ -279,58 +212,211 @@ import com.gaiaframework.code.patches
                 }
             }
         }
-        val current = s.message?.trim()
-        val status = current?.removeSuffix(".")
-        val duplicateStatus =
-            status.equals(s.state, ignoreCase = true) ||
-                s.state == "review" &&
-                status.equals("Ready for review", ignoreCase = true)
-        if (!current.isNullOrBlank() && !duplicateStatus && current != latest?.summary?.trim() && (!s.active || latest?.activity == null)) {
-            item { Text(current) }
-        }
-        if (s.state == "blocked") {
-            item {
-                Text("Interrupted task", style = MaterialTheme.typography.titleMedium)
+        taskStatus(s, ui, model, review, onPanel)
+        taskEvidence(s, ui, review)
+    }
+}
+
+@Composable
+private fun TranscriptHeading(
+    s: CodeSession,
+    ui: WorkbenchState,
+    navigation: NavigationActions,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            RepositoryIdentity(s.repository, s.branch, s.host)
+            val mode =
                 when {
-                    ui.canSnapshot -> {
-                        Caption("Load the retained changes for review. This does not restart the task or run commands.")
-                        OutlinedButton({ review.snapshot(s) }, enabled = !ui.busy) { Text("Inspect retained files") }
-                    }
-                    s.review != null -> {
-                        Caption("Inspect the retained changes before deciding whether to recover this checkout.")
-                        OutlinedButton({ onPanel(Panel.CHANGES) }, enabled = !ui.busy) { Text("Review changes") }
-                    }
-                    else -> Caption("Recovery is unavailable for this checkout.")
+                    !s.agentEdits -> "Advice only"
+                    s.agentWorkspace == "shared" -> "Shared workspace"
+                    else -> "Separate worktrees"
                 }
+            when (s.delegation) {
+                "standard" -> Caption("Subagents · $mode")
+                "team" -> Caption("Agent team · $mode")
             }
         }
-        if (s.review != null && s.state == "review" && ui.panel != Panel.CHECKS && ui.panel != Panel.CHANGES) {
-            item { CheckStatusCard(ui, s, review) }
+        if (s.state in setOf("failed", "stopped", "queued")) {
+            Caption(s.state.replaceFirstChar { it.uppercase() })
         }
-        if (s.canInspectCi(ui.access) && ui.panel != Panel.CHECKS) {
-            item {
-                OutlinedButton({ model.inspectCi(true) }, enabled = !ui.busy) { Text("GitHub checks") }
+        Organize(ui, s, navigation)
+    }
+}
+
+@Composable
+private fun TranscriptTurn(
+    s: CodeSession,
+    ui: WorkbenchState,
+    model: TaskActions,
+    editor: FollowUpEditor,
+    speech: SpeechActions?,
+    window: TurnWindow,
+    index: Int,
+    showActions: Boolean,
+) {
+    val turn = window.turn(s, index)
+    if (turn == null) {
+        HistoryPlaceholder(index, window.unavailable(index), model.turns)
+    } else {
+        ConversationTurn(
+            turn,
+            s.id,
+            working = s.stoppable && index == s.turnCount - 1,
+            model,
+            canOpenFile = ui.interactive && ui.verified && !ui.busy && ui.shell == null,
+            index = index,
+            speech = speech,
+            showActions = showActions,
+            enabled = !ui.busy,
+            guidance = ui.guidance(index, turn),
+            recover = { id ->
+                if (model.recoverGuidance(s, index, id, editor.deferredQuestionId)) editor.requestFocus = true
+            },
+        ) { message ->
+            if (model.insertMessage(s, index, message, editor.deferredQuestionId)) editor.requestFocus = true
+        }
+    }
+}
+
+private fun voiceDraftAction(
+    s: CodeSession,
+    ui: WorkbenchState,
+    model: TaskActions,
+    editor: FollowUpEditor,
+): ((CallLine) -> Unit)? =
+    if ((s.resumable || s.canQueue) && s.question == null && ui.proposal == null && s.queuedPrompt == null && !ui.busy) {
+        { line ->
+            if (model.insertVoiceMessage(s, line.source, line.text)) editor.requestFocus = true
+        }
+    } else {
+        null
+    }
+
+private fun LazyListScope.voiceMessages(
+    audio: SpeechState,
+    speech: SpeechActions,
+    calls: List<CallGroup>,
+    recent: List<CallLine>,
+    draft: ((CallLine) -> Unit)?,
+    expandedCalls: Set<String>,
+    toggle: (String, Boolean) -> Unit,
+) {
+    val live = audio.active
+    if (calls.size == 1) {
+        callRows(calls.single().lines, audio, speech, draft)
+    } else {
+        savedCalls(calls, expandedCalls, audio, speech, draft, toggle)
+    }
+    if (live && recent.isEmpty()) {
+        item(key = "voice-ready") { Caption("Say “Code status” for progress or “Code answer, …” to reply.") }
+    }
+    if (live) callRows(recent, audio, speech, draft)
+}
+
+private fun LazyListScope.savedCalls(
+    calls: List<CallGroup>,
+    expandedCalls: Set<String>,
+    audio: SpeechState,
+    speech: SpeechActions,
+    draft: ((CallLine) -> Unit)?,
+    toggle: (String, Boolean) -> Unit,
+) {
+    for (group in calls) {
+        val expanded = group.key in expandedCalls
+        item(key = group.key) {
+            CallDisclosure(expanded, group) {
+                if (expanded) speech.stopHiddenReplay { clip -> group.lines.any { it.source.id == clip } }
+                toggle(group.key, expanded)
             }
         }
-        items(s.debugEvidence) { evidence ->
-            Column {
-                Text(evidence.label, style = MaterialTheme.typography.titleSmall)
-                Caption("Browser snapshot · " + evidence.revision.take(12))
-                CaptureImage(evidence.jpeg, evidence.label)
-            }
+        if (expanded) callRows(group.lines, audio, speech, draft)
+    }
+}
+
+private fun LazyListScope.taskStatus(
+    s: CodeSession,
+    ui: WorkbenchState,
+    model: TaskActions,
+    review: ReviewActions,
+    onPanel: (Panel) -> Unit,
+) {
+    val latest = s.history.lastOrNull()
+    val current = s.message?.trim()
+    val status = current?.removeSuffix(".")
+    val duplicateStatus =
+        status.equals(s.state, ignoreCase = true) ||
+            s.state == "review" &&
+            status.equals("Ready for review", ignoreCase = true)
+    if (!current.isNullOrBlank() && !duplicateStatus && current != latest?.summary?.trim() && (!s.active || latest?.activity == null)) {
+        item { Text(current) }
+    }
+    if (s.state == "blocked") item { InterruptedTask(s, ui, review, onPanel) }
+    if (s.review != null && s.state == "review" && ui.panel != Panel.CHECKS && ui.panel != Panel.CHANGES) {
+        item { CheckStatusCard(ui, s, review) }
+    }
+    if (s.canInspectCi(ui.access) && ui.panel != Panel.CHECKS) {
+        item {
+            OutlinedButton({ model.inspectCi(true) }, enabled = !ui.busy) { Text("GitHub checks") }
         }
-        if (s.checkpoints.isNotEmpty()) {
-            item {
-                Text("Checkpoints", style = MaterialTheme.typography.titleMedium)
-                s.checkpoints.forEach { checkpoint ->
-                    Caption(checkpoint)
-                    if (ui.canRestore) {
-                        TextButton({ review.preview(s, checkpoint) }, enabled = !ui.busy && !ui.dirty && ui.shell == null) {
-                            Text("Preview restore")
-                        }
+    }
+}
+
+@Composable
+private fun InterruptedTask(
+    s: CodeSession,
+    ui: WorkbenchState,
+    review: ReviewActions,
+    onPanel: (Panel) -> Unit,
+) {
+    Text("Interrupted task", style = MaterialTheme.typography.titleMedium)
+    when {
+        ui.canSnapshot -> {
+            Caption("Load the retained changes for review. This does not restart the task or run commands.")
+            OutlinedButton({ review.snapshot(s) }, enabled = !ui.busy) { Text("Inspect retained files") }
+        }
+        s.review != null -> {
+            Caption("Inspect the retained changes before deciding whether to recover this checkout.")
+            OutlinedButton({ onPanel(Panel.CHANGES) }, enabled = !ui.busy) { Text("Review changes") }
+        }
+        else -> Caption("Recovery is unavailable for this checkout.")
+    }
+}
+
+private fun LazyListScope.taskEvidence(
+    s: CodeSession,
+    ui: WorkbenchState,
+    review: ReviewActions,
+) {
+    items(s.debugEvidence) { evidence ->
+        Column {
+            Text(evidence.label, style = MaterialTheme.typography.titleSmall)
+            Caption("Browser snapshot · " + evidence.revision.take(12))
+            CaptureImage(evidence.jpeg, evidence.label)
+        }
+    }
+    if (s.checkpoints.isNotEmpty()) {
+        item {
+            Text("Checkpoints", style = MaterialTheme.typography.titleMedium)
+            s.checkpoints.forEach { checkpoint ->
+                Caption(checkpoint)
+                if (ui.canRestore) {
+                    TextButton({ review.preview(s, checkpoint) }, enabled = !ui.busy && !ui.dirty && ui.shell == null) {
+                        Text("Preview restore")
                     }
                 }
             }
         }
     }
+}
+
+private suspend fun LazyListState.followCall(
+    turns: Int,
+    hasHistory: Boolean,
+    lastMessage: Int,
+) {
+    val first = turns + 1 + if (hasHistory) 1 else 0
+    val last = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+    // Follow live speech only while the listener is near the current call.
+    if (last >= first + lastMessage - 1) scrollToItem(first + lastMessage.coerceAtLeast(0))
 }

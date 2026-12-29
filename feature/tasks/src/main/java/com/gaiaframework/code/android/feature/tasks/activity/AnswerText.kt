@@ -85,6 +85,13 @@ private fun StrongEmphasis.label(source: String): AnswerPart? {
     return AnswerPart(source.substring(start + 2, end - 2), strong = true)
 }
 
+private fun Node.nextAnswerNode(): Node? {
+    if (this !is StrongEmphasis && firstChild != null) return firstChild
+    var ancestor: Node? = this
+    while (ancestor != null && ancestor.next == null) ancestor = ancestor.parent
+    return ancestor?.next
+}
+
 // Use source offsets so a repeated string or an escaped delimiter cannot target the wrong text.
 internal fun answerParts(source: String): List<AnswerPart> {
     if (!source.hasAnswerMarkup()) return listOf(AnswerPart(source))
@@ -110,12 +117,7 @@ internal fun answerParts(source: String): List<AnswerPart> {
             cursor = last.inputIndex + last.length
         }
 
-        if (node !is StrongEmphasis && node.firstChild != null) {
-            node = node.firstChild
-        } else {
-            while (node != null && node.next == null) node = node.parent
-            node = node?.next
-        }
+        node = node.nextAnswerNode()
     }
 
     if (cursor < source.length) result += AnswerPart(source.substring(cursor))
@@ -144,28 +146,39 @@ internal fun AnswerText(
         for (end in 0..parts.size) {
             if (end < parts.size && !parts[end].block) continue
             if (end > start) {
-                val prose =
-                    buildAnnotatedString {
-                        for (i in start until end) {
-                            val part = parts[i]
-                            if (part.code) {
-                                withStyle(inline) { append(part.text) }
-                            } else if (part.strong) {
-                                withStyle(strong) { append(part.text) }
-                            } else {
-                                var text = part.text
-                                if (i == start && start > 0) text = text.trimStart('\r', '\n')
-                                if (i == end - 1 && end < parts.size) text = text.trimEnd('\r', '\n')
-                                append(text)
-                            }
-                        }
-                    }
+                val prose = parts.prose(start, end, inline, strong)
                 if (prose.isNotEmpty()) Text(prose, style = style)
             }
             if (end < parts.size) CodeSample(parts[end].text)
             start = end + 1
         }
     }
+}
+
+private fun List<AnswerPart>.prose(
+    start: Int,
+    end: Int,
+    inline: SpanStyle,
+    strong: SpanStyle,
+) = buildAnnotatedString {
+    for (i in start until end) {
+        val part = this@prose[i]
+        if (part.code) {
+            withStyle(inline) { append(part.text) }
+        } else if (part.strong) {
+            withStyle(strong) { append(part.text) }
+        } else {
+            append(part.betweenBlocks(i == start && start > 0, i == end - 1 && end < this@prose.size))
+        }
+    }
+}
+
+private fun AnswerPart.betweenBlocks(
+    afterBlock: Boolean,
+    beforeBlock: Boolean,
+): String {
+    val content = if (afterBlock) text.trimStart('\r', '\n') else text
+    return if (beforeBlock) content.trimEnd('\r', '\n') else content
 }
 
 @Composable

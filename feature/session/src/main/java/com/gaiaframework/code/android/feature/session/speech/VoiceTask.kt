@@ -13,7 +13,7 @@ fun WorkbenchState.voiceTask(checkout: VoiceCheckout?): VoiceTask? {
     if (!catalog.canCreate || dirty || shell != null || draft.attempted != null || draft.allowDebug) return null
     if (!catalog.supportsDelegation(draft.delegation)) return null
     if (!catalog.supportsAgentWorkspace(draft.delegation, draft.targetId, draft.agentWorkspace)) return null
-    val model = draft.model ?: catalog.model ?: catalog.models.singleOrNull() ?: return null
+    val model = draft.resolvedModel(catalog) ?: return null
     if (model != catalog.model && model !in catalog.models) return null
     if (draft.reasoningEffort != null && draft.reasoningEffort !in catalog.effortsFor(model)) return null
     if (catalog.permissionOptions(target.id).restrict(draft.permissions) != draft.permissions) return null

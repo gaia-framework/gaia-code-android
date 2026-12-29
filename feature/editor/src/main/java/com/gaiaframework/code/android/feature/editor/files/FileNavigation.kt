@@ -73,7 +73,8 @@ internal fun ColumnScope.FileNavigation(
         Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
         OutlinedButton(model::retryFiles, enabled = !ui.busy) { Text("Reload files") }
     }
-    if (state.page != null) {
+    val page = state.page
+    if (page != null) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -84,7 +85,7 @@ internal fun ColumnScope.FileNavigation(
                 model.moveFiles(false)
             }
             Caption("Page ${state.pageNumber}")
-            Tool(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next files", !ui.busy && state.page?.next != null) {
+            Tool(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next files", !ui.busy && page.next != null) {
                 focus.clearFocus()
                 model.moveFiles(true)
             }

@@ -40,8 +40,8 @@ import com.gaiaframework.code.android.feature.tasks.media.AttachmentField
     call: (@Composable () -> Unit)? = null,
     upload: UploadProgress? = null,
 ) {
+    val current = draft.resolvedModel(access)
     val valid = access.canCreate && access.targets.any { it.id == draft.targetId } && (draft.model == null || draft.model in access.models)
-    val current = draft.model ?: access.model ?: access.models.singleOrNull()
     val inputs = access.inputsFor(current)
     EntryDialog(
         "New task",

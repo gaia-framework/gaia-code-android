@@ -98,22 +98,28 @@ class CodeHttp(
     private val bearer: String? = null,
     private val onUnavailable: ((UnavailableReason) -> Unit)? = null,
 ) : CodeTransport {
-    override suspend fun exchange(
+    private fun request(
         relativePath: String,
         jsonBody: String?,
-    ): CodeReply {
+    ): Request {
         val url = requireNotNull(root.resolve(relativePath))
         require(url.scheme == root.scheme && url.host == root.host && url.port == root.port)
         require(url.encodedPath.startsWith("/api/v1/code/") && url.username.isEmpty() && url.password.isEmpty())
         require((relativePath == "code/exchange") == (bearer == null))
-        val req =
-            Request
-                .Builder()
-                .url(url)
-                .apply {
-                    if (jsonBody != null) post(SingleSend(jsonBody))
-                    if (bearer != null) header("Authorization", "Bearer $bearer")
-                }.build()
+        return Request
+            .Builder()
+            .url(url)
+            .apply {
+                if (jsonBody != null) post(SingleSend(jsonBody))
+                if (bearer != null) header("Authorization", "Bearer $bearer")
+            }.build()
+    }
+
+    override suspend fun exchange(
+        relativePath: String,
+        jsonBody: String?,
+    ): CodeReply {
+        val req = request(relativePath, jsonBody)
         return suspendCancellableCoroutine { c ->
             val call = network.newCall(req)
             if (jsonBody != null && relativePath.startsWith("code/sessions/") && relativePath.endsWith("/stop")) {
