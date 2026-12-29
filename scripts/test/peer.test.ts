@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { device, emulator, withReverse, type Device } from '../lib/device.ts';
+import { adbExecutable, device, emulator, withReverse, type Device } from '../lib/device.ts';
 import { ok, withPeer } from '../lib/peer.ts';
 import { isolatedGrants } from '../fixtures/isolated-grants.ts';
 import { fields, loadAdapter, statusOf, text } from '../lib/contracts.ts';
@@ -26,6 +26,18 @@ test('loads the isolated adapter as ESM and refuses it for privileged workflows'
   const adapter = await loadAdapter(path);
   assert.ok(text((await adapter.call('/code/pairings', {})).code));
   await assert.rejects(loadAdapter(path, true), /Unexpected QA state/);
+});
+
+test('uses an absolute SDK platform-tools path on Windows, macOS and Linux', () => {
+  const home = 'C:\\Android SDK';
+  assert.equal(adbExecutable({ ANDROID_HOME: home }, 'win32'), home + '\\platform-tools\\adb.exe');
+  for (const platform of ['darwin', 'linux'] as const) {
+    const sdk = { ANDROID_HOME: '/opt/Android SDK', ANDROID_SDK_ROOT: '/other' };
+    assert.equal(adbExecutable(sdk, platform), '/opt/Android SDK/platform-tools/adb');
+    assert.equal(adbExecutable({ ANDROID_SDK_ROOT: '/other' }, platform), '/other/platform-tools/adb');
+    assert.throws(() => adbExecutable({ PATH: '/bin' }, platform));
+    assert.throws(() => adbExecutable({ ANDROID_HOME: '../untrusted' }, platform));
+  }
 });
 
 test('refuses a physical phone or malformed device selector before invoking adb', () => {

@@ -1,6 +1,24 @@
 # Run Android scenarios
 
-Use Node.js 24.16 or later in the 24.x line and the Android SDK's `adb` on your PATH. Run commands from the repository root. Node strips TypeScript types when loading the [scenario drivers](../scripts/scenarios). They use only built-in modules.
+Use Node.js 24.16 or later in the 24.x line. Run commands from the repository root.
+
+## What runs where
+
+The [TypeScript drivers](../scripts/scenarios) run on the developer's computer.
+Node loads the files directly, strips the types and uses built-in modules to
+start loopback HTTP fixtures, coordinate `adb` and check requests across app
+restarts. For example, the pairing driver simulates an outage and revokes a
+synthetic grant between test runs.
+
+The [Kotlin instrumentation tests](../app/src/androidTest) run on the emulator
+in a separate test APK. They interact with the Android UI and inspect the
+device's state. The app APK contains neither the test drivers nor the
+instrumentation tests. Installing and using GAIA Code requires no Node.js.
+
+Run the script checks below alongside [Android lint and the Kotlin
+tests](development.md#build-and-test). The automatic SonarCloud analysis for
+this Gradle project indexes `src/main` and `src/test`. Its result does not
+cover `scripts` or `app/src/androidTest`.
 
 ## Check the scripts without a device
 
@@ -15,6 +33,10 @@ node "$NODE_MODULES/typescript/bin/tsc" -p scripts/tsconfig.json --typeRoots "$N
 ```
 
 ## Use an emulator
+
+Set `ANDROID_HOME` to the absolute path of the Android SDK with Platform
+Tools installed. The drivers use `platform-tools/adb` (`adb.exe` on Windows)
+from that SDK. They also accept `ANDROID_SDK_ROOT` if `ANDROID_HOME` is unset.
 
 Build both [debug APKs](development.md#build-and-test) and install the app and test APKs on a disposable AVD named `GaiaCodePhone`. Set `SERIAL` to its identifier from `adb devices`, such as `emulator-5554`. Start each scenario with fresh app data and no existing pairing. Leave rotation unlocked and remove display overrides before the handoff test.
 

@@ -14,8 +14,7 @@ import { projectHandoff } from '../scenarios/project-handoff.ts';
 function mockDevice(instrument: Device['test']): Device {
   return {
     adb: (args) => {
-      if (args[0] === 'reverse') return '';
-      assert.deepEqual(args.slice(0, 3), ['shell', 'am', 'force-stop']);
+      if (args[0] !== 'reverse') assert.deepEqual(args.slice(0, 3), ['shell', 'am', 'force-stop']);
       return '';
     },
     shell: async () => {
@@ -98,6 +97,7 @@ test('routine recovery relays only the new checks run and revokes the host grant
     if (suite.endsWith('#startChecks')) {
       local = text((await send(port, 'exchange', undefined, { code: nonce })).token);
       assert.notEqual(local, 'host-grant');
+      assert.deepEqual((await send(port, 'sessions', local)).sessions, []);
       await send(port, 'routines', local, { id: 'r1', revision: 'revision', requestId: randomUUID() });
     } else {
       await send(port, 'capabilities', local, undefined, 503);
@@ -134,7 +134,9 @@ test('read-only lab permits paged trees and keeps other sessions and mutations o
   const target = mockDevice(async (_, { port, nonce }) => {
     const token = text((await send(port, 'exchange', undefined, { code: nonce })).token);
     const sessions = await send(port, 'sessions', token);
-    assert.deepEqual(sessions.sessions, [{ id: 'task' }]);
+    assert.deepEqual(sessions, { sessions: [{ id: 'task' }], next: 'page2' });
+    const catalog = await send(port, 'projects', token);
+    assert.deepEqual(catalog, { version: 2, projects: [], items: [{ sessionId: 'task' }] });
     await send(port, 'sessions/task/tree?limit=250&q=a%2Bb&cursor=one', token);
     await send(port, 'sessions/task/tree?limit=999', token, undefined, 403);
     await send(port, 'sessions/other', token, undefined, 403);
@@ -144,16 +146,54 @@ test('read-only lab permits paged trees and keeps other sessions and mutations o
   await lab(target, 'read', 'task', async (path, body) => {
     seen.push(path);
     assert.equal(body, undefined);
+    if (path === '/code/projects') {
+      return {
+        status: 200,
+        data: {
+          version: 2,
+          projects: [{ name: 'other' }],
+          items: [{ sessionId: 'task' }, { sessionId: 'other' }],
+          linkedChecks: [{ requestId: 'private' }],
+          checkBatch: [{ sessionId: 'other' }],
+        },
+      };
+    }
     return {
       status: 200,
-      data: { state: 'review', targetId: 'lab', sessions: [{ id: 'task' }, { id: 'private' }] },
+      data: { state: 'review', targetId: 'lab', sessions: [{ id: 'task' }, { id: 'private' }], next: 'page2' },
     };
   });
   assert.deepEqual(seen, [
     '/code/sessions/task',
     '/code/sessions',
+    '/code/projects',
     '/code/sessions/task/tree?limit=250&q=a%2Bb&cursor=one',
   ]);
+});
+
+test('lifecycle relay binds the side question to the newly created lab task', async () => {
+  const writes: string[] = [];
+  const target = mockDevice(async (suite, { port, nonce }) => {
+    const token = text((await send(port, 'exchange', undefined, { code: nonce })).token);
+    if (suite.endsWith('#startJob')) {
+      await send(port, 'sessions', token, { targetId: 'elsewhere' }, 403);
+      await send(port, 'sessions', token, { targetId: 'lab', model: 'openai/gpt-6-luna' });
+    } else {
+      assert.ok(suite.endsWith('#reopenJob'));
+      await send(port, 'sessions/original/side', token, { question: 'Wrong task' }, 403);
+      await send(port, 'sessions/created/side', token, { question: 'Inspect' });
+    }
+    assert.deepEqual((await send(port, 'sessions', token)).sessions, [{ id: 'created' }]);
+  });
+  const adb = target.adb;
+  target.adb = (args) => (args[1] === 'wm' ? '' : adb(args));
+  target.shell = async () => '';
+  await lab(target, 'lifecycle', 'original', async (path, body) => {
+    if (body) writes.push(path);
+    const data = { id: 'created', state: 'review', targetId: 'lab', sessions: [{ id: 'original' }, { id: 'created' }] };
+    return { status: 200, data };
+  });
+  assert.deepEqual(writes, ['/code/sessions', '/code/sessions/created/side']);
 });
 
 test('handoff restores display settings on interrupted instrumentation', async () => {

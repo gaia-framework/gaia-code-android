@@ -25,6 +25,25 @@ export async function largeFiles(device: Device) {
     opens = 0,
     invalid = false;
 
+  function tree(q: URLSearchParams) {
+    reads++;
+    if (q.get('limit') !== '250' || (q.has('cursor') && q.get('cursor') !== cursor))
+      throw new Error('Unexpected file request');
+    const query = q.get('q')?.toLowerCase();
+    if (query === 'a+b/feature #99999') searched = true;
+    if (searched && q.has('cursor')) {
+      rejected = true;
+      return { status: 409, data: {} };
+    }
+    const matches = query ? files.filter((path) => path.toLowerCase().includes(query)) : files;
+    const start = q.has('cursor') ? 250 : 0;
+    const next = start ? 'next' : cursor;
+    return ok({
+      files: matches.slice(start, start + 250),
+      next: matches.length > start + 250 ? next : undefined,
+    });
+  }
+
   function route({ path, method, authorization }: Request) {
     const { pathname, searchParams: q } = new URL(path, 'http://127.0.0.1');
     requireQA(method === 'GET' && authorization === 'Bearer synthetic');
@@ -43,23 +62,8 @@ export async function largeFiles(device: Device) {
         return ok({ sessions: [task] });
       case '/code/sessions/demo':
         return ok(task);
-      case '/code/sessions/demo/tree': {
-        reads++;
-        if (q.get('limit') !== '250' || (q.has('cursor') && q.get('cursor') !== cursor))
-          throw new Error('Unexpected file request');
-        const query = q.get('q')?.toLowerCase();
-        if (query === 'a+b/feature #99999') searched = true;
-        if (searched && q.has('cursor')) {
-          rejected = true;
-          return { status: 409, data: {} };
-        }
-        const matches = query ? files.filter((path) => path.toLowerCase().includes(query)) : files;
-        const start = q.has('cursor') ? 250 : 0;
-        return ok({
-          files: matches.slice(start, start + 250),
-          next: matches.length > start + 250 ? (start ? 'next' : cursor) : undefined,
-        });
-      }
+      case '/code/sessions/demo/tree':
+        return tree(q);
       case '/code/sessions/demo/file':
         if (q.get('path') !== target) throw new Error('Unexpected file request');
         opens++;

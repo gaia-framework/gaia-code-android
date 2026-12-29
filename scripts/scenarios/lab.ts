@@ -14,7 +14,7 @@ type Forward = (path: string, body?: Fields) => Promise<{ status: number; data: 
 
 export function labConfig(config: unknown) {
   const { endpoint: server, sessionId, token } = fields(config);
-  requireQA(server === endpoint && typeof sessionId === 'string' && /^[a-zA-Z0-9_-]+$/.test(sessionId));
+  requireQA(server === endpoint && typeof sessionId === 'string' && /^[\w-]+$/.test(sessionId));
   return { sessionId, token: text(token) };
 }
 
@@ -31,6 +31,19 @@ function remote(token: string): Forward {
   };
 }
 
+function validateProject(body: Fields, project: string, sessionId: string, group?: string) {
+  if (body.action === 'create') {
+    requireQA(body.name === project);
+    return;
+  }
+  if (body.action === 'assign' || body.action === 'pin') {
+    requireQA(body.sessionId === sessionId);
+    if (body.projectId != null) requireQA(group && body.projectId === group);
+    return;
+  }
+  requireQA((body.action === 'pinProject' || body.action === 'remove') && group && body.projectId === group);
+}
+
 function validateEdit(
   path: string,
   body: Fields,
@@ -42,15 +55,7 @@ function validateEdit(
   const session = '/code/sessions/' + sessionId;
   switch (path) {
     case '/code/projects':
-      if (body.action === 'create') requireQA(body.name === project);
-      else if (body.action === 'assign' || body.action === 'pin') {
-        requireQA(body.sessionId === sessionId);
-        if (body.projectId != null) requireQA(group && body.projectId === group);
-      } else {
-        requireQA(
-          (body.action === 'pinProject' || body.action === 'remove') && group && body.projectId === group,
-        );
-      }
+      validateProject(body, project, sessionId, group);
       break;
     case session + '/shell':
       if (body.op === 'open') requireQA(!lease);
@@ -96,6 +101,12 @@ function validateRead(path: string, session: string) {
   for (const key of url.searchParams.keys()) requireQA(['limit', 'q', 'cursor'].includes(key));
 }
 
+function labTests(mode: Mode) {
+  if (mode === 'lifecycle') return ['startJob', 'reopenJob'];
+  if (mode === 'local') return ['localCheckout'];
+  return ['retainedLab'];
+}
+
 export async function lab(target: Device, mode: Mode, sessionId: string, forward: Forward) {
   const auth = randomUUID();
   const project = 'Android-' + randomUUID().slice(0, 8);
@@ -122,25 +133,30 @@ export async function lab(target: Device, mode: Mode, sessionId: string, forward
     );
   } else requireQA(task.data.targetId === 'lab');
 
+  async function lifecycleRequest(path: string, body: Fields) {
+    if (path === '/code/sessions') {
+      requireQA(body.targetId === 'lab' && body.model === 'openai/gpt-6-luna' && ++starts === 1);
+      const reply = await forward(path, body);
+      sessionId = text(reply.data.id);
+      requireQA(/^[\w-]+$/.test(sessionId));
+      session = '/code/sessions/' + sessionId;
+      return reply;
+    }
+    requireQA(path === session + '/side' && starts === 1 && ++questions === 1);
+    return forward(path, body);
+  }
+
+  function scopedProjects(data: Fields) {
+    const projects = entries(data.projects).filter((p) => p.name === project);
+    group = projects.length ? text(projects[0].id) : undefined;
+    const items = entries(data.items).filter((i) => i.sessionId === sessionId);
+    return { version: data.version, projects, items };
+  }
+
   async function relay({ path, method, body, authorization }: Request) {
     if (method === 'POST' && path === '/code/exchange' && body?.code === auth) return ok(grant(auth, 600));
     requireQA(authorization === 'Bearer ' + auth && (method === 'GET' || body));
-    if (lifecycle && body) {
-      if (
-        path === '/code/sessions' &&
-        body.targetId === 'lab' &&
-        body.model === 'openai/gpt-6-luna' &&
-        ++starts === 1
-      ) {
-        const reply = await forward(path, body);
-        sessionId = text(reply.data.id);
-        requireQA(/^[a-zA-Z0-9_-]+$/.test(sessionId));
-        session = '/code/sessions/' + sessionId;
-        return reply;
-      }
-      requireQA(path === session + '/side' && starts === 1 && ++questions === 1);
-      return forward(path, body);
-    }
+    if (lifecycle && body) return lifecycleRequest(path, body);
     const paged = /^\/code\/sessions\?cursor=(?:[A-Za-z0-9_.\-*]|%[A-Fa-f0-9]{2})+$/.test(path);
     if (body) {
       requireQA(write);
@@ -150,15 +166,11 @@ export async function lab(target: Device, mode: Mode, sessionId: string, forward
     const { status, data } = await forward(path, body);
     if (status >= 300) return { status, data: {} };
     if (path === '/code/sessions' || paged) {
-      data.sessions = entries(data.sessions).filter((s) => s.id === sessionId);
       listed = true;
+      const sessions = entries(data.sessions).filter((s) => s.id === sessionId);
+      return { status, data: { sessions, next: data.next } };
     }
-    if (path === '/code/projects') {
-      const projects = entries(data.projects).filter((p) => p.name === project);
-      group = projects.length ? text(projects[0].id) : undefined;
-      data.projects = projects;
-      data.items = entries(data.items).filter((i) => i.sessionId === sessionId);
-    }
+    if (path === '/code/projects') return { status, data: scopedProjects(data) };
     if (path === session + '/shell') {
       if (body?.op === 'close') {
         lease = undefined;
@@ -170,8 +182,7 @@ export async function lab(target: Device, mode: Mode, sessionId: string, forward
 
   try {
     await withPeer(target, 500000, relay, async (port) => {
-      const tests = lifecycle ? ['startJob', 'reopenJob'] : local ? ['localCheckout'] : ['retainedLab'];
-      for (const test of tests) {
+      for (const test of labTests(mode)) {
         await target.test(
           app + '.LabTest#' + test,
           { port, nonce: auth, project, exercise: String(write), resize: String(resize) },
