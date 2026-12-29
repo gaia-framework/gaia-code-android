@@ -17,11 +17,20 @@ The server decides which destinations and actions are available. The app only of
 Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text, to GAIA Code. Your model may receive this data and it may be saved with the run. Avoid sharing sensitive pages.
 
 - **Store release** — In **Open browser** on your phone or tablet, tap **Install Chrome extension** and choose **Copy Chrome Web Store link**. Send the link to your paired Mac or Windows PC. Open it in the Chrome profile with your tabs, choose **Add to Chrome** and review the permissions before confirming. No extension is needed on Android.
-- **Local development** — Follow the [Windows and macOS developer guide](https://github.com/gaia-framework/gaia-framework/blob/345b2f1e31d0118badf87c8b9be9677bcbbbe876/apps/local-agent/docs/chrome.md#install-a-development-build). Prepare the combined build for **Connect from chat**. The checked-in `apps/local-agent/browser/extension` folder supports toolbar sharing only. In `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder. Register the native host on the desktop with the ID shown by Chrome. The paired server and desktop bridge must both permit the site.
+- **Local development** — Choose **Copy developer guide link** in a client configured for unpacked setup, or open the [Windows and macOS developer guide](https://github.com/gaia-framework/gaia-framework/blob/413b960c8723cb9c3c40e20ddd937c4664029bed/apps/local-agent/docs/chrome.md#install-a-development-build) on your paired computer.
 
-[GAIA Code · Connect from chat](https://chromewebstore.google.com/detail/gdmfihlgaffpcdicfglppceflbikpmhg) is unlisted. Use the direct link in desktop Chrome. The [desktop bridge](https://github.com/gaia-framework/gaia-framework/blob/345b2f1e31d0118badf87c8b9be9677bcbbbe876/apps/local-agent/docs/chrome.md#check-register-or-update) must allow the ID of the installed extension. An unpacked copy can have a different ID.
+[GAIA Code · Connect from chat](https://chromewebstore.google.com/detail/gdmfihlgaffpcdicfglppceflbikpmhg) is unlisted. Use the direct link in desktop Chrome. The [desktop bridge](https://github.com/gaia-framework/gaia-framework/blob/413b960c8723cb9c3c40e20ddd937c4664029bed/apps/local-agent/docs/chrome.md#check-register-or-update) must allow the ID of the installed extension. An unpacked copy can have a different ID.
 
 The app uses the GAIA listing by default. Set the Gradle property or environment variable `GAIA_CODE_CHROME_EXTENSION_ID` to override it at build time. The Gradle property takes precedence. Use `-PGAIA_CODE_CHROME_EXTENSION_ID=unpacked` for local setup. An override must contain exactly 32 lowercase letters from a through p to enable the Store action. Other values show local setup.
+
+### Build the extension locally
+
+From the root of a trusted GAIA Framework checkout on your desktop, use Node.js 24 and run `yarn install --immutable`. Choose one build.
+
+- **Chat and toolbar sharing** — Run `node apps/local-agent/browser/native/prepare.ts <new-directory>`. Substitute a new permanent folder outside the checkout and load that folder in Chrome.
+- **Toolbar sharing only** — Run `yarn workspace @gaia-framework/local-agent-app browser:build`. Load `apps/local-agent/dist/browser/extension`. Chrome needs the compiled output. Rebuild and reload the extension after source changes.
+
+In `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the generated folder. Configure the server and desktop bridge using the extension ID shown by Chrome. [Check and register the native host](https://github.com/gaia-framework/gaia-framework/blob/413b960c8723cb9c3c40e20ddd937c4664029bed/apps/local-agent/docs/chrome.md#check-register-or-update) with `node apps/local-agent/browser/native/register.mts <bridge-config> --check` first, then omit `--check` to register. Keep the folder and checkout in place. Both the server and desktop bridge must permit the site.
 
 ### Choose a tab in chat
 
@@ -37,7 +46,7 @@ If your server supports it, enable **Connect from chat** in the Chrome extension
 
 **Choosing one tab** keeps matching on your desktop. If more than one tab matches, GAIA stops and you can retry with a more specific quoted title. Once approved, the agent can control that tab for one turn. Review the page for sensitive information first. Use toolbar sharing to choose several tabs manually.
 
-**Listing or searching tabs** requires [tab discovery](https://github.com/gaia-framework/gaia-framework/blob/345b2f1e31d0118badf87c8b9be9677bcbbbe876/apps/local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible tab titles and site names with the model. A list request alone does not grant control of any tab.
+**Listing or searching tabs** requires [tab discovery](https://github.com/gaia-framework/gaia-framework/blob/413b960c8723cb9c3c40e20ddd937c4664029bed/apps/local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible tab titles and site names with the model. A list request alone does not grant control of any tab.
 
 You can also start a message with `@chrome youtube.com`, `@chrome "Field notes"`, `@chrome active` or `@chrome tabs` followed by your instructions.
 

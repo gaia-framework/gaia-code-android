@@ -24,6 +24,10 @@ import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.core.designsystem.CopyText
 import com.gaiaframework.code.android.feature.editor.BuildConfig
 
+private const val CHROME_SETUP_GUIDE =
+    "https://github.com/gaia-framework/gaia-framework/blob/413b960c8723cb9c3c40e20ddd937c4664029bed/" +
+        "apps/local-agent/docs/chrome.md#install-a-development-build"
+
 @Composable
 internal fun ChromeSetup(
     ready: Boolean,
@@ -52,11 +56,15 @@ internal fun ChromeSetup(
                     Text("Open the link on that computer. Choose Add to Chrome and review the permissions before confirming.")
                     CopyText("Copy Chrome Web Store link", BuildConfig.CHROME_LISTING, showLabel = true)
                 } else {
-                    Text("Open chrome://extensions on that computer, enable Developer mode and choose Load unpacked.")
-                    Caption(
-                        "For toolbar sharing only, choose apps/local-agent/browser/extension in a trusted framework checkout. " +
-                            "For Connect from chat, prepare the folder as described in apps/local-agent/docs/chrome.md.",
-                    )
+                    SetupSection("Build on your desktop") {
+                        Text("For Connect from chat, follow the developer guide to prepare a new extension folder.")
+                        CopyText("Copy developer guide link", CHROME_SETUP_GUIDE, showLabel = true)
+                        Caption(
+                            "For toolbar sharing only, run yarn workspace @gaia-framework/local-agent-app browser:build " +
+                                "at the root of your GAIA Framework checkout. Use apps/local-agent/dist/browser/extension.",
+                        )
+                    }
+                    Text("Open chrome://extensions, enable Developer mode and choose Load unpacked. Select the generated folder.")
                 }
                 Text("Register the extension ID with the desktop bridge and pair it with your Code server.")
 
