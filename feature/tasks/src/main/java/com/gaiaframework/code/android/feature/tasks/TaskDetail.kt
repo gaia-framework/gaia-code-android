@@ -60,6 +60,7 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
 import com.gaiaframework.code.android.feature.tasks.composer.TaskComposer
 import com.gaiaframework.code.android.feature.tasks.composer.rememberFollowUpEditor
 import com.gaiaframework.code.android.feature.tasks.projects.Organize
+import com.gaiaframework.code.android.feature.tasks.projects.taskMessage
 import com.gaiaframework.code.android.feature.tasks.speech.CallBar
 import com.gaiaframework.code.android.feature.tasks.speech.CallDisclosure
 import com.gaiaframework.code.android.feature.tasks.speech.CallGroup
@@ -349,13 +350,8 @@ private fun LazyListScope.taskStatus(
     onPanel: (Panel) -> Unit,
 ) {
     val latest = s.history.lastOrNull()
-    val current = s.message?.trim()
-    val status = current?.removeSuffix(".")
-    val duplicateStatus =
-        status.equals(s.state, ignoreCase = true) ||
-            s.state == "review" &&
-            status.equals("Ready for review", ignoreCase = true)
-    if (!current.isNullOrBlank() && !duplicateStatus && current != latest?.summary?.trim() && (!s.active || latest?.activity == null)) {
+    val current = taskMessage(s.state, s.message)
+    if (current != null && current != latest?.summary?.trim() && (!s.active || latest?.activity == null)) {
         item { Text(current) }
     } else if (s.awaitingActivity()) {
         item(key = "waiting-for-activity") { Caption(if (s.state == "stopping") "Stopping…" else "Working…") }

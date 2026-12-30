@@ -92,7 +92,7 @@ internal fun CheckGroupPanel(
                         val selected = row.id in group.selection
                         GroupRow(
                             row = row,
-                            result = group.results[row.id] ?: row.state,
+                            result = group.results[row.id] ?: if (row.state == "review") "Ready to check" else taskStatusLabel(row.state),
                             saved = saved,
                             selected = selected,
                             enabled = available && (saved || selected || group.selection.size < 8),

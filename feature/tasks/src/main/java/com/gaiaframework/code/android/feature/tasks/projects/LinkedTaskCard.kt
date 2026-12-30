@@ -77,9 +77,10 @@ internal fun LinkedTaskCard(
             if (task == null) return@Column
             RepositoryIdentity(task.repository, task.branch, task.host)
             Text(task.title, style = MaterialTheme.typography.titleSmall)
-            Caption(task.model + " · " + task.state.replaceFirstChar { it.uppercase() })
-            task.message?.takeIf { it.isNotBlank() }?.let { Text(it) }
-            task.history.lastOrNull()?.summary?.takeIf { it.isNotBlank() && it != task.message }?.let {
+            Caption(task.model + " · " + taskStatusLabel(task.state))
+            val message = taskMessage(task.state, task.message)
+            message?.let { Text(it) }
+            task.history.lastOrNull()?.summary?.takeIf { it.isNotBlank() && it.trim() != message }?.let {
                 Disclosure("Last agent summary") { it }
             }
             task.review?.let { Evidence(it) }

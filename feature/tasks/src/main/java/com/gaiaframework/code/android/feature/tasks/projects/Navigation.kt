@@ -263,14 +263,13 @@ private fun LazyListScope.sessionRows(
             approval -> "Approval needed"
             reply -> "Reply needed"
             session.compaction?.state == "compacting" -> "Compacting context…"
-            session.state == "review" -> "Ready for review"
-            else -> session.state.replaceFirstChar { it.uppercase() }
+            else -> taskStatusLabel(session.state)
         }
     val colors = MaterialTheme.colorScheme
     val color =
         when {
             session.state == "failed" || session.state == "blocked" -> colors.error
-            session.active || session.state == "review" || approval || reply -> colors.primary
+            session.active || approval || reply -> colors.primary
             else -> colors.onSurfaceVariant
         }
     val inline = status.length <= 10 && LocalDensity.current.fontScale <= 1.3f

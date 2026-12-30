@@ -20,7 +20,11 @@ cannot verify it.
   failed. **No check results for this revision** can appear after editing.
   Choose **Run checks** to verify that revision. **View check output** shows
   failures first. All checks must pass for **Checks passed** to appear.
-- **Changes** loads Git scopes, folds files and shows old and new line numbers.
+- **Changes** loads Git scopes and folds files. Unified diffs use one
+  line-number column. Removed lines show the original number. Other lines
+  show their number in the updated file. The `+` and `-` markers identify
+  changes without relying on color. Side-by-side mode numbers each file
+  independently.
   When multiple files change, **Filter changed files** matches paths without
   regard to letter case, including previous names. **Collapse all** and
   **Expand all** affect the matching files. **Clear filter** restores the

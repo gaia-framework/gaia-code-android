@@ -6,6 +6,11 @@ server advertises `turnModels` and more than one model, select a model above
 the follow-up field to change it. An unchanged choice omits the override.
 The task and individual turns show the model reported by the server.
 
+**Completed** means the agent finished the run. A pending question or
+approval takes priority in the task list. Open the task to inspect the
+changes and check results. Completion alone does not mean that checks
+passed or that changes were committed or published.
+
 Open a recent or pinned session, search projects or start a task on an
 authorized target. When multiple models are enabled, choose one before
 starting the task. Tablets show sessions and task content together.
