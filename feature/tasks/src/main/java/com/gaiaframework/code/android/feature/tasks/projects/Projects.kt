@@ -97,6 +97,19 @@ import com.gaiaframework.code.validSessionTitle
     }
 }
 
+@Composable
+private fun ReviewMenuItem(
+    label: String,
+    action: (() -> Unit)?,
+    close: () -> Unit,
+) {
+    if (action == null) return
+    DropdownMenuItem({ Text(label) }, {
+        close()
+        action()
+    })
+}
+
 @Composable internal fun Organize(
     ui: WorkbenchState,
     session: CodeSession,
@@ -115,18 +128,8 @@ import com.gaiaframework.code.validSessionTitle
     Box {
         Tool(Icons.Outlined.MoreVert, "Organize session", !ui.busy) { menu = true }
         DropdownMenu(menu, { menu = false }) {
-            if (reviewChanges != null) {
-                DropdownMenuItem({ Text("Review changes") }, {
-                    menu = false
-                    reviewChanges()
-                })
-            }
-            if (inspectChecks != null) {
-                DropdownMenuItem({ Text("GitHub checks") }, {
-                    menu = false
-                    inspectChecks()
-                })
-            }
+            ReviewMenuItem("Review changes", reviewChanges) { menu = false }
+            ReviewMenuItem("GitHub checks", inspectChecks) { menu = false }
             if (ui.access?.renameSessions == true) {
                 DropdownMenuItem({ Text("Rename session") }, {
                     editing = session

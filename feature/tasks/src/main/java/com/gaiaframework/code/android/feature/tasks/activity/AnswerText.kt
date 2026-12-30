@@ -108,6 +108,19 @@ private fun Node.nextAnswerNode(): Node? {
     return ancestor?.next
 }
 
+private fun Node.answerPart(
+    source: String,
+    pullRequests: Set<String>,
+): AnswerPart? =
+    when {
+        this is Code -> AnswerPart(literal, code = true)
+        this is FencedCodeBlock -> sourceBody(source)?.let { AnswerPart(it, code = true, block = true) }
+        this is StrongEmphasis -> label(source)
+        this is Link && parent is Paragraph -> pullRequestLink(pullRequests)
+        this is TableBlock && parent is Document -> answerTable(pullRequests)
+        else -> null
+    }
+
 // Use source offsets so a repeated string or an escaped delimiter cannot target the wrong text.
 internal fun answerParts(
     source: String,
@@ -120,16 +133,7 @@ internal fun answerParts(
     var node: Node? = document.firstChild
 
     while (node != null) {
-        val part =
-            when {
-                node is Code -> AnswerPart(node.literal, code = true)
-                node is FencedCodeBlock -> node.sourceBody(source)?.let { AnswerPart(it, code = true, block = true) }
-                node is StrongEmphasis -> node.label(source)
-                node is Link && node.parent is Paragraph -> node.pullRequestLink(pullRequests)
-                node is TableBlock && node.parent is Document -> node.answerTable(pullRequests)
-                else -> null
-            }
-
+        val part = node.answerPart(source, pullRequests)
         if (part != null && node.sourceSpans.isNotEmpty()) {
             val start = node.sourceSpans.first().inputIndex
             val last = node.sourceSpans.last()
@@ -222,15 +226,14 @@ private fun List<AnswerPart>.prose(
 ) = buildAnnotatedString {
     for (i in start until end) {
         val part = this@prose[i]
-        if (part.code) {
-            withStyle(inline) { append(part.text) }
-        } else if (part.link != null) {
-            val link = SpanStyle(color = accent, textDecoration = TextDecoration.Underline)
-            withLink(LinkAnnotation.Url(part.link, TextLinkStyles(link))) { append(part.text) }
-        } else if (part.strong) {
-            withStyle(strong) { append(part.text) }
-        } else {
-            append(part.betweenBlocks(i == start && start > 0, i == end - 1 && end < this@prose.size))
+        when {
+            part.code -> withStyle(inline) { append(part.text) }
+            part.link != null -> {
+                val link = SpanStyle(color = accent, textDecoration = TextDecoration.Underline)
+                withLink(LinkAnnotation.Url(part.link, TextLinkStyles(link))) { append(part.text) }
+            }
+            part.strong -> withStyle(strong) { append(part.text) }
+            else -> append(part.betweenBlocks(i == start && start > 0, i == end - 1 && end < this@prose.size))
         }
     }
 }

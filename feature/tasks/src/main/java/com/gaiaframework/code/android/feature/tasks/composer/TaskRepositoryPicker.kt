@@ -42,6 +42,8 @@ import com.gaiaframework.code.android.feature.session.BranchOptions
 import com.gaiaframework.code.android.feature.session.NewTask
 import com.gaiaframework.code.android.feature.session.relatedTo
 
+private const val CHOOSE_REPOSITORY = "Choose repository"
+
 @Composable
 internal fun TaskRepositoryPicker(
     access: CodeCapabilities,
@@ -51,66 +53,12 @@ internal fun TaskRepositoryPicker(
     update: (NewTask) -> Unit,
 ) {
     val target = access.targets.singleOrNull { it.id == draft.targetId }
-    val focus = LocalFocusManager.current
     var expanded by rememberSaveable(draft.sheetId, draft.targetId) { mutableStateOf(false) }
     var choosing by remember(draft.sheetId, draft.targetId, enabled) { mutableStateOf(false) }
     Text("Repository and host", style = MaterialTheme.typography.labelLarge)
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val canChoose = enabled && access.targets.size > 1 || enabled && target == null
-            Row(
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .clickable(enabled = canChoose, role = Role.Button, onClickLabel = "Choose repository") {
-                        focus.clearFocus()
-                        choosing = true
-                    }.padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    if (target == null) {
-                        Text("Choose repository")
-                    } else {
-                        val base = if (expanded) null else "Base ${draft.baseBranch ?: target.branch}"
-                        RepositoryIdentity(target.name, base, target.host)
-                    }
-                }
-                if (canChoose) Icon(Icons.Outlined.ExpandMore, "Choose repository")
-            }
-            if (target != null) {
-                IconButton(
-                    onClick = {
-                        focus.clearFocus()
-                        expanded = !expanded
-                    },
-                    enabled = enabled,
-                    modifier = Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
-                ) { Icon(Icons.Outlined.MoreHoriz, "More settings") }
-            }
-        }
-        if (!expanded && target != null && (access.customBranches || draft.requestedBranch != null || draft.additionalTargetIds != null)) {
-            Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
-                if (access.customBranches || draft.requestedBranch != null) {
-                    val branch = draft.requestedBranch ?: "Automatic"
-                    val valid = draft.canUseBranch(access)
-                    Text(
-                        if (valid) "Task branch · $branch" else "Invalid task branch · $branch",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (valid) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
-                    )
-                }
-                draft.additionalTargetIds?.let {
-                    val scope =
-                        when (it.size) {
-                            0 -> "Only this repository"
-                            1 -> "1 additional repository"
-                            else -> "${it.size} additional repositories"
-                        }
-                    Caption(scope)
-                }
-            }
-        }
+        RepositoryRow(target, draft, expanded, enabled, access.targets.size, { choosing = true }) { expanded = !expanded }
+        if (!expanded && target != null) BranchSummary(access, draft)
     }
     if (choosing) {
         ChooseTarget(access.targets, draft.targetId, { choosing = false }) { id ->
@@ -134,6 +82,80 @@ internal fun TaskRepositoryPicker(
             if (target.relatedTargetIds.isNotEmpty() || draft.additionalTargetIds != null) {
                 AdditionalTargets(access.relatedTo(target), draft, enabled, update)
             }
+        }
+    }
+}
+
+@Composable
+private fun RepositoryRow(
+    target: CodeTarget?,
+    draft: NewTask,
+    expanded: Boolean,
+    enabled: Boolean,
+    targetCount: Int,
+    choose: () -> Unit,
+    toggle: () -> Unit,
+) {
+    val focus = LocalFocusManager.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val canChoose = enabled && (targetCount > 1 || target == null)
+        Row(
+            Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .clickable(enabled = canChoose, role = Role.Button, onClickLabel = CHOOSE_REPOSITORY) {
+                    focus.clearFocus()
+                    choose()
+                }.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                if (target == null) {
+                    Text(CHOOSE_REPOSITORY)
+                } else {
+                    val base = if (expanded) null else "Base ${draft.baseBranch ?: target.branch}"
+                    RepositoryIdentity(target.name, base, target.host)
+                }
+            }
+            if (canChoose) Icon(Icons.Outlined.ExpandMore, CHOOSE_REPOSITORY)
+        }
+        if (target != null) {
+            IconButton(
+                onClick = {
+                    focus.clearFocus()
+                    toggle()
+                },
+                enabled = enabled,
+                modifier = Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+            ) { Icon(Icons.Outlined.MoreHoriz, "More settings") }
+        }
+    }
+}
+
+@Composable
+private fun BranchSummary(
+    access: CodeCapabilities,
+    draft: NewTask,
+) {
+    if (!access.customBranches && draft.requestedBranch == null && draft.additionalTargetIds == null) return
+    Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
+        if (access.customBranches || draft.requestedBranch != null) {
+            val branch = draft.requestedBranch ?: "Automatic"
+            val valid = draft.canUseBranch(access)
+            Text(
+                if (valid) "Task branch · $branch" else "Invalid task branch · $branch",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (valid) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+            )
+        }
+        draft.additionalTargetIds?.let {
+            val scope =
+                when (it.size) {
+                    0 -> "Only this repository"
+                    1 -> "1 additional repository"
+                    else -> "${it.size} additional repositories"
+                }
+            Caption(scope)
         }
     }
 }
