@@ -129,18 +129,26 @@ class CodeHttp(
             }.build()
     }
 
+    private fun prepareCall(
+        relativePath: String,
+        jsonBody: String?,
+    ): Call {
+        val request = request(relativePath, jsonBody)
+        val client = if (request.isWorkspaceSnapshot()) snapshots else network
+        val call = client.newCall(request)
+        if (jsonBody != null && relativePath.startsWith("code/sessions/") && relativePath.endsWith("/stop")) {
+            // Make room for a status read before the caller releases its short Stop deadline.
+            call.timeout().timeout(8, TimeUnit.SECONDS)
+        }
+        return call
+    }
+
     override suspend fun exchange(
         relativePath: String,
         jsonBody: String?,
     ): CodeReply {
-        val req = request(relativePath, jsonBody)
+        val call = prepareCall(relativePath, jsonBody)
         return suspendCancellableCoroutine { c ->
-            val client = if (req.isWorkspaceSnapshot()) snapshots else network
-            val call = client.newCall(req)
-            if (jsonBody != null && relativePath.startsWith("code/sessions/") && relativePath.endsWith("/stop")) {
-                // Make room for a status read before the caller releases its short Stop deadline.
-                call.timeout().timeout(8, TimeUnit.SECONDS)
-            }
             c.invokeOnCancellation { call.cancel() }
             call.enqueue(
                 object : Callback {

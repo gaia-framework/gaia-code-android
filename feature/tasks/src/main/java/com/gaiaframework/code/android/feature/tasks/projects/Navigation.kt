@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.SessionBrowser
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.core.designsystem.GaiaMark
 import com.gaiaframework.code.android.feature.session.WorkbenchState
@@ -65,7 +67,6 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
     val filter = ui.browser
     val catalog = ui.projects
     val canArchive = ui.access?.archive == true && catalog != null
-    val rowEnd = if (catalog != null || ui.access?.renameSessions == true) 4.dp else 12.dp
     val current = catalog?.projects?.find { it.id == filter.projectId }
     val enabled = !ui.busy && !ui.dirty && ui.shell == null
     val groups = remember(filter, ui.sessions, catalog, canArchive) { filter.groups(ui.sessions, catalog, canArchive) }
@@ -93,29 +94,7 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
             }
         }
         if (ui.sessions.isNotEmpty() || filter.query.isNotBlank()) {
-            item {
-                OutlinedTextField(
-                    value = filter.query,
-                    onValueChange = { model.filter(filter.copy(query = it)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Search sessions") },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                    shape = MaterialTheme.shapes.medium,
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    trailingIcon = {
-                        if (filter.query.isNotEmpty()) {
-                            IconButton(
-                                onClick = { model.filter(filter.copy(query = "")) },
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(Icons.Outlined.Close, "Clear search")
-                            }
-                        }
-                    },
-                )
-            }
+            item { SessionSearch(filter, model) }
         }
         if (catalog != null) item { ProjectBar(catalog, current, model, !ui.busy) { model.filter(filter.copy(projectId = it)) } }
         if (canArchive || overview.active > 0 || overview.attention > 0 || status != SessionFilter.ALL) {
@@ -143,48 +122,104 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
         }
         if (overview.visible.isEmpty() && !ui.busy && (!wide || ui.sessions.isNotEmpty())) {
             item {
-                if (status == SessionFilter.ALL || groups.isEmpty()) {
+                if (groups.isEmpty() || status == SessionFilter.ALL) {
                     EmptySessions(ui)
                 } else {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Caption(if (status == SessionFilter.ACTIVE) "No active sessions here." else "No replies or approvals needed here.")
-                        TextButton({ model.filterStatus(SessionFilter.ALL) }) { Text("Show all statuses") }
-                    }
+                    EmptyFilter(status) { model.filterStatus(SessionFilter.ALL) }
                 }
             }
         }
-        overview.visible.forEach { (label, sessions, pinned) ->
-            if (status == SessionFilter.ALL || overview.visible.size > 1 || label != "Recent" || pinned) {
-                item {
-                    Text(
-                        (if (pinned) "Pinned project · " else "") + label + " · " + sessions.size,
-                        Modifier.padding(horizontal = 10.dp, vertical = 8.dp).semantics { heading() },
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
-            items(sessions, key = { it.id }, contentType = { "session" }) { s ->
-                val currentTask = ui.selected?.id == s.id
-                Surface(
-                    onClick = {
-                        focus.clearFocus()
-                        model.selectId(s.id)
-                    },
-                    modifier = Modifier.semantics { selected = currentTask },
-                    enabled = enabled && !currentTask,
-                    shape = MaterialTheme.shapes.medium,
-                    color = if (currentTask) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        sessionRows(ui, overview, model, enabled)
+    }
+}
+
+@Composable private fun SessionSearch(
+    filter: SessionBrowser,
+    model: NavigationActions,
+) {
+    val focus = LocalFocusManager.current
+    OutlinedTextField(
+        value = filter.query,
+        onValueChange = { model.filter(filter.copy(query = it)) },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text("Search sessions") },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        shape = MaterialTheme.shapes.medium,
+        singleLine = true,
+        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+        trailingIcon = {
+            if (filter.query.isNotEmpty()) {
+                IconButton(
+                    onClick = { model.filter(filter.copy(query = "")) },
+                    modifier = Modifier.size(48.dp),
                 ) {
-                    Row(
-                        Modifier.padding(start = 12.dp, end = rowEnd, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SessionLabel(s, s.needsApproval(ui.access), s.needsReply(ui.access), Modifier.weight(1f))
-                        Organize(ui, s, model)
-                    }
+                    Icon(Icons.Outlined.Close, "Clear search")
                 }
             }
+        },
+    )
+}
+
+private fun LazyListScope.sessionRows(
+    ui: WorkbenchState,
+    overview: SessionOverview,
+    model: NavigationActions,
+    enabled: Boolean,
+) {
+    val status = ui.sessionFilter
+    overview.visible.forEach { (label, sessions, pinned) ->
+        if (status == SessionFilter.ALL || overview.visible.size > 1 || label != "Recent" || pinned) {
+            item {
+                Text(
+                    (if (pinned) "Pinned project · " else "") + label + " · " + sessions.size,
+                    Modifier.padding(horizontal = 10.dp, vertical = 8.dp).semantics { heading() },
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
         }
+        items(sessions, key = { it.id }, contentType = { "session" }) { session ->
+            SessionRow(ui, session, model, enabled)
+        }
+    }
+}
+
+@Composable private fun SessionRow(
+    ui: WorkbenchState,
+    session: CodeSession,
+    model: NavigationActions,
+    enabled: Boolean,
+) {
+    val rowEnd = if (ui.projects != null || ui.access?.renameSessions == true) 4.dp else 12.dp
+    val focus = LocalFocusManager.current
+    val currentTask = ui.selected?.id == session.id
+    Surface(
+        onClick = {
+            focus.clearFocus()
+            model.selectId(session.id)
+        },
+        modifier = Modifier.semantics { selected = currentTask },
+        enabled = enabled && !currentTask,
+        shape = MaterialTheme.shapes.medium,
+        color = if (currentTask) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+    ) {
+        Row(
+            Modifier.padding(start = 12.dp, end = rowEnd, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SessionLabel(session, session.needsApproval(ui.access), session.needsReply(ui.access), Modifier.weight(1f))
+            Organize(ui, session, model)
+        }
+    }
+}
+
+@Composable private fun EmptyFilter(
+    status: SessionFilter,
+    onClear: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Caption(if (status == SessionFilter.ACTIVE) "No active sessions here." else "No replies or approvals needed here.")
+        TextButton(onClear) { Text("Show all statuses") }
     }
 }
 
