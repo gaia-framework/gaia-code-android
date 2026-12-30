@@ -41,10 +41,13 @@ class LinkedTasksUiTest {
         "review":{"revision":"rev-$id","diff":"private-diff","files":[{"path":"main.kt","status":"modified"}],
         "checks":[{"name":"Build $id","status":"passed","output":"OK $id"}]}}"""
 
-    private fun compare(saved: Boolean = false) {
+    private fun compare(
+        saved: Boolean = false,
+        batches: Boolean = false,
+    ) {
         val model = WorkbenchViewModel(HttpConnections)
         val access = """{"enabled":true,"version":1,"canReview":true,"canCreate":true,"projects":true,"actions":["rerun"],
-            "turnModels":true,"models":["first","second"],"linkedChecks":$saved,"reasoningEfforts":{"second":["high"]},
+            "turnModels":true,"models":["first","second"],"linkedChecks":$saved,"checkBatches":$batches,"reasoningEfforts":{"second":["high"]},
             "targets":[{"id":"a","name":"A","host":"Lab","branch":"topic","agentDebug":true},
             {"id":"b","name":"B","host":"Lab","branch":"topic"}]}"""
         val pair = """{"version":2,"projects":[],"items":[],"linkedChecks":[
@@ -94,6 +97,16 @@ class LinkedTasksUiTest {
         val result = hasText("Accepted. Refresh to check progress.") and hasAnyAncestor(isDialog())
         compose.waitUntil(timeoutMillis = 5000) { compose.onAllNodes(result).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(result).assertExists()
+    }
+
+    @Test fun groupSelectionRequiresTwoReviewsAndDoesNotSubmitOnToggle() {
+        compare(batches = true)
+        tap("Check a group of tasks")
+        tap("repo-a · Review a")
+        linked("Run selected checks (1)").assertIsNotEnabled()
+        tap("repo-b · Review b")
+        linked("Run selected checks (2)").assertIsEnabled()
+        assertTrue(writes.isEmpty())
     }
 
     @Test fun resumeOnlyMatchingReview() {

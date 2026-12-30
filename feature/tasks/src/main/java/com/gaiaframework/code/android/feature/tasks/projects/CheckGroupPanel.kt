@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.feature.session.WorkbenchState
+import com.gaiaframework.code.android.feature.session.checks.CheckGroup
 import com.gaiaframework.code.android.feature.session.checks.CheckGroupActions
 import com.gaiaframework.code.android.feature.session.projects.LinkedTasks
 
@@ -87,19 +88,7 @@ internal fun CheckGroupPanel(
                 },
             )
             if (!saved || catalog.validCheckBatch) {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
-                    items(rows, key = { it.id }) { row ->
-                        val selected = row.id in group.selection
-                        GroupRow(
-                            row = row,
-                            result = group.results[row.id] ?: if (row.state == "review") "Ready to check" else taskStatusLabel(row.state),
-                            saved = saved,
-                            selected = selected,
-                            enabled = available && (saved || selected || group.selection.size < 8),
-                            act = { if (saved) actions.open(row.id) else actions.toggle(row.id) },
-                        )
-                    }
-                }
+                CheckGroupChoices(rows, group, saved, available, actions)
             }
             val count = group.selection.size
             FilledTonalButton(
@@ -118,6 +107,29 @@ internal fun CheckGroupPanel(
             group.notice?.let {
                 Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
             }
+        }
+    }
+}
+
+@Composable
+private fun CheckGroupChoices(
+    rows: List<CodeSession>,
+    group: CheckGroup,
+    saved: Boolean,
+    available: Boolean,
+    actions: CheckGroupActions,
+) {
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+        items(rows, key = { it.id }) { row ->
+            val selected = row.id in group.selection
+            GroupRow(
+                row = row,
+                result = group.results[row.id] ?: if (row.state == "review") "Ready to check" else taskStatusLabel(row.state),
+                saved = saved,
+                selected = selected,
+                enabled = available && (saved || selected || group.selection.size < 8),
+                act = { if (saved) actions.open(row.id) else actions.toggle(row.id) },
+            )
         }
     }
 }

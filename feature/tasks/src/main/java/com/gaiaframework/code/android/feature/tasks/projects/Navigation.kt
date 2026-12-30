@@ -51,6 +51,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.conversation.TaskActions
 import com.gaiaframework.code.android.feature.session.projects.NavigationActions
 import com.gaiaframework.code.android.feature.session.projects.SessionFilter
+import com.gaiaframework.code.android.feature.session.projects.SessionIndex
 import com.gaiaframework.code.android.feature.session.projects.SessionOverview
 import com.gaiaframework.code.android.feature.session.projects.needsApproval
 import com.gaiaframework.code.android.feature.session.projects.needsReply
@@ -69,9 +70,9 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
     val canArchive = ui.access?.archive == true && catalog != null
     val current = catalog?.projects?.find { it.id == filter.projectId }
     val enabled = !ui.busy && !ui.dirty && ui.shell == null
-    val groups = remember(filter, ui.sessions, catalog, canArchive) { filter.groups(ui.sessions, catalog, canArchive) }
+    val index = remember(filter, ui.sessions, catalog, canArchive) { SessionIndex(ui.sessions, catalog, filter, canArchive) }
     val status = ui.sessionFilter
-    val overview = remember(groups, ui.access, status) { SessionOverview(groups, ui.access, status) }
+    val overview = remember(index, ui.access, status) { SessionOverview(index.groups, ui.access, status, catalog) }
     LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (ui.access?.let { it.canCreate && it.targets.isNotEmpty() } == true) {
             item {
@@ -97,7 +98,7 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
             item { SessionSearch(filter, model) }
         }
         if (catalog != null) item { ProjectBar(catalog, current, model, !ui.busy) { model.filter(filter.copy(projectId = it)) } }
-        if (canArchive || overview.active > 0 || overview.attention > 0 || status != SessionFilter.ALL) {
+        if (canArchive || overview.hasFilters || status != SessionFilter.ALL) {
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatusFilters(overview, status) {
@@ -122,14 +123,14 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
         }
         if (overview.visible.isEmpty() && !ui.busy && (!wide || ui.sessions.isNotEmpty())) {
             item {
-                if (groups.isEmpty() || status == SessionFilter.ALL) {
+                if (index.groups.isEmpty() || status == SessionFilter.ALL) {
                     EmptySessions(ui)
                 } else {
                     EmptyFilter(status) { model.filterStatus(SessionFilter.ALL) }
                 }
             }
         }
-        sessionRows(ui, overview, model, enabled)
+        sessionRows(ui, overview, index, model, enabled)
     }
 }
 
@@ -164,6 +165,7 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
 private fun LazyListScope.sessionRows(
     ui: WorkbenchState,
     overview: SessionOverview,
+    index: SessionIndex,
     model: NavigationActions,
     enabled: Boolean,
 ) {
@@ -179,7 +181,7 @@ private fun LazyListScope.sessionRows(
             }
         }
         items(sessions, key = { it.id }, contentType = { "session" }) { session ->
-            SessionRow(ui, session, model, enabled)
+            SessionRow(ui, session, model, enabled, index.projectName(session.id))
         }
     }
 }
@@ -189,6 +191,7 @@ private fun LazyListScope.sessionRows(
     session: CodeSession,
     model: NavigationActions,
     enabled: Boolean,
+    project: String?,
 ) {
     val rowEnd = if (ui.projects != null || ui.access?.renameSessions == true) 4.dp else 12.dp
     val focus = LocalFocusManager.current
@@ -207,7 +210,14 @@ private fun LazyListScope.sessionRows(
             Modifier.padding(start = 12.dp, end = rowEnd, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SessionLabel(session, session.needsApproval(ui.access), session.needsReply(ui.access), Modifier.weight(1f))
+            SessionLabel(
+                session,
+                session.needsApproval(ui.access),
+                session.needsReply(ui.access),
+                project,
+                ui.projects?.item(session.id)?.pinned == true,
+                Modifier.weight(1f),
+            )
             Organize(ui, session, model)
         }
     }
@@ -218,7 +228,13 @@ private fun LazyListScope.sessionRows(
     onClear: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Caption(if (status == SessionFilter.ACTIVE) "No active sessions here." else "No replies or approvals needed here.")
+        Caption(
+            when (status) {
+                SessionFilter.PINNED -> "No pinned sessions here."
+                SessionFilter.ATTENTION -> "Nothing needs your attention here."
+                else -> "No active sessions here."
+            },
+        )
         TextButton(onClear) { Text("Show all statuses") }
     }
 }
@@ -230,6 +246,9 @@ private fun LazyListScope.sessionRows(
 ) {
     fun toggle(status: SessionFilter) = onChange(if (selected == status) SessionFilter.ALL else status)
 
+    if (overview.pinned > 0 || selected == SessionFilter.PINNED) {
+        StatusChip("Pinned · ${overview.pinned}", selected == SessionFilter.PINNED) { toggle(SessionFilter.PINNED) }
+    }
     if (overview.active > 0 || selected == SessionFilter.ACTIVE) {
         StatusChip("Active · ${overview.active}", selected == SessionFilter.ACTIVE) { toggle(SessionFilter.ACTIVE) }
     }
@@ -255,6 +274,8 @@ private fun LazyListScope.sessionRows(
     session: CodeSession,
     approval: Boolean,
     reply: Boolean,
+    project: String?,
+    pinned: Boolean,
     modifier: Modifier,
 ) {
     val status =
@@ -284,7 +305,8 @@ private fun LazyListScope.sessionRows(
             )
             if (inline) Text(status, style = MaterialTheme.typography.labelMedium, color = color)
         }
-        RepositoryIdentity(session.repository, session.branch, session.host, compact = true)
+        val repository = listOfNotNull("Pinned".takeIf { pinned }, session.repository, project).distinct().joinToString(" · ")
+        RepositoryIdentity(repository, session.branch, session.host, compact = true)
         if (!inline) Text(status, style = MaterialTheme.typography.labelMedium, color = color)
     }
 }

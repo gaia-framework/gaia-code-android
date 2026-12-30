@@ -250,6 +250,8 @@ data class WorkbenchState(
 
     val openTabs get() = tabs.filter { it in panels }
 
+    internal fun showRecentSessions() = copy(browser = SessionBrowser(), sessionFilter = SessionFilter.ALL)
+
     internal fun revealPanel() = if (panel == Panel.TASK || panel in tabs) this else copy(tabs = tabs + panel)
 
     internal fun closingPanel(): WorkbenchState {

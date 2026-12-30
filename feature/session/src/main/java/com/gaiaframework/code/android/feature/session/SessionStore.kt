@@ -216,7 +216,11 @@ internal class SessionStore(
         rememberPrompt()
         turns.reset()
         agents.close()
-        value.value = withoutSelection().withSession(session, verification).copy(taskDraft = draft.prompt, attachments = draft.attachments)
+        value.value =
+            withoutSelection()
+                .showRecentSessions()
+                .withSession(session, verification)
+                .copy(taskDraft = draft.prompt, attachments = draft.attachments)
         drafts.load()
         return true
     }

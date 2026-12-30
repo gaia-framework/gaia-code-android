@@ -396,7 +396,7 @@ class TaskActions internal constructor(
         store.ui = store.ui.copy(catalog = null, workflow = null)
         store.once {
             val result = service.sessions.submit(CodeCommand.RunRoutine(routine, access))
-            if (store.api == service) store.select(result)
+            if (store.api === service) selectCreated(result)
         }
     }
 
@@ -419,6 +419,12 @@ class TaskActions internal constructor(
         if (allowDebug && access.targets.none { it.id == targetId && it.agentDebug && !it.local }) return false
         if (allowDebug && permissions.debug) return false
         return access.permissionOptions(targetId).restrict(permissions) == permissions
+    }
+
+    /** Typed tasks and routines start outside a project. Reveal the new session even from a filtered list. */
+    private suspend fun selectCreated(result: CodeSession) {
+        store.ui = store.ui.showRecentSessions()
+        store.select(result)
     }
 
     fun start() {
@@ -448,7 +454,7 @@ class TaskActions internal constructor(
 
             store.ui = store.ui.copy(newTask = draft.copy(attempted = command))
             val result = service.sessions.submit(command)
-            if (store.api === service) store.select(result)
+            if (store.api === service) selectCreated(result)
         }
     }
 

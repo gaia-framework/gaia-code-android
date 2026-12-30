@@ -1,10 +1,12 @@
 package com.gaiaframework.code.android.workspace
 
 import com.gaiaframework.code.CodeReply
+import com.gaiaframework.code.SessionBrowser
 import com.gaiaframework.code.android.core.data.network.HttpConnections
 import com.gaiaframework.code.android.core.data.network.HttpWorkspace
 import com.gaiaframework.code.android.feature.session.NewTask
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
+import com.gaiaframework.code.android.feature.session.projects.SessionFilter
 import com.gaiaframework.code.android.fixtures.WorkbenchFixture
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -36,10 +38,15 @@ class WorkbenchViewModelTest : WorkbenchFixture() {
                     }
                 }
             model.pairing.signIn(backend, "local", null)
+            val filter = SessionBrowser(query = "other", archived = true)
+            model.navigation.filter(filter)
+            model.navigation.filterStatus(SessionFilter.ATTENTION)
             model.tasks.compose()
             model.tasks.draft(NewTask("one", "sample", "  Keep this  "))
             model.tasks.start()
             assertNotNull(model.state.value.error)
+            assertEquals(filter, model.state.value.browser)
+            assertEquals(SessionFilter.ATTENTION, model.state.value.sessionFilter)
             model.navigation.refresh()
             model.navigation.poll()
             val draft = requireNotNull(model.state.value.newTask)
@@ -52,6 +59,8 @@ class WorkbenchViewModelTest : WorkbenchFixture() {
             model.tasks.start()
             model.tasks.start()
             assertEquals(2, posts.size)
+            assertEquals(SessionBrowser(), model.state.value.browser)
+            assertEquals(SessionFilter.ALL, model.state.value.sessionFilter)
             assertEquals(posts.first(), posts.last())
             assertNull(model.state.value.newTask)
             assertEquals(
