@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -30,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeSession
@@ -104,6 +107,7 @@ import com.gaiaframework.code.patches
         val inCall = audio?.active == true
         val available = maxHeight
         val editor = rememberFollowUpEditor(s)
+        val replying = ui.canAnswer && !editor.later
         Column {
             ObserveTranscript(s, model.turns, transcript)
             TaskTranscript(s, ui, model, navigation, review, onPanel, speech, audio, transcript, editor, Modifier.weight(1f))
@@ -113,11 +117,14 @@ import com.gaiaframework.code.patches
                         max =
                             available *
                                 when {
+                                    // Keep the whole question and pager visible when the keyboard shrinks the transcript.
+                                    replying && WindowInsets.ime.getBottom(LocalDensity.current) > 0 -> 0.9f
                                     available < 230.dp -> 0.82f
                                     // Allow for the permissions banner, voice instructions and submit button on review.
                                     ui.questionDrafts?.reviewing == true -> 0.85f
                                     ui.questionDrafts != null -> 0.76f
                                     inCall -> 0.5f
+                                    replying -> 0.8f
                                     else -> 0.68f
                                 },
                     ).padding(vertical = 6.dp),

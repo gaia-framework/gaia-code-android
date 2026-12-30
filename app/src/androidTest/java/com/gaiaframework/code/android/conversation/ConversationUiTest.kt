@@ -211,8 +211,9 @@ class ConversationUiTest {
             check(replies.getJSONObject(2).getBoolean("skip") && !replies.getJSONObject(2).has("answer"))
             groupWrites++
         } else {
-            check(approval && input.getString("questionId") == "question")
-            check(input.getString("answer") == "Local" && input.length() == 2)
+            val expected = if (approval) "Local" else "Only local examples"
+            check(input.getString("questionId") == "question")
+            check(input.getString("answer") == expected && input.length() == 2)
         }
         answered = true
         version++
@@ -910,9 +911,44 @@ class ConversationUiTest {
 
     @Test fun questionIsInlineAlongsideTheTask() {
         open(question = true)
+        compose.onNodeWithContentDescription("Send reply").assertIsNotEnabled()
         compose.onNodeWithText("Both").performClick()
         compose.onNodeWithContentDescription("Send reply").assertIsDisplayed()
         capture("question")
+    }
+
+    @Test fun replyKeepsActionsAndFollowUpNoteTogetherWhileTyping() {
+        open(question = true, width = 390, height = 810)
+        val input = compose.onNodeWithText("Your reply")
+        val send = compose.onNodeWithContentDescription("Send reply")
+        val note = compose.onNodeWithText("If the task finishes first, your reply starts a follow-up.")
+        input.performScrollTo().performClick().performTextInput("Only local examples")
+        input.assertIsFocused()
+        send.assertIsDisplayed()
+        compose.onNodeWithText("Skip").assertIsDisplayed()
+        val field = input.getUnclippedBoundsInRoot()
+        val button = send.getUnclippedBoundsInRoot()
+        check(button.right <= field.right && button.left >= (field.left + field.right) / 2)
+        check(button.top >= field.top && button.bottom <= field.bottom)
+        check(note.getUnclippedBoundsInRoot().top >= field.bottom)
+        capture("reply-typing")
+        send.performClick()
+        compose.waitUntil(5000) {
+            model.state.value.selected
+                ?.question == null
+        }
+        compose.runOnIdle { check(answered) }
+    }
+
+    @Test fun replyExplainsLengthLimitAndRecoversWhenAnOptionIsSelected() {
+        open(question = true)
+        val send = compose.onNodeWithContentDescription("Send reply")
+        compose.onNodeWithText("Your reply").performScrollTo().performTextReplacement("x".repeat(4001))
+        compose.onNodeWithText("Use up to 4,000 characters.").performScrollTo().assertIsDisplayed()
+        send.assertIsNotEnabled()
+        compose.onNodeWithText("Local").performScrollTo().performClick()
+        compose.onNodeWithText("Use up to 4,000 characters.").assertDoesNotExist()
+        compose.runOnIdle { check(!answered && model.state.value.agentReply == "Local") }
     }
 
     @Test fun questionKeepsItsReplyWhenAnApprovalTemporarilyTakesPriority() {
@@ -970,6 +1006,10 @@ class ConversationUiTest {
         compose.onNodeWithText("Both").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Send reply").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Your reply").assertIsDisplayed()
+        val field = compose.onNodeWithText("Your reply").getUnclippedBoundsInRoot()
+        val skip = compose.onNodeWithText("Skip").getUnclippedBoundsInRoot()
+        check(skip.top >= field.bottom)
+        compose.onNodeWithText("A reply starts a follow-up.").performScrollTo().assertIsDisplayed()
         capture("review-question")
     }
 

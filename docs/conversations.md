@@ -73,7 +73,11 @@ Answering a question never grants approval.
 
 ## Answer questions
 
-When GAIA asks a question, choose an option or write an answer in the task.
+When GAIA asks a question, choose an option or type in **Your reply**.
+Review your answer before tapping the up arrow to send it. The note below
+the field explains what happens if the task finishes before you reply.
+At larger font sizes or in narrow windows, **Skip** and the send button move
+below the field to leave room for your answer.
 Use the expand icon to read a long question and all its choices in one scrollable
 view. In a short window, **Open question** goes straight to this view. Closing
 it leaves your draft intact and makes no approval decision.
