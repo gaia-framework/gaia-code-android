@@ -6,6 +6,7 @@ import com.gaiaframework.code.CodeCommand
 import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeRoutine
 import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.CodeTarget
 import com.gaiaframework.code.QuestionResponse
 import com.gaiaframework.code.ReasoningChoice
 import com.gaiaframework.code.RunEntry
@@ -18,11 +19,14 @@ import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.SessionStore
 import com.gaiaframework.code.android.feature.session.StopState
 import com.gaiaframework.code.android.feature.session.editor.EditorActions
+import com.gaiaframework.code.android.feature.session.initialMode
+import com.gaiaframework.code.android.feature.session.loadBranches
 import com.gaiaframework.code.android.feature.session.media.AttachmentActions
 import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
 import com.gaiaframework.code.android.feature.session.media.ids
 import com.gaiaframework.code.android.feature.session.projects.NavigationActions
 import com.gaiaframework.code.android.feature.session.projects.WorkflowActions
+import com.gaiaframework.code.android.feature.session.validWorkspace
 import com.gaiaframework.code.canInspectCi
 import com.gaiaframework.code.sameWorkAs
 import com.gaiaframework.code.stopAndRefresh
@@ -343,24 +347,42 @@ class TaskActions internal constructor(
         if (!access.canCreate || store.ui.dirty || store.ui.busy || store.ui.shell != null) return
         val first = access.targets.firstOrNull() ?: return
         val model = access.model?.takeIf { it in access.models } ?: access.models.singleOrNull()
-        store.ui = store.ui.copy(newTask = NewTask(first.id, model))
+        store.ui = store.ui.copy(newTask = NewTask(first.id, model, accessMode = first.initialMode))
     }
+
+    suspend fun branches(target: CodeTarget) = store.loadBranches(target)
 
     fun draft(task: NewTask?) {
         val ui = store.ui
         if (ui.busy) return
         val supported = ui.access?.effortsFor(task?.resolvedModel(ui.access)).orEmpty()
         val effort = task?.reasoningEffort?.takeIf { task.model == ui.newTask?.model && it in supported }
-        val grant = task?.permissions?.takeIf { task.targetId == ui.newTask?.targetId } ?: SessionPermissions.Off
+        val sameTarget = task?.targetId == ui.newTask?.targetId
+        val target = ui.access?.targets?.singleOrNull { it.id == task?.targetId }
+        val mode = if (sameTarget) task?.accessMode else target?.initialMode
+        val grant = task?.permissions?.takeIf { sameTarget && mode != "read" } ?: SessionPermissions.Off
         val permissions = ui.access.permissionOptions(task?.targetId).restrict(grant)
         val workspace =
             when {
-                task == null || ui.access == null -> null
+                task == null || ui.access == null || mode == "read" -> null
                 task.targetId != ui.newTask?.targetId || task.delegation != ui.newTask.delegation ->
                     "shared".takeIf { ui.access.supportsAgentWorkspace(task.delegation, task.targetId, it) }
                 else -> task.agentWorkspace?.takeIf { ui.access.supportsAgentWorkspace(task.delegation, task.targetId, it) }
             }
-        store.ui = ui.copy(newTask = task?.copy(reasoningEffort = effort, permissions = permissions, agentWorkspace = workspace))
+        val draft =
+            task?.copy(
+                reasoningEffort = effort,
+                permissions = permissions,
+                delegation = task.delegation?.takeUnless { mode == "read" },
+                agentWorkspace = workspace,
+                branchName = if (sameTarget) task.branchName else "",
+                accessMode = mode ?: "workspace",
+                baseBranch = task.baseBranch?.takeIf { sameTarget && it != target?.branch },
+                branchOptions = task.branchOptions?.takeIf { sameTarget && it.target == target },
+                additionalTargetIds = task.additionalTargetIds?.takeIf { sameTarget },
+                allowDebug = sameTarget && mode != "read" && task.allowDebug,
+            )
+        store.ui = ui.copy(newTask = draft)
     }
 
     fun catalog(open: Boolean) {
@@ -409,11 +431,14 @@ class TaskActions internal constructor(
         if (!session.canInspectCi(access)) return
         store.once {
             val result = service.sessions.ci(session, access)
-            if (store.api == service && store.ui.selected?.pushed == result.sha) store.ui = store.ui.copy(hosted = result)
+            val current = store.ui.selected ?: return@once
+            if (store.api !== service || current.id != session.id || current.targetId != session.targetId) return@once
+            if (current.pushed == result.sha && current.canInspectCi(store.ui.access)) store.ui = store.ui.copy(hosted = result)
         }
     }
 
     private fun NewTask.canStartWith(access: CodeCapabilities): Boolean {
+        if (!validWorkspace(access) || !canUseBranch(access)) return false
         if (!access.supportsDelegation(delegation)) return false
         if (!access.supportsAgentWorkspace(delegation, targetId, agentWorkspace)) return false
         if (allowDebug && access.targets.none { it.id == targetId && it.agentDebug && !it.local }) return false
@@ -450,6 +475,10 @@ class TaskActions internal constructor(
                     draft.delegation,
                     draft.agentEdits,
                     draft.agentWorkspace,
+                    branchName = draft.requestedBranch,
+                    accessMode = draft.requestedAccess,
+                    baseBranch = draft.baseBranch,
+                    additionalTargetIds = draft.additionalTargetIds,
                 )
 
             store.ui = store.ui.copy(newTask = draft.copy(attempted = command))
@@ -527,9 +556,11 @@ class TaskActions internal constructor(
         store.ui = store.ui.copy(stopState = StopState.UNCERTAIN)
     }
 
-    fun task() {
+    /** Only the main composer's Send button supplies the snapshot displayed at the time of the tap. */
+    fun task(displayed: CodeSession? = null) {
         val service = store.api ?: return
         val s = store.ui.selected ?: return
+        if (displayed != null && displayed != s) return
         if (store.ui.proposal != null || s.question != null && store.ui.access?.questions == true) return
         if (!s.resumable || store.ui.dirty || store.ui.shell != null || store.ui.taskDraft.isBlank()) return
         val prompt = store.ui.taskDraft.trim()
@@ -538,6 +569,7 @@ class TaskActions internal constructor(
         val model = store.ui.access?.turnModel(store.ui.turnModel)
         val effort = store.ui.turnEffort
         val allowDebug = store.ui.allowDebug
+        val githubHead = displayed?.reviewedGithubHead
         val permissions =
             store.ui.nextPermissions.takeIf {
                 store.ui.manualPermissions && (it.enabled || store.ui.savedPermissions != null)
@@ -546,6 +578,7 @@ class TaskActions internal constructor(
             store.ui.attemptedTurn?.takeIf {
                 it.session.id == s.id &&
                     it.session.version == s.version &&
+                    it.githubHead == githubHead &&
                     it.prompt == prompt &&
                     it.attachmentIds == attachments.ids &&
                     it.model == model &&
@@ -553,7 +586,17 @@ class TaskActions internal constructor(
                     it.permissions == permissions &&
                     it.allowDebug == allowDebug
             }
-        val command = retry ?: CodeCommand.Turn(s, prompt, model, allowDebug, effort, permissions, attachments.ids)
+        val command =
+            retry ?: CodeCommand.Turn(
+                s,
+                prompt,
+                model,
+                allowDebug,
+                effort,
+                permissions,
+                attachments.ids,
+                githubHead = githubHead,
+            )
         store.once {
             if (!media.prepare(attachments, model ?: s.model)) return@once
             store.ui = store.ui.copy(attemptedTurn = command)

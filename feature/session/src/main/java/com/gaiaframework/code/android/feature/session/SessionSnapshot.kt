@@ -103,6 +103,7 @@ private fun WorkbenchState.visibleSession(next: CodeSession): CodeSession =
     } else {
         next.copy(
             review = null,
+            relatedTasks = emptyList(),
             queuedAttachments = emptyList(),
             steering = emptyList(),
             comments = emptyList(),
@@ -149,6 +150,7 @@ private fun WorkbenchState.stopStateAfter(next: CodeSession): StopState? {
 internal fun CodeSession.asSummary() =
     copy(
         review = null,
+        relatedTasks = emptyList(),
         history = emptyList(),
         historyStart = 0,
         historyTotal = null,

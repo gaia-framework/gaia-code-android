@@ -54,7 +54,7 @@ internal class SessionStore(
                 agents.close()
             }
             // The new-task sheet changes the call destination but leaves the conversation underneath it.
-            if (changedTask || previous.newTask?.targetId != v.newTask?.targetId) {
+            if (changedTask || previous.newTask?.targetId != v.newTask?.targetId || previous.newTask?.baseBranch != v.newTask?.baseBranch) {
                 speech?.leave()
             } else if (previous.panel != v.panel) {
                 // A call belongs to the task. Only one-off playback belongs to a panel.

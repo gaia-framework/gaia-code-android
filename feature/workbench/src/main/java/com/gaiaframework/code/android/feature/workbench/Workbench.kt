@@ -107,7 +107,7 @@ import java.time.format.FormatStyle
     var settings by remember { mutableStateOf(false) }
     var voice by remember(selected?.id, selected?.targetId, selected?.host, ui.panel, ui.newTask?.targetId) { mutableStateOf(false) }
     val call: (@Composable () -> Unit)? =
-        if (speech != null && audio?.callingChoice != null && !audio.active) {
+        if (speech != null && audio?.callingChoice != null && !audio.active && (ui.newTask?.accessMode ?: selected?.accessMode) != "full") {
             {
                 Tool(Icons.Outlined.Headphones, "Voice calls") {
                     speech.stopPlayback()
@@ -206,6 +206,7 @@ import java.time.format.FormatStyle
                 ui.error ?: audio?.problem,
                 call.takeIf { canCall },
                 ui.upload,
+                ui.server,
             )
         }
     }
@@ -364,7 +365,7 @@ private fun WorkbenchNotices(
     showAudioProblem: Boolean,
 ) {
     val speech = model.speech
-    CheckoutNotice(ui.checkout)
+    CheckoutNotice(ui)
     if (speech != null && audio?.problem != null && showAudioProblem && ui.selected != null) {
         Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -568,7 +569,7 @@ private fun WorkspaceTool(
 ) {
     when (ui.panel) {
         Panel.TASK -> Unit
-        Panel.CHANGES -> Changes(ui, model.review, selected)
+        Panel.CHANGES -> Changes(ui, model.review, selected) { model.tasks.inspectCi(true) }
         Panel.CHECKS -> {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 CheckStatusCard(ui, selected, model.review, showOutput = true)

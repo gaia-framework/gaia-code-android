@@ -1,6 +1,5 @@
 package com.gaiaframework.code.android.feature.session.review
 
-import com.gaiaframework.code.CodeAction
 import com.gaiaframework.code.CodeCommand
 import com.gaiaframework.code.CodeDecision
 import com.gaiaframework.code.CodeFailure
@@ -18,18 +17,15 @@ class ReviewActions internal constructor(
 
     fun decide(decision: CodeDecision) {
         val service = store.api ?: return
-        if (decision.action == CodeAction.DRAFT ||
-            decision.action == CodeAction.PUSH &&
-            decision.session.github ||
-            store.ui.selected != decision.session ||
+        if (store.ui.selected != decision.session ||
             store.ui.scope != ReviewScope.BRANCH ||
-            store.ui.pendingDraft != null ||
-            store.ui.dirty ||
+            !store.ui.reviewActionsEnabled ||
             store.ui.range != null
         ) {
             return
         }
-        if (!store.ui.checkout.allows(decision.action) || !decision.action.available(decision.session, store.ui.access ?: return)) return
+        if (!store.ui.checkout.allows(decision.action)) return
+        if (!decision.action.canConfirm(decision.session, store.ui.access ?: return)) return
         store.once { store.update(service.sessions.submit(CodeCommand.Review(decision))) }
     }
 

@@ -34,12 +34,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.core.designsystem.CaptureImage
-import com.gaiaframework.code.android.feature.review.CheckStatusCard
 import com.gaiaframework.code.android.feature.review.diff.PatchView
+import com.gaiaframework.code.android.feature.review.reviewedPullRequests
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.conversation.TaskActions
@@ -53,6 +55,7 @@ import com.gaiaframework.code.android.feature.session.speech.SpeechState
 import com.gaiaframework.code.android.feature.tasks.activity.BrowserActivityCard
 import com.gaiaframework.code.android.feature.tasks.activity.CallHistoryNavigation
 import com.gaiaframework.code.android.feature.tasks.activity.ConversationTurn
+import com.gaiaframework.code.android.feature.tasks.activity.DisclosureArrow
 import com.gaiaframework.code.android.feature.tasks.activity.HistoryPlaceholder
 import com.gaiaframework.code.android.feature.tasks.activity.ObserveTranscript
 import com.gaiaframework.code.android.feature.tasks.composer.FollowUpEditor
@@ -60,6 +63,7 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
 import com.gaiaframework.code.android.feature.tasks.composer.TaskComposer
 import com.gaiaframework.code.android.feature.tasks.composer.rememberFollowUpEditor
 import com.gaiaframework.code.android.feature.tasks.projects.Organize
+import com.gaiaframework.code.android.feature.tasks.projects.RelatedTasks
 import com.gaiaframework.code.android.feature.tasks.projects.taskMessage
 import com.gaiaframework.code.android.feature.tasks.speech.CallBar
 import com.gaiaframework.code.android.feature.tasks.speech.CallDisclosure
@@ -137,6 +141,9 @@ import com.gaiaframework.code.patches
                     } else {
                         null
                     }
+                if (s.accessMode == "full") {
+                    Text("Full access · ${s.host}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                }
                 TaskComposer(s, ui, model, editor, if (inCall) null else call, liveControls)
             }
         }
@@ -192,7 +199,7 @@ import com.gaiaframework.code.patches
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(top = if (audio?.active == true) 10.dp else 4.dp, bottom = 4.dp),
     ) {
-        item { TranscriptHeading(s, ui, navigation) }
+        item { TranscriptHeading(s, ui, navigation, onPanel) { model.inspectCi(true) } }
         items(s.turnCount, key = { "turn-$it" }, contentType = { "turn" }) { index ->
             TranscriptTurn(s, ui, model, editor, speech, window, index, showActions)
         }
@@ -220,7 +227,12 @@ import com.gaiaframework.code.patches
                 }
             }
         }
-        taskStatus(s, ui, model, review, onPanel)
+        taskStatus(s, ui, review, onPanel)
+        if (ui.access?.canReview == true && (s.relatedTasks.isNotEmpty() || s.review != null && s.state == "review")) {
+            item(key = "workspace-summary-${s.id}") {
+                RelatedTasks(s, ui, live, onPanel) { child, panel -> navigation.openRelated(s.id, child, panel) }
+            }
+        }
         taskEvidence(s, ui, review)
     }
 }
@@ -230,10 +242,13 @@ private fun TranscriptHeading(
     s: CodeSession,
     ui: WorkbenchState,
     navigation: NavigationActions,
+    onPanel: (Panel) -> Unit,
+    inspectChecks: () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             RepositoryIdentity(s.repository, s.branch, s.host)
+            if (s.accessMode == "read") Caption("Read only")
             val mode =
                 when {
                     !s.agentEdits -> "Advice only"
@@ -248,7 +263,18 @@ private fun TranscriptHeading(
         if (s.state in setOf("failed", "stopped", "queued")) {
             Caption(s.state.replaceFirstChar { it.uppercase() })
         }
-        Organize(ui, s, navigation)
+        Organize(
+            ui,
+            s,
+            navigation,
+            reviewChanges =
+                if (Panel.CHANGES in ui.panels) {
+                    { onPanel(Panel.CHANGES) }
+                } else {
+                    null
+                },
+            inspectChecks = inspectChecks.takeIf { s.canInspectCi(ui.access) },
+        )
     }
 }
 
@@ -271,6 +297,8 @@ private fun TranscriptTurn(
             turn,
             s.id,
             working = s.stoppable && index == s.turnCount - 1,
+            state = s.state.takeIf { index == s.turnCount - 1 },
+            pullRequests = remember(s) { s.reviewedPullRequests() },
             model,
             canOpenFile = ui.interactive && ui.verified && !ui.busy && ui.shell == null,
             index = index,
@@ -345,26 +373,17 @@ private fun LazyListScope.savedCalls(
 private fun LazyListScope.taskStatus(
     s: CodeSession,
     ui: WorkbenchState,
-    model: TaskActions,
     review: ReviewActions,
     onPanel: (Panel) -> Unit,
 ) {
     val latest = s.history.lastOrNull()
-    val current = taskMessage(s.state, s.message)
-    if (current != null && current != latest?.summary?.trim() && (!s.active || latest?.activity == null)) {
+    val current = taskMessage(s.state, s.message, latest?.summary, s.reviewedPullRequests())
+    if (current != null && (!s.active || latest?.activity == null)) {
         item { Text(current) }
     } else if (s.awaitingActivity()) {
         item(key = "waiting-for-activity") { Caption(if (s.state == "stopping") "Stopping…" else "Working…") }
     }
     if (s.state == "blocked") item { InterruptedTask(s, ui, review, onPanel) }
-    if (s.review != null && s.state == "review" && ui.panel != Panel.CHECKS && ui.panel != Panel.CHANGES) {
-        item { CheckStatusCard(ui, s, review) }
-    }
-    if (s.canInspectCi(ui.access) && ui.panel != Panel.CHECKS) {
-        item {
-            OutlinedButton({ model.inspectCi(true) }, enabled = !ui.busy) { Text("GitHub checks") }
-        }
-    }
 }
 
 private fun CodeSession.awaitingActivity(): Boolean {
@@ -408,7 +427,16 @@ private fun LazyListScope.taskEvidence(
     }
     if (s.checkpoints.isNotEmpty()) {
         item {
-            Text("Checkpoints", style = MaterialTheme.typography.titleMedium)
+            var expanded by remember(s.id) { mutableStateOf(false) }
+            TextButton(
+                { expanded = !expanded },
+                modifier = Modifier.fillMaxWidth().semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+                contentPadding = PaddingValues(horizontal = 0.dp),
+            ) {
+                Text("Checkpoints · ${s.checkpoints.size}", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                DisclosureArrow(expanded)
+            }
+            if (!expanded) return@item
             s.checkpoints.forEach { checkpoint ->
                 Caption(checkpoint)
                 if (ui.canRestore) {

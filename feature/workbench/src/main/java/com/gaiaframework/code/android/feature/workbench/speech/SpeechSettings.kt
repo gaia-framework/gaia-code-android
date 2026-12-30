@@ -45,6 +45,7 @@ import com.gaiaframework.code.android.core.designsystem.Tool
 import com.gaiaframework.code.android.core.domain.Appearance
 import com.gaiaframework.code.android.feature.session.speech.SpeechActions
 import com.gaiaframework.code.android.feature.session.speech.SpeechState
+import com.gaiaframework.code.android.feature.tasks.composer.GitHubSettings
 import com.gaiaframework.code.android.feature.tasks.speech.CallBar
 import com.gaiaframework.code.android.feature.tasks.speech.VOICE_CONFIRMATION_HINT
 
@@ -95,6 +96,7 @@ internal fun SpeechSettings(
             Section("Account") {
                 Text(catalog?.account?.takeIf { it.isNotBlank() } ?: "Paired with GAIA", style = MaterialTheme.typography.titleMedium)
                 Caption(server.removeSuffix("/api/v1/"))
+                GitHubSettings(server)
             }
             Section("Appearance") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

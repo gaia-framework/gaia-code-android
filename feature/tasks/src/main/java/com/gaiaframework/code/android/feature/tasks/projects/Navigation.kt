@@ -72,7 +72,11 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
     val enabled = !ui.busy && !ui.dirty && ui.shell == null
     val index = remember(filter, ui.sessions, catalog, canArchive) { SessionIndex(ui.sessions, catalog, filter, canArchive) }
     val status = ui.sessionFilter
-    val overview = remember(index, ui.access, status) { SessionOverview(index.groups, ui.access, status, catalog) }
+    val overview =
+        remember(index, ui.access, status) {
+            val recent = filter.query.isBlank() && current == null && !filter.archived
+            SessionOverview(index.groups, ui.access, status, catalog, groupChildren = recent)
+        }
     LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (ui.access?.let { it.canCreate && it.targets.isNotEmpty() } == true) {
             item {

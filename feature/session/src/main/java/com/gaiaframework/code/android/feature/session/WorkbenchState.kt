@@ -133,6 +133,7 @@ data class WorkbenchState(
     val verified get() = checkout == Checkout.CURRENT
     val activeDirty get() = opened != null && buffer != opened.content
     val dirty get() = activeDirty || parked.isNotEmpty()
+    val reviewActionsEnabled get() = !busy && !dirty && pendingDraft == null && shell == null && error == null
     val proposal get() = selected?.approval?.takeIf { access?.toolApprovals == true && selected.state == "running" }
     private val canRespond get() = !busy && !decisionPending && !answerPending && !dirty && shell == null
     val canDecide get() = proposal != null && canRespond
@@ -160,7 +161,8 @@ data class WorkbenchState(
             shell == null &&
             (merge == null || canPreviewMerge && merge.resolved(buffer))
     private val target get() = access?.targets?.singleOrNull { it.id == selected?.targetId }
-    val interactive get() = selected?.state == "review" && access?.interactive == true && target?.interactive == true
+    val interactive get() =
+        selected?.state == "review" && selected.accessMode != "read" && access?.interactive == true && target?.interactive == true
     val canBrowse get() = selected != null && access?.supportsBrowser(selected) == true
     val workspacePreviewBlocker: String?
         get() =
@@ -189,6 +191,15 @@ data class WorkbenchState(
             scope == ReviewScope.BRANCH &&
             selected?.review?.let { !it.truncated && it.revision.isNotBlank() } == true
     val canStartRoutine get() = !busy && !dirty && shell == null && taskDraft.isBlank() && rebase == null
+    val canOpenRelated get() =
+        access?.canReview == true &&
+            canStartRoutine &&
+            newTask == null &&
+            linked == null &&
+            question.isBlank() &&
+            line.isBlank() &&
+            attachments.isEmpty() &&
+            restore == null
     val supportsLinks get() = access?.let { it.supported && it.projects && it.canReview } == true
     val canLink get() =
         supportsLinks &&
@@ -200,7 +211,8 @@ data class WorkbenchState(
             catalog == null &&
             hosted == null
     val canApproveDebug get() =
-        target?.agentDebug == true &&
+        selected?.accessMode != "read" &&
+            target?.agentDebug == true &&
             target?.local == false &&
             selected?.resumable == true &&
             selected.queuedPrompt == null &&

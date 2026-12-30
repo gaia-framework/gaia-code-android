@@ -32,14 +32,22 @@ import org.junit.Test
 class LinkedTasksUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val writes = mutableListOf<Pair<String, String>>()
+    private var withPullRequests = false
 
     private fun row(
         id: String,
         version: Int = 1,
     ) = """{"id":"$id","title":"Review $id","repository":"repo-$id","branch":"topic","host":"Lab","targetId":"$id",
+        ${if (withPullRequests) publication(id) else ""}
         "model":"first","state":"review","version":$version,"updatedAt":"now","history":[{"prompt":"private","summary":"summary $id"}],
         "review":{"revision":"rev-$id","diff":"private-diff","files":[{"path":"main.kt","status":"modified"}],
         "checks":[{"name":"Build $id","status":"passed","output":"OK $id"}]}}"""
+
+    private fun publication(id: String): String {
+        val number = if (id == "a") 17 else 24
+        return """"github":true,"destination":"github.com/team/repo-$id / topic → main","pushed":"${id.repeat(40)}",
+            "pullRequest":"https://github.com/team/repo-$id/pull/$number","""
+    }
 
     private fun compare(
         saved: Boolean = false,
@@ -106,6 +114,21 @@ class LinkedTasksUiTest {
         linked("Run selected checks (1)").assertIsNotEnabled()
         tap("repo-b · Review b")
         linked("Run selected checks (2)").assertIsEnabled()
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test fun pullRequestsExpandIndependentlyWithoutSendingAnything() {
+        withPullRequests = true
+        compare()
+        tap("Draft PR #17")
+        linked("Last push · aaaaaaaaaaaa").assertExists()
+        linked("Last push · bbbbbbbbbbbb").assertDoesNotExist()
+        tap("Draft PR #24")
+        linked("Last push · bbbbbbbbbbbb").assertExists()
+        tap("Draft PR #17")
+        linked("Last push · aaaaaaaaaaaa").assertDoesNotExist()
+        linked("Last push · bbbbbbbbbbbb").assertExists()
+        linked("Mark ready for review").assertDoesNotExist()
         assertTrue(writes.isEmpty())
     }
 

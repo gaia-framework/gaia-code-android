@@ -138,6 +138,9 @@ class LinkedTasksTest : WorkbenchFixture() {
     @Test fun onlyApprovedInstructionsAndDestinationModelAreSent() =
         runTest {
             firstWriteFails = true
+            val head = "a".repeat(40)
+            secondExtra = ""","github":true,"commitSha":"$head","pushed":"$head",
+                "commitRevision":"rev-b","pullRequest":"https://github.com/sample/calendar/pull/1""""
             connect()
             actions.prepare("b")
             assertEquals("", pair.draft?.prompt)
@@ -156,6 +159,7 @@ class LinkedTasksTest : WorkbenchFixture() {
             assertEquals("code/sessions/b/turns", path)
             assertTrue(body.contains(""""prompt":"edited""""))
             assertTrue(body.contains(""""model":"second""""))
+            assertFalse(body.contains("githubHead"))
             assertFalse(body.contains("summary") || body.contains("private"))
             actions.prepare("a")
             assertNull(pair.draft)

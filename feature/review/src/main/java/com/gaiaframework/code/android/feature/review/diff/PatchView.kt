@@ -100,7 +100,7 @@ import com.gaiaframework.code.android.feature.session.review.ReviewHunk
                     remember(patch, options) {
                         patch.present(options).rows.firstNotNullOfOrNull { it.right?.line?.new ?: it.left?.line?.new }
                     }
-                if (line != null) TextButton({ comment(file.path, line) }) { Text("Comment on a line") }
+                if (line != null) TextButton({ comment(file.path, line) }) { Text("Add a line note") }
             }
         }
     }

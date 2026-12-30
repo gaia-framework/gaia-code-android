@@ -30,7 +30,7 @@ fun CodeCapabilities?.permissionOptions(id: String?): PermissionOptions {
     )
 }
 
-val WorkbenchState.permissionOptions get() = access.permissionOptions(selected?.targetId)
+val WorkbenchState.permissionOptions get() = access.permissionOptions(selected?.takeUnless { it.accessMode == "read" }?.targetId)
 
 val WorkbenchState.manualPermissions
     get() = selected?.let { it.resumable && it.queuedPrompt == null && it.routine == null } == true

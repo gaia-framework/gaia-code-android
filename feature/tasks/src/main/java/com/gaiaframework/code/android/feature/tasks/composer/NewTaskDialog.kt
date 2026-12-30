@@ -1,26 +1,13 @@
 package com.gaiaframework.code.android.feature.tasks.composer
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalUriHandler
 import com.gaiaframework.code.CodeCapabilities
-import com.gaiaframework.code.SessionPermissions
 import com.gaiaframework.code.android.core.designsystem.Caption
 import com.gaiaframework.code.android.feature.session.NewTask
 import com.gaiaframework.code.android.feature.session.conversation.TaskActions
@@ -28,6 +15,7 @@ import com.gaiaframework.code.android.feature.session.conversation.permissionOpt
 import com.gaiaframework.code.android.feature.session.media.UploadProgress
 import com.gaiaframework.code.android.feature.session.media.inputsFor
 import com.gaiaframework.code.android.feature.session.media.invalidFor
+import com.gaiaframework.code.android.feature.session.validWorkspace
 import com.gaiaframework.code.android.feature.tasks.agents.DelegationPicker
 import com.gaiaframework.code.android.feature.tasks.media.AttachmentField
 
@@ -39,8 +27,11 @@ import com.gaiaframework.code.android.feature.tasks.media.AttachmentField
     error: String? = null,
     call: (@Composable () -> Unit)? = null,
     upload: UploadProgress? = null,
+    server: String = "",
 ) {
     val current = draft.resolvedModel(access)
+    val links = LocalUriHandler.current
+    val target = access.targets.singleOrNull { it.id == draft.targetId }
     val valid = access.canCreate && access.targets.any { it.id == draft.targetId } && (draft.model == null || draft.model in access.models)
     val inputs = access.inputsFor(current)
     EntryDialog(
@@ -58,6 +49,8 @@ import com.gaiaframework.code.android.feature.tasks.media.AttachmentField
         { model.draft(null) },
         busy,
         valid &&
+            draft.validWorkspace(access) &&
+            draft.canUseBranch(access) &&
             draft.attachments.invalidFor(inputs) == null &&
             access.supportsDelegation(draft.delegation) &&
             access.supportsAgentWorkspace(draft.delegation, draft.targetId, draft.agentWorkspace),
@@ -72,7 +65,7 @@ import com.gaiaframework.code.android.feature.tasks.media.AttachmentField
                     minLines = 3,
                     maxLines = 6,
                     leadingIcon = attach,
-                    trailingIcon = call,
+                    trailingIcon = call.takeUnless { draft.accessMode == "full" },
                 )
             }
         },
@@ -81,6 +74,10 @@ import com.gaiaframework.code.android.feature.tasks.media.AttachmentField
             if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
             if (!busy && draft.attempted != null) {
                 Caption(if (draft.retry != null) "Retry uses the same request ID." else "These changes start a separate task.")
+            }
+            TaskRepositoryPicker(access, draft, !busy, model::branches, model::draft)
+            if (target != null && !draft.validWorkspace(access)) {
+                Text("Review the available permissions, branches and repositories.", color = MaterialTheme.colorScheme.error)
             }
             GenerationControls(
                 models = access.models,
@@ -91,39 +88,15 @@ import com.gaiaframework.code.android.feature.tasks.media.AttachmentField
                 chooseModel = { model.draft(draft.copy(model = it, allowDebug = false)) },
                 chooseEffort = { model.draft(draft.copy(reasoningEffort = it)) },
             )
-            Text("Repository and host", style = MaterialTheme.typography.labelLarge)
-            Column(Modifier.selectableGroup()) {
-                access.targets.forEach { t ->
-                    val selected = draft.targetId == t.id
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                            .selectable(selected, enabled = !busy, role = Role.RadioButton) {
-                                if (!selected) {
-                                    model.draft(draft.copy(targetId = t.id, allowDebug = false, permissions = SessionPermissions.Off))
-                                }
-                            }.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected, null)
-                        Column(Modifier.padding(start = 12.dp)) {
-                            RepositoryIdentity(t.name, t.branch, t.host)
-                            if (t.local) {
-                                Caption("Uses an approved local checkout. Only configured checks can run.")
-                            } else {
-                                Caption("GAIA runs this task in a separate checkout on the managed server.")
-                            }
-                        }
-                    }
+            if (target?.accessModes != null) {
+                WorkspaceAccess(target, draft.accessMode, !busy, server, links) { model.draft(draft.copy(accessMode = it)) }
+            }
+            if (draft.accessMode != "read") {
+                SessionAccess(access.permissionOptions(draft.targetId), draft.permissions, draft.allowDebug, !busy, false) { turn, grant ->
+                    model.draft(draft.copy(allowDebug = turn, permissions = grant))
                 }
             }
-            SessionAccess(access.permissionOptions(draft.targetId), draft.permissions, draft.allowDebug, !busy, false) { turn, grant ->
-                model.draft(draft.copy(allowDebug = turn, permissions = grant))
-            }
-            DelegationPicker(access, draft, !busy, model::draft)
+            if (draft.accessMode != "read") DelegationPicker(access, draft, !busy, model::draft)
         },
     ) {
         model.start()

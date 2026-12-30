@@ -5,6 +5,7 @@ import com.gaiaframework.code.CodeCommand
 import com.gaiaframework.code.SessionPermissions
 import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
 import com.gaiaframework.code.android.feature.session.media.ids
+import com.gaiaframework.code.validTaskBranch
 import java.util.UUID
 
 data class NewTask(
@@ -19,8 +20,21 @@ data class NewTask(
     val sheetId: String = UUID.randomUUID().toString(),
     val delegation: String? = null,
     val agentWorkspace: String? = null,
+    val branchName: String = "",
+    val accessMode: String = "workspace",
+    val baseBranch: String? = null,
+    val additionalTargetIds: List<String>? = null,
+    val branchOptions: BranchOptions? = null,
 ) {
     val agentEdits get() = agentWorkspace != null
+    val requestedBranch get() = branchName.trim().ifEmpty { null }
+    val requestedAccess get() = accessMode.takeUnless { it == "workspace" }
+
+    fun canUseBranch(access: CodeCapabilities): Boolean {
+        val branch = requestedBranch ?: return true
+        val target = access.targets.singleOrNull { it.id == targetId } ?: return false
+        return access.customBranches && validTaskBranch(branch, baseBranch ?: target.branch)
+    }
 
     /** Prefer the draft selection, then the server default. An ambiguous catalog has no implicit choice. */
     fun resolvedModel(access: CodeCapabilities?): String? = model ?: access?.model ?: access?.models?.singleOrNull()
@@ -28,6 +42,10 @@ data class NewTask(
     val retry get() =
         attempted?.takeIf {
             it.targetId == targetId &&
+                it.branchName == requestedBranch &&
+                it.accessMode == requestedAccess &&
+                it.baseBranch == baseBranch &&
+                it.additionalTargetIds == additionalTargetIds &&
                 it.model == model &&
                 it.reasoningEffort == reasoningEffort &&
                 it.prompt == prompt.trim() &&

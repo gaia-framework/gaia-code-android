@@ -6,6 +6,7 @@ import com.gaiaframework.code.CodeHandoff
 import com.gaiaframework.code.CodeProjects
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ProjectChange
+import com.gaiaframework.code.RelatedTask
 import com.gaiaframework.code.SessionBrowser
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.feature.session.Panel
@@ -80,6 +81,18 @@ class NavigationActions internal constructor(
 
     fun refresh() = reconcile(null, foreground = store.ui.selected == null)
 
+    fun openRelated(
+        parentId: String,
+        child: RelatedTask,
+        destination: Panel = Panel.TASK,
+    ) {
+        val ui = store.ui
+        val parent = ui.selected ?: return
+        if (!ui.canOpenRelated || parent.id != parentId || parent.relatedTasks.singleOrNull { it.id == child.id } != child) return
+        if (destination !in setOf(Panel.TASK, Panel.CHANGES, Panel.CHECKS)) return
+        reconcile(child.id, related = child, destination = destination)
+    }
+
     /** Open only the task returned for this draft and preserve typed instructions for manual review. */
     fun openVoiceTask(id: String) {
         val draft = store.ui.newTask ?: return
@@ -96,6 +109,8 @@ class NavigationActions internal constructor(
     internal fun reconcile(
         requested: String?,
         foreground: Boolean = false,
+        related: RelatedTask? = null,
+        destination: Panel = Panel.TASK,
     ) {
         val service = store.api ?: return
         store.once(onFailure = if (foreground) ::readFailed else store::handle) {
@@ -103,7 +118,14 @@ class NavigationActions internal constructor(
             if (store.api !== service || !retainAccess(access)) return@once
             store.ui = store.ui.withAccess(access)
             loadList(service)
-            if (requested == null) refreshSelection(service) else openRequested(service, access, requested)
+            if (requested == null) refreshSelection(service) else openRequested(service, access, requested, related)
+            if (related != null &&
+                store.api === service &&
+                store.ui.selected?.id == related.id &&
+                destination in store.ui.panels
+            ) {
+                store.ui = store.ui.copy(panel = destination)
+            }
         }
     }
 
@@ -111,6 +133,7 @@ class NavigationActions internal constructor(
         service: WorkspaceRepository,
         access: CodeCapabilities,
         requested: String,
+        related: RelatedTask?,
     ) {
         val entry = store.ui.sessions.singleOrNull { it.id == requested }
         if (entry == null || access.archive && store.ui.projects?.archived(entry) == true) {
@@ -118,8 +141,10 @@ class NavigationActions internal constructor(
             store.ui = store.ui.copy(error = "This session is unavailable for the connected account.")
             return
         }
+        if (related != null && (!access.canReview || entry.targetId != related.targetId)) throw CodeFailure(409)
         val detail = service.sessions.detail(requested)
         if (detail.version < entry.version) throw CodeFailure(409)
+        if (related != null && (detail.targetId != related.targetId || detail.version < related.version)) throw CodeFailure(409)
         if (detail.id == store.ui.selected?.id) {
             store.update(detail)
             store.ui = store.ui.copy(panel = Panel.TASK)

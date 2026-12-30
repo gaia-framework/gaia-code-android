@@ -411,7 +411,7 @@ private fun SubmitFollowUp(
     } else {
         val attempt = session.attempt
         if (session.resumable) {
-            FilledIconButton({ model.task() }, enabled = submit) {
+            FilledIconButton({ model.task(session) }, enabled = submit) {
                 Icon(Icons.Outlined.ArrowUpward, "Send follow-up", Modifier.size(24.dp))
             }
         } else if (session.canQueue && attempt != null && length > 0) {

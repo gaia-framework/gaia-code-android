@@ -92,6 +92,6 @@ results are never counted as passes. Personal inbox alerts remain in the
 Assistant, which can hand an authorized task to this paired app.
 
 If the server grants `ci` and review access, open a pushed task and select
-**GitHub checks**. Results are bound to the last pushed SHA. A new local
+**Organize session → GitHub checks**. Results are bound to the last pushed SHA. A new local
 commit can have a different SHA. Use **Refresh checks** to fetch status
 again without rerunning a workflow.

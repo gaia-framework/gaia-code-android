@@ -219,7 +219,8 @@ class SpeechActions internal constructor(
             store.scope.launch {
                 try {
                     if (local != null) {
-                        val checkout = withContext(Dispatchers.IO) { api.inspect(local.id) }
+                        val checkout = withContext(Dispatchers.IO) { api.inspect(local.id, draft?.baseBranch) }
+                        currentCoroutineContext().ensureActive()
                         ui = ui.copy(checkout = checkout, loadingHistory = false)
                     } else {
                         loadSavedCalls(owner, requireNotNull(id), before, after)
@@ -285,6 +286,7 @@ class SpeechActions internal constructor(
     fun start(expected: SpeechChoice? = ui.callingChoice) {
         val workspace = store.ui
         val draft = workspace.newTask
+        if (draft == null && workspace.selected?.accessMode == "full") return
         val task = if (draft != null) workspace.voiceTask(ui.checkout) ?: return else null
         val id = if (draft == null) workspace.selected?.id ?: return else null
         if (workspace.dirty || workspace.shell != null) return

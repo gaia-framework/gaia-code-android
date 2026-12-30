@@ -101,9 +101,11 @@ import com.gaiaframework.code.validSessionTitle
     ui: WorkbenchState,
     session: CodeSession,
     model: NavigationActions,
+    reviewChanges: (() -> Unit)? = null,
+    inspectChecks: (() -> Unit)? = null,
 ) {
     val catalog = ui.projects
-    if (catalog == null && ui.access?.renameSessions != true) return
+    if (catalog == null && ui.access?.renameSessions != true && reviewChanges == null && inspectChecks == null) return
     val id = session.id
     var menu by remember(id) { mutableStateOf(false) }
     var moving by remember(id) { mutableStateOf(false) }
@@ -113,6 +115,18 @@ import com.gaiaframework.code.validSessionTitle
     Box {
         Tool(Icons.Outlined.MoreVert, "Organize session", !ui.busy) { menu = true }
         DropdownMenu(menu, { menu = false }) {
+            if (reviewChanges != null) {
+                DropdownMenuItem({ Text("Review changes") }, {
+                    menu = false
+                    reviewChanges()
+                })
+            }
+            if (inspectChecks != null) {
+                DropdownMenuItem({ Text("GitHub checks") }, {
+                    menu = false
+                    inspectChecks()
+                })
+            }
             if (ui.access?.renameSessions == true) {
                 DropdownMenuItem({ Text("Rename session") }, {
                     editing = session

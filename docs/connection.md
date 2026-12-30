@@ -67,8 +67,9 @@ the workspace and the saved grant.
 The Assistant's **Open in GAIA Code** button requires the same signing
 certificate on both Android applications. Provision matching release signing
 identities before enabling this feature in a distribution channel. The debug
-APKs can use a shared local debug certificate. A different signature leaves
-the independent apps and manual pairing available.
+APKs can use a shared local debug certificate. For a separately signed
+release, choose **How to open in GAIA Code** in the Assistant. Pair this
+app with the same account and server, then search for the session by title.
 
 The dedicated receiver checks the platform signature permission and caller.
 Only a session ID and server digest cross the app boundary. A pending handoff

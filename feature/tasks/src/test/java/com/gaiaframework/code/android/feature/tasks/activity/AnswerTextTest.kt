@@ -1,9 +1,29 @@
 package com.gaiaframework.code.android.feature.tasks.activity
 
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AnswerTextTest {
+    @Test
+    fun paragraphsPreserveSoftBreaksAndVerifiedLinkAnnotations() {
+        val url = "https://github.com/example/demo/pull/3"
+        val text =
+            buildAnnotatedString {
+                append("Updated\nchecks\r\n\r\n\n")
+                withLink(LinkAnnotation.Url(url)) { append("Demo #3") }
+            }
+        val blocks = text.paragraphs()
+        assertEquals(listOf("Updated\nchecks", "Demo #3"), blocks.map { it.text })
+        val links = blocks.last().getLinkAnnotations(0, 7)
+        assertEquals(LinkAnnotation.Url(url), links.single().item)
+        val large = AnnotatedString("a\n\n".repeat(500))
+        assertEquals(listOf(large), large.paragraphs())
+    }
+
     @Test
     fun repeatedStrongLabelsAndUnicodeKeepTheirOwnPositions() {
         val input = "- **Scope:** Saved\r\n- __Files:__ 草稿\r\n- **Scope:** Reviewed"
