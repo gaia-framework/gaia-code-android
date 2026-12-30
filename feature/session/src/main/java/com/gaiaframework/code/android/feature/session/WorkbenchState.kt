@@ -27,6 +27,7 @@ import com.gaiaframework.code.android.feature.session.editor.ReadingPosition
 import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
 import com.gaiaframework.code.android.feature.session.media.UploadProgress
 import com.gaiaframework.code.android.feature.session.projects.LinkedTasks
+import com.gaiaframework.code.android.feature.session.projects.SessionFilter
 import com.gaiaframework.code.android.feature.session.projects.WorkflowEditor
 import com.gaiaframework.code.android.feature.session.review.RebaseReview
 import com.gaiaframework.code.browser.supportsBrowser
@@ -111,6 +112,8 @@ data class WorkbenchState(
     val reasoningChoice: ReasoningChoice? = null,
     val checkout: Checkout = Checkout.CURRENT,
     val browser: SessionBrowser = SessionBrowser(),
+    val sessionFilter: SessionFilter = SessionFilter.ALL,
+    val sidebarStale: Boolean = false,
     val newTask: NewTask? = null,
     val question: String = "",
     val agentReply: String = "",

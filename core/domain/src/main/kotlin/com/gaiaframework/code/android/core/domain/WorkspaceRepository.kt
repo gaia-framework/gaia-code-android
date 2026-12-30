@@ -5,6 +5,7 @@ import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.CodeSessions
 import com.gaiaframework.code.CodeSpeech
 import com.gaiaframework.code.DebugRequest
+import com.gaiaframework.code.SpeechCatalog
 import com.gaiaframework.code.android.core.model.DebugLaunch
 import com.gaiaframework.code.android.core.model.DraftTarget
 import com.gaiaframework.code.android.core.model.EditorDraft
@@ -18,10 +19,17 @@ import com.gaiaframework.code.android.core.model.Shell
 import com.gaiaframework.code.android.core.model.Source
 import com.gaiaframework.code.android.core.model.TerminalResult
 
+data class SpeechAvailability(
+    val catalog: SpeechCatalog,
+    val historyEnabled: Boolean,
+)
+
 /** A single session-scoped repository. SDK actions share its authenticated transport. */
 interface WorkspaceRepository {
     val sessions: CodeSessions
     val speech: CodeSpeech
+
+    suspend fun speechAvailability(): SpeechAvailability
 
     suspend fun pair(code: String): Grant
 

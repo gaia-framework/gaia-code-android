@@ -10,6 +10,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -27,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.CodeAction
 import com.gaiaframework.code.CodeCapabilities
@@ -179,20 +183,32 @@ private fun ChangeFilter(
     change: (String) -> Unit,
 ) {
     val anyOpen = matches.any { expansion[it].value }
+    val focus = LocalFocusManager.current
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(
-            onClick = { matches.forEach { expansion[it].value = !anyOpen } },
+            onClick = {
+                focus.clearFocus()
+                matches.forEach { expansion[it].value = !anyOpen }
+            },
             enabled = matches.isNotEmpty(),
         ) {
             Text(if (anyOpen) "Collapse all" else "Expand all")
         }
-        if (filter.isNotEmpty()) TextButton({ change("") }) { Text("Clear filter") }
+        if (filter.isNotEmpty()) {
+            TextButton({
+                focus.clearFocus()
+                change("")
+            }) { Text("Clear filter") }
+        }
     }
     OutlinedTextField(
         value = filter,
         onValueChange = change,
         modifier = Modifier.fillMaxWidth(),
         label = { Text("Filter changed files") },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        shape = MaterialTheme.shapes.medium,
         singleLine = true,
     )
     if (matches.isEmpty()) Caption("No files match your filter.")

@@ -109,6 +109,35 @@ class VoiceWorkspaceTest : WorkbenchFixture() {
 
     private suspend fun SpeechActions.loadedCalls() = state.first { !it.loadingHistory }.messages
 
+    @Test fun disabledHistorySkipsReadsWithoutHidingTranscriptsOnProviderFreeHosts() =
+        runTest {
+            val model = WorkbenchViewModel(HttpConnections, SilentDevice())
+            var enabled = false
+            var requests = 0
+            val backend =
+                service { path, _ ->
+                    when (path) {
+                        "code/speech" -> CodeReply(200, """{"calls":[],"tts":[],"historyEnabled":$enabled}""")
+                        "code/voice/history?sessionId=demo&limit=80" -> {
+                            requests++
+                            CodeReply(200, """{"messages":[{"id":"saved","speaker":"user","text":"Earlier call"}]}""")
+                        }
+                        else -> error(path)
+                    }
+                }
+            model.pairing.signIn(backend, "local", "demo")
+            val speech = requireNotNull(model.speech)
+            speech.loadHistory(automatic = true)
+            assertTrue(speech.loadedCalls().isEmpty())
+            assertEquals(0, requests)
+
+            enabled = true
+            speech.refresh()
+            speech.loadHistory(automatic = true)
+            assertEquals("saved", speech.loadedCalls().single().id)
+            assertEquals(1, requests)
+        }
+
     @Test fun returningFromAnotherTabKeepsTheEarlierCallPage() =
         runTest {
             val model = WorkbenchViewModel(HttpConnections, SilentDevice())

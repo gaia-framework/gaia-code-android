@@ -245,7 +245,7 @@ private fun VoiceTaskEffects(
     val selected = ui.selected
     val speech = model.speech
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val canShowCalls = selected != null && ui.newTask == null && ui.panel == Panel.TASK && audio?.catalog != null
+    val canShowCalls = selected != null && ui.newTask == null && ui.panel == Panel.TASK && audio?.catalog != null && audio.historyEnabled
     LaunchedEffect(lifecycle, selected?.id, selected?.targetId, selected?.host, canShowCalls) {
         if (canShowCalls && speech != null) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -447,6 +447,7 @@ private fun ColumnScope.WorkbenchLayout(
                 if (tool) canSplit && maxWidth >= 1220.dp + 180.dp * extra && !expanded else maxWidth >= 800.dp + 80.dp * extra
         Row(Modifier.fillMaxSize()) {
             if (wide || selected == null) {
+                if (wide && selected != null) SidebarPolling(model)
                 val navigation = if (wide) Modifier.width(300.dp + 36.dp * extra) else Modifier.weight(1f)
                 Column(
                     navigation
@@ -469,6 +470,19 @@ private fun ColumnScope.WorkbenchLayout(
                         Text("Choose a task to open its workspace.", style = MaterialTheme.typography.titleMedium)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidebarPolling(model: WorkbenchViewModel) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(model, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(5_000L)
+                model.navigation.pollSidebar()
             }
         }
     }

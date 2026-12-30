@@ -350,6 +350,8 @@ private fun LazyListScope.taskStatus(
             status.equals("Ready for review", ignoreCase = true)
     if (!current.isNullOrBlank() && !duplicateStatus && current != latest?.summary?.trim() && (!s.active || latest?.activity == null)) {
         item { Text(current) }
+    } else if (s.awaitingActivity()) {
+        item(key = "waiting-for-activity") { Caption(if (s.state == "stopping") "Stopping…" else "Working…") }
     }
     if (s.state == "blocked") item { InterruptedTask(s, ui, review, onPanel) }
     if (s.review != null && s.state == "review" && ui.panel != Panel.CHECKS && ui.panel != Panel.CHANGES) {
@@ -360,6 +362,12 @@ private fun LazyListScope.taskStatus(
             OutlinedButton({ model.inspectCi(true) }, enabled = !ui.busy) { Text("GitHub checks") }
         }
     }
+}
+
+private fun CodeSession.awaitingActivity(): Boolean {
+    if (!active || state == "queued" || question != null || approval != null) return false
+    val turn = history.lastOrNull()
+    return turn?.activity == null && turn?.summary.isNullOrBlank()
 }
 
 @Composable

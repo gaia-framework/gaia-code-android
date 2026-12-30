@@ -7,6 +7,32 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CodeHttpTest {
+    @Test fun expiredConnectionsCanRetryOnlyWorkspaceReads() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.start()
+                val http = CodeHttp(server.url("/api/v1/"), "synthetic")
+                val timedOut = MockResponse.Builder().code(408).build()
+                val success =
+                    MockResponse
+                        .Builder()
+                        .code(200)
+                        .body("{}")
+                        .build()
+                for (path in listOf("code/capabilities", "code/projects", "code/sessions?cursor=two", "code/sessions/demo")) {
+                    server.enqueue(timedOut)
+                    server.enqueue(success)
+                    assertEquals(200, http.exchange(path, null).status)
+                }
+                server.enqueue(timedOut)
+                server.enqueue(timedOut)
+                server.enqueue(success)
+                assertEquals(408, http.exchange("code/sessions/demo/shell", null).status)
+                assertEquals(408, http.exchange("code/sessions", "{}").status)
+                assertEquals(10, server.requestCount)
+            }
+        }
+
     @Test fun retryAfterZeroCannotResubmitATap() =
         runBlocking {
             MockWebServer().use { server ->

@@ -26,6 +26,7 @@ data class SpeechState(
     val checkout: VoiceCheckout? = null,
     val created: String? = null,
     val problem: String? = null,
+    val historyEnabled: Boolean = true,
 ) {
     val active get() = status != CallStatus.IDLE
     val readingChoice get() = preferences.reading?.takeIf { it.availableIn(catalog?.tts) }
