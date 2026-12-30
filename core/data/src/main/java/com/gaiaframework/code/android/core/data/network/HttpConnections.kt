@@ -17,6 +17,8 @@ object HttpConnections : WorkspaceConnections {
         val workspace = HttpWorkspace(CodeHttp(endpoint(server), grant?.token))
         return object : WorkspaceRepository by workspace {
             override val sessions = SessionReads(workspace.sessions)
+
+            override suspend fun speechAvailability() = withContext(Dispatchers.Default) { workspace.speechAvailability() }
         }
     }
 }

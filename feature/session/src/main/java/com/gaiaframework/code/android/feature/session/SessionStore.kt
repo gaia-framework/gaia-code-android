@@ -200,6 +200,7 @@ internal class SessionStore(
             projects = ui.projects,
             busy = ui.busy,
             browser = ui.browser,
+            sessionFilter = ui.sessionFilter,
         )
 
     /** Bind a voice-created task in one transition, keeping only that call and the unsent draft. */
@@ -238,10 +239,11 @@ internal class SessionStore(
     fun applySnapshot(
         next: CodeSession,
         verification: Checkout,
+        passive: Boolean = false,
     ) {
         val restored = if (ui.selected == null) unsent.remove(next.draftOwner) else null
         val current = if (restored == null) ui else ui.copy(taskDraft = restored.text, attachments = restored.attachments)
-        val updated = current.withSession(next, verification)
+        val updated = current.withSession(next, verification, passive)
         if (ui.selected?.version != next.version) fileRead?.cancel()
         val drafts = if (ui.selected == null) questionDrafts.remove(next.draftOwner) else null
         ui =

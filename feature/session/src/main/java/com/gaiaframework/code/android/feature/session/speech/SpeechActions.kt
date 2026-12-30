@@ -59,14 +59,14 @@ class SpeechActions internal constructor(
         discovery =
             store.scope.launch {
                 try {
-                    refreshCatalog(service.speech, server)
+                    refreshCatalog(service, server)
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     ui = ui.copy(loading = false)
                     // Older hosts are fully usable without speech.
                     if ((error as? CodeFailure)?.status == 404) {
                         if (ui.reading != null) stopPlayback()
-                        ui = ui.copy(catalog = SpeechCatalog())
+                        ui = ui.copy(catalog = SpeechCatalog(), historyEnabled = false)
                     } else {
                         failure(error, "Couldn’t load speech settings. Refresh to try again.")
                     }
@@ -75,16 +75,17 @@ class SpeechActions internal constructor(
     }
 
     private suspend fun refreshCatalog(
-        api: CodeSpeech,
+        api: WorkspaceRepository,
         server: String,
     ) {
-        val catalog = api.catalog()
+        val (catalog, historyEnabled) = api.speechAvailability()
         val account = catalog.account?.takeIf { it.isNotBlank() }
         val saved = if (account == null) ui.preferences else withContext(Dispatchers.IO) { device.restore(server, account) }
         currentCoroutineContext().ensureActive()
         val refreshed =
             ui.copy(
                 catalog = catalog,
+                historyEnabled = historyEnabled,
                 preferences =
                     saved.copy(
                         reading = catalog.tts.resolve(saved.reading),
@@ -206,6 +207,7 @@ class SpeechActions internal constructor(
                 ?.targets
                 ?.firstOrNull { it.id == draft?.targetId && it.local }
         if (draft != null && local == null) return
+        if (local == null && !ui.historyEnabled) return
         val id = store.ui.selected?.id
         if (id == null && local == null) return
         ui = ui.copy(loadingHistory = true)

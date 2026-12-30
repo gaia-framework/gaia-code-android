@@ -9,6 +9,13 @@ The task and individual turns show the model reported by the server.
 Open a recent or pinned session, search projects or start a task on an
 authorized target. When multiple models are enabled, choose one before
 starting the task. Tablets show sessions and task content together.
+
+Use **Active** for queued, running or stopping tasks. **Needs you** shows
+tasks waiting for a reply or approval you can give. A task waiting for both
+counts once. The numbers reflect your current search and project. Tap the
+selected filter again to remove it, or choose **Show all statuses** when
+the last matching task finishes. Switching tasks leaves other work running.
+
 For servers with archiving, open a finished session’s menu and choose
 **Archive session**. Select **Archived** to find and restore it. If the
 session changes elsewhere, it automatically returns to the active list.

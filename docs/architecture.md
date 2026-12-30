@@ -113,6 +113,14 @@ on a worker dispatcher. The session store applies those results on the UI
 thread. The sidebar reuses its grouped list until the sessions, filters,
 project catalog or archive access change.
 
+While a tablet displays a task beside its session list, the visible list
+refreshes every five seconds if other tasks are running or awaiting input.
+One paged list read covers all of them. Only the selected task gets detail
+requests. Leaving the foreground or hiding the sidebar stops that loop.
+Passive updates preserve row order and keep the selected detail authoritative
+for its summary. A manual refresh restores server order. Background list
+errors leave the editor usable, but an access denial clears the pairing.
+
 ### Long histories
 
 The transcript is a lazy list keyed by absolute turn number. Starting near
@@ -130,6 +138,9 @@ the lazy list, but need the paged API for bounded transfers.
 
 Recorded calls use a separate 80-message window under one collapsed
 **Call history** control. Its paging controls stay inside the disclosure.
+The speech catalog and its optional `historyEnabled` flag are read together
+off the UI thread. A disabled host skips transcript requests on each task
+change. Older hosts can still return saved calls without live providers.
 Returning from another tool preserves the chosen earlier page. **Add to draft**
 checks the current task, the visible transcript page and the combined
 4,000-character limit before appending a message.

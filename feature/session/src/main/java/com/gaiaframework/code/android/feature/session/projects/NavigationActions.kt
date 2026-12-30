@@ -23,15 +23,27 @@ class NavigationActions internal constructor(
     private val store: SessionStore,
     private val editor: EditorActions,
 ) {
+    private var listRead = 0L
+
     fun dismiss() {
         store.ui = store.ui.copy(error = null)
     }
 
     fun filter(browser: SessionBrowser) {
-        store.ui = store.ui.copy(browser = browser)
+        val ui = store.ui
+        store.ui =
+            ui.copy(
+                browser = browser,
+                sessionFilter = if (browser.archived != ui.browser.archived) SessionFilter.ALL else ui.sessionFilter,
+            )
+    }
+
+    fun filterStatus(filter: SessionFilter) {
+        store.ui = store.ui.copy(sessionFilter = filter)
     }
 
     private suspend fun loadList(service: WorkspaceRepository) {
+        listRead++
         val list = service.sessions.sessions()
         val projects = if (store.ui.access?.projects == true) service.sessions.projects() else null
         val updated = store.ui.copy(sessions = list, projects = projects)
@@ -44,7 +56,7 @@ class NavigationActions internal constructor(
                     task == null || row.targetId == task.targetId
                 }
             }
-        store.ui = updated.copy(linked = linked, reconnecting = false)
+        store.ui = updated.copy(linked = linked, reconnecting = false, sidebarStale = false)
     }
 
     fun openHandoff(route: CodeHandoff) {
@@ -66,7 +78,7 @@ class NavigationActions internal constructor(
         reconcile(route.sessionId)
     }
 
-    fun refresh() = reconcile(null)
+    fun refresh() = reconcile(null, foreground = store.ui.selected == null)
 
     /** Open only the task returned for this draft and preserve typed instructions for manual review. */
     fun openVoiceTask(id: String) {
@@ -207,15 +219,22 @@ class NavigationActions internal constructor(
 
     private suspend fun pollAccess(service: WorkspaceRepository) {
         val before = store.ui
+        val generation = store.generation
         try {
             val access = service.sessions.capabilities()
-            if (store.api !== service || !retainAccess(access) || before !== store.ui) return
+            if (generation != store.generation || store.api !== service || !retainAccess(access) || !canRefresh(before)) return
             refreshSessions(service, before)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val revoked = (e as? CodeFailure)?.status in setOf(401, 403)
-            if (store.api === service && (revoked || store.ui.error == null && !store.ui.busy)) readFailed(e)
+            val current = store.ui
+            if (generation == store.generation &&
+                store.api === service &&
+                (revoked || current.error == null && !current.busy)
+            ) {
+                readFailed(e)
+            }
         }
     }
 
@@ -223,13 +242,66 @@ class NavigationActions internal constructor(
         service: WorkspaceRepository,
         before: WorkbenchState,
     ) {
-        val needsList = before.reconnecting || before.sessions.any { it.active || it.question != null || it.approval != null }
+        val needsList = before.reconnecting || before.sessions.any { it.needsUpdates }
         if (before.selected == null && before.error == null && needsList) {
-            val list = service.sessions.sessions()
-            if (store.api === service && before === store.ui) store.ui = before.copy(sessions = list, reconnecting = false)
+            refreshSummaries(service, before)
         } else if (before.reconnecting) {
-            store.ui = before.copy(reconnecting = false)
+            store.ui = store.ui.copy(reconnecting = false)
         }
+    }
+
+    /** One paged list refresh for the visible sidebar, never a detail request per background task. */
+    suspend fun pollSidebar() {
+        val service = store.api ?: return
+        val before = store.ui
+        val selected = before.selected ?: return
+        if (before.busy || before.error != null || before.sessions.none { it.id != selected.id && it.needsUpdates }) return
+        val generation = store.generation
+        try {
+            refreshSummaries(service, before)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (generation != store.generation || store.api !== service) return
+            if ((e as? CodeFailure)?.status in setOf(401, 403)) {
+                store.handle(e)
+            } else if (canRefresh(before)) {
+                store.ui = store.ui.copy(sidebarStale = true)
+            }
+        }
+    }
+
+    private fun canRefresh(before: WorkbenchState): Boolean {
+        val current = store.ui
+        return !current.busy &&
+            current.selected?.id == before.selected?.id &&
+            current.access == before.access &&
+            current.projects == before.projects &&
+            current.error == before.error
+    }
+
+    private suspend fun refreshSummaries(
+        service: WorkspaceRepository,
+        before: WorkbenchState,
+    ) {
+        val generation = store.generation
+        val read = ++listRead
+        val list = service.sessions.sessions()
+        if (read != listRead || generation != store.generation || store.api !== service || !canRefresh(before)) return
+        val current = store.ui
+        val selected = current.selected
+        val sessions = current.sessions.refreshSummaries(list, selected?.id)
+        if (selected != null && sessions.none { it.id == selected.id && it.host == selected.host && it.targetId == selected.targetId }) {
+            store.clearSelection()
+            store.ui = store.ui.copy(sessions = sessions, error = "This session is unavailable for the connected account.")
+            return
+        }
+        store.ui =
+            current.copy(
+                sessions = sessions,
+                reconnecting = current.selected != null && current.reconnecting,
+                sidebarStale = false,
+            )
     }
 
     private suspend fun pollSelected(
@@ -279,7 +351,7 @@ class NavigationActions internal constructor(
         val next = service.sessions.detail(selected.id)
         val verification = service.sessions.checkout(next, store.ui.access)
         if (!valid() || next.version < selected.version) return
-        store.applySnapshot(next, verification)
+        store.applySnapshot(next, verification, passive = true)
         if (next.version > selected.version && store.ui.panel == Panel.FILES && store.ui.interactive && !store.ui.dirty) {
             editor.panel(Panel.FILES)
         }

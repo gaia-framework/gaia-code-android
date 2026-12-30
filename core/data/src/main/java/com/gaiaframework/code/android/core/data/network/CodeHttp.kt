@@ -42,6 +42,20 @@ private val network by lazy {
         .build()
 }
 
+// An idle connection can close while the task list is open. Let OkHttp recover reads on a
+// fresh connection, sharing the pool and timeouts. Commands always use the single-send client.
+private val snapshots by lazy { network.newBuilder().retryOnConnectionFailure(true).build() }
+
+private fun Request.isWorkspaceSnapshot(): Boolean {
+    if (method != "GET") return false
+    val path = url.encodedPath.removePrefix("/api/v1/code/")
+    return path == "capabilities" ||
+        path == "projects" ||
+        path == "sessions" ||
+        path.startsWith("sessions/") &&
+        '/' !in path.substringAfter('/')
+}
+
 // OkHttp can follow HTTP 503 + Retry-After: 0 even when connection retries are off.
 // A server may already have sent a click or accepted a task when its reply is lost.
 private class SingleSend(
@@ -121,7 +135,8 @@ class CodeHttp(
     ): CodeReply {
         val req = request(relativePath, jsonBody)
         return suspendCancellableCoroutine { c ->
-            val call = network.newCall(req)
+            val client = if (req.isWorkspaceSnapshot()) snapshots else network
+            val call = client.newCall(req)
             if (jsonBody != null && relativePath.startsWith("code/sessions/") && relativePath.endsWith("/stop")) {
                 // Make room for a status read before the caller releases its short Stop deadline.
                 call.timeout().timeout(8, TimeUnit.SECONDS)

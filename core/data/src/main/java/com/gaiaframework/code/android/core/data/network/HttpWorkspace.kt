@@ -7,6 +7,7 @@ import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.CodeSpeech
 import com.gaiaframework.code.CodeTransport
 import com.gaiaframework.code.DebugRequest
+import com.gaiaframework.code.android.core.domain.SpeechAvailability
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.core.model.Exchange
 import com.gaiaframework.code.android.core.model.FILE_QUERY_LIMIT
@@ -35,12 +36,29 @@ import java.util.UUID
     val messages: List<Exchange>,
 )
 
+@Serializable private class SpeechFeatures(
+    val historyEnabled: Boolean = true,
+)
+
 class HttpWorkspace(
     private val transport: CodeTransport,
 ) : WorkspaceRepository {
     override val sessions = CodeClient(transport)
     override val speech = CodeSpeech(transport)
     private val json = Json { ignoreUnknownKeys = true }
+
+    override suspend fun speechAvailability(): SpeechAvailability {
+        // Preserve the optional history flag from the same response as the SDK's validated
+        // catalog. Older servers can serve saved transcripts even with no current providers.
+        var historyEnabled = true
+        val discovery =
+            CodeSpeech { route, body ->
+                transport.exchange(route, body).also { reply ->
+                    if (reply.status in 200..299) historyEnabled = json.decodeFromString<SpeechFeatures>(reply.json).historyEnabled
+                }
+            }
+        return SpeechAvailability(discovery.catalog(), historyEnabled)
+    }
 
     private suspend inline fun <reified T> fetch(
         route: String,
