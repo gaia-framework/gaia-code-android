@@ -19,13 +19,14 @@ class SessionReadsTest {
         runBlocking {
             val owner = Thread.currentThread()
             val task = """{"id":"one","title":"First","repository":"repo","branch":"main","host":"lab",
-                "model":"m","state":"review","version":1,"updatedAt":"now"}"""
+                "model":"m","state":"review","version":1,"updatedAt":"now","origin":"chat"}"""
             val client =
                 CodeClient { path, _ ->
                     assertNotSame(owner, Thread.currentThread())
                     val result =
                         when (path) {
                             "code/sessions" -> """{"sessions":[$task],"next":"page2"}"""
+                            "code/sessions?origin=chat" -> """{"sessions":[$task]}"""
                             "code/sessions?cursor=page2" -> """{"sessions":[${task.replace("one", "two")}]}"""
                             "code/projects" -> """{"version":1,"projects":[],"items":[]}"""
                             "code/sessions/one" -> task
@@ -35,6 +36,7 @@ class SessionReadsTest {
                 }
             val reads = SessionReads(client)
             assertEquals(listOf("one", "two"), reads.sessions().map { it.id })
+            assertEquals("one", reads.sessions("chat").single().id)
             assertEquals(1L, reads.projects().version)
             assertEquals("First", reads.detail("one").title)
             assertSame(owner, Thread.currentThread())
