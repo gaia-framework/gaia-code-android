@@ -82,6 +82,7 @@ internal fun SpeechSettings(
     server: String,
     state: SpeechState,
     actions: SpeechActions,
+    repositories: (() -> Unit)?,
     close: () -> Unit,
     disconnect: () -> Unit,
 ) {
@@ -96,6 +97,7 @@ internal fun SpeechSettings(
             Section("Account") {
                 Text(catalog?.account?.takeIf { it.isNotBlank() } ?: "Paired with GAIA", style = MaterialTheme.typography.titleMedium)
                 Caption(server.removeSuffix("/api/v1/"))
+                if (repositories != null) TextButton(repositories) { Text("GitHub repositories") }
                 GitHubSettings(server)
             }
             Section("Appearance") {

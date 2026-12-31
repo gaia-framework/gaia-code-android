@@ -83,6 +83,7 @@ import com.gaiaframework.code.android.feature.tasks.projects.Navigation
 import com.gaiaframework.code.android.feature.tasks.projects.Routines
 import com.gaiaframework.code.android.feature.tasks.projects.WorkflowDialog
 import com.gaiaframework.code.android.feature.tasks.questions.Questions
+import com.gaiaframework.code.android.feature.tasks.repositories.GitHubRepositories
 import com.gaiaframework.code.android.feature.tasks.speech.CallBar
 import com.gaiaframework.code.android.feature.tasks.speech.NewTaskConversation
 import com.gaiaframework.code.android.feature.workbench.speech.ConfirmVoiceCall
@@ -106,8 +107,10 @@ import java.time.format.FormatStyle
     }
     var settings by remember { mutableStateOf(false) }
     var voice by remember(selected?.id, selected?.targetId, selected?.host, ui.panel, ui.newTask?.targetId) { mutableStateOf(false) }
+    val voiceEnabled =
+        ui.newTask?.let { !it.textOnly && it.accessMode != "full" } ?: (selected?.chatOnly != true && selected?.accessMode != "full")
     val call: (@Composable () -> Unit)? =
-        if (speech != null && audio?.callingChoice != null && !audio.active && (ui.newTask?.accessMode ?: selected?.accessMode) != "full") {
+        if (speech != null && audio?.callingChoice != null && !audio.active && voiceEnabled) {
             {
                 Tool(Icons.Outlined.Headphones, "Voice calls") {
                     speech.stopPlayback()
@@ -181,7 +184,13 @@ import java.time.format.FormatStyle
     val destination = audio?.created
     if (speech != null && audio != null) {
         if (settings) {
-            SpeechSettings(ui.server, audio, speech, { settings = false }) {
+            val repositories: (() -> Unit)? =
+                if (ui.access?.managedRepositories == true) {
+                    { model.tasks.repositories.open(imported = true) }
+                } else {
+                    null
+                }
+            SpeechSettings(ui.server, audio, speech, repositories, { settings = false }) {
                 settings = false
                 exit = true
             }
@@ -210,6 +219,7 @@ import java.time.format.FormatStyle
             )
         }
     }
+    ui.repositories?.let { GitHubRepositories(it, ui, model.tasks) }
     if (exit) {
         val detail = "This revokes the pairing and removes local file drafts."
         Confirm("Disconnect from GAIA Code?", "$detail Server tasks will continue.", "Disconnect", { exit = false }, disconnect)
@@ -353,7 +363,7 @@ private fun WorkbenchHeader(
         }
     }
     Box(Modifier.fillMaxWidth().height(4.dp)) {
-        if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (ui.busy && ui.repositories == null) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }
 

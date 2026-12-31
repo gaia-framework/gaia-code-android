@@ -247,7 +247,7 @@ private fun TranscriptHeading(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            RepositoryIdentity(s.repository, s.branch, s.host)
+            if (s.chatOnly) Caption("Chat · No repository") else RepositoryIdentity(s.repository, s.branch, s.host)
             if (s.accessMode == "read") Caption("Read only")
             val mode =
                 when {

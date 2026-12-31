@@ -9,6 +9,7 @@ import com.gaiaframework.code.android.feature.session.validWorkspace
 /** Validate the selected target again after the Android microphone permission prompt. */
 fun WorkbenchState.voiceTask(checkout: VoiceCheckout?): VoiceTask? {
     val draft = newTask ?: return null
+    if (draft.textOnly) return null
     val catalog = access ?: return null
     val target = catalog.targets.singleOrNull { it.id == draft.targetId } ?: return null
     if (!catalog.canCreate || dirty || shell != null || draft.attempted != null || draft.allowDebug) return null

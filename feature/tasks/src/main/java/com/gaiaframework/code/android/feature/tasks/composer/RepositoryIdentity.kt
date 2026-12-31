@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
             name,
             style = if (compact) typography.labelMedium else typography.titleSmall,
             color = if (compact) color else MaterialTheme.colorScheme.onSurface,
-            maxLines = if (compact) 1 else 2,
+            maxLines = if (compact) 1 else 3,
             overflow = TextOverflow.Ellipsis,
         )
         // Keep scrolling rows aligned. A proportional font otherwise makes the same length

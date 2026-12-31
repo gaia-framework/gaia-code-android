@@ -27,6 +27,7 @@ import com.gaiaframework.code.android.feature.session.editor.ReadingPosition
 import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
 import com.gaiaframework.code.android.feature.session.media.UploadProgress
 import com.gaiaframework.code.android.feature.session.projects.LinkedTasks
+import com.gaiaframework.code.android.feature.session.projects.RepositoryBrowser
 import com.gaiaframework.code.android.feature.session.projects.SessionFilter
 import com.gaiaframework.code.android.feature.session.projects.WorkflowEditor
 import com.gaiaframework.code.android.feature.session.review.RebaseReview
@@ -67,6 +68,7 @@ data class WorkbenchState(
     val catalog: List<CodeRoutine>? = null,
     val workflow: WorkflowEditor? = null,
     val hosted: HostedCi? = null,
+    val repositories: RepositoryBrowser? = null,
     val access: CodeCapabilities? = null,
     val server: String = "",
     val pairingEnds: Instant? = null,
@@ -255,7 +257,7 @@ data class WorkbenchState(
             }
             if (interactive || dirty) add(Panel.FILES)
             if (canTerminal) add(Panel.TERMINAL)
-            if (access?.sideChat == true && selected?.state == "review") add(Panel.SIDE)
+            if (access?.sideChat == true && selected?.state == "review" && !selected.chatOnly) add(Panel.SIDE)
             if (canShell) add(Panel.LIVE)
             if (canBrowse) add(Panel.BROWSER)
         }
@@ -296,6 +298,7 @@ data class WorkbenchState(
                 guest = guest.takeIf { access == next },
                 range = range?.takeIf { selected != null && it.available(selected, next) && retainScope },
                 hosted = hosted.takeIf { access == next },
+                repositories = repositories.takeIf { next.managedRepositories },
                 catalog = catalog.takeIf { access == next },
                 workflow = workflow.takeIf { access == next && next.workflows },
                 linked = linked.takeIf { next.canReview && next.projects && next.supported && next.targets == access?.targets },

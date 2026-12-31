@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.gaiaframework.code.CHAT_TARGET
 import com.gaiaframework.code.CodeCapabilities
 import com.gaiaframework.code.CodeTarget
 import com.gaiaframework.code.android.core.designsystem.Caption
@@ -55,13 +56,29 @@ internal fun TaskRepositoryPicker(
     val target = access.targets.singleOrNull { it.id == draft.targetId }
     var expanded by rememberSaveable(draft.sheetId, draft.targetId) { mutableStateOf(false) }
     var choosing by remember(draft.sheetId, draft.targetId, enabled) { mutableStateOf(false) }
-    Text("Repository and host", style = MaterialTheme.typography.labelLarge)
+    if (draft.chatOnly && access.targets.isEmpty()) {
+        Caption("Chat without a repository.")
+        return
+    }
+    val optional = access.repositoryOptional && draft.attachTo == null
+    val canClear = optional && !draft.chatOnly && draft.attachments.isEmpty()
+    Text(if (optional) "Repository (optional)" else "Repository and host", style = MaterialTheme.typography.labelLarge)
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-        RepositoryRow(target, draft, expanded, enabled, access.targets.size, { choosing = true }) { expanded = !expanded }
+        val canChoose = enabled && (canClear || access.targets.size > 1 || target == null)
+        RepositoryRow(target, draft, expanded, enabled, canChoose, { choosing = true }) { expanded = !expanded }
         if (!expanded && target != null) BranchSummary(access, draft)
     }
     if (choosing) {
-        ChooseTarget(access.targets, draft.targetId, { choosing = false }) { id ->
+        val clear: (() -> Unit)? =
+            if (canClear) {
+                {
+                    choosing = false
+                    update(draft.copy(targetId = CHAT_TARGET))
+                }
+            } else {
+                null
+            }
+        ChooseTarget(access.targets, draft.targetId, { choosing = false }, clear) { id ->
             choosing = false
             if (id != draft.targetId) update(draft.copy(targetId = id))
         }
@@ -92,13 +109,12 @@ private fun RepositoryRow(
     draft: NewTask,
     expanded: Boolean,
     enabled: Boolean,
-    targetCount: Int,
+    canChoose: Boolean,
     choose: () -> Unit,
     toggle: () -> Unit,
 ) {
     val focus = LocalFocusManager.current
     Row(verticalAlignment = Alignment.CenterVertically) {
-        val canChoose = enabled && (targetCount > 1 || target == null)
         Row(
             Modifier
                 .weight(1f)
@@ -112,6 +128,7 @@ private fun RepositoryRow(
             Column(Modifier.weight(1f)) {
                 if (target == null) {
                     Text(CHOOSE_REPOSITORY)
+                    if (draft.chatOnly) Caption("Chat now or add a repository later.")
                 } else {
                     val base = if (expanded) null else "Base ${draft.baseBranch ?: target.branch}"
                     RepositoryIdentity(target.name, base, target.host)

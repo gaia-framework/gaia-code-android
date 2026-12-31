@@ -78,7 +78,7 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
             SessionOverview(index.groups, ui.access, status, catalog, groupChildren = recent)
         }
     LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (ui.access?.let { it.canCreate && it.targets.isNotEmpty() } == true) {
+        if (ui.access?.canStartSession == true) {
             item {
                 FilledTonalButton(
                     onClick = {
@@ -89,7 +89,14 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
                     enabled = enabled,
                 ) {
                     Icon(Icons.Outlined.Add, null)
-                    Text("New task", Modifier.padding(start = 6.dp))
+                    Text(if (ui.access?.repositoryOptional == true) "New session" else "New task", Modifier.padding(start = 6.dp))
+                }
+            }
+        }
+        if (ui.access?.managedRepositories == true && ui.access?.targets?.isEmpty() == true) {
+            item {
+                OutlinedButton({ actions.repositories.open() }, Modifier.fillMaxWidth(), enabled = enabled) {
+                    Text("Import from GitHub")
                 }
             }
         }
@@ -310,7 +317,7 @@ private fun LazyListScope.sessionRows(
             if (inline) Text(status, style = MaterialTheme.typography.labelMedium, color = color)
         }
         val repository = listOfNotNull("Pinned".takeIf { pinned }, session.repository, project).distinct().joinToString(" · ")
-        RepositoryIdentity(repository, session.branch, session.host, compact = true)
+        if (session.chatOnly) Caption("Chat") else RepositoryIdentity(repository, session.branch, session.host, compact = true)
         if (!inline) Text(status, style = MaterialTheme.typography.labelMedium, color = color)
     }
 }
@@ -327,9 +334,8 @@ private fun LazyListScope.sessionRows(
         val advice =
             when {
                 !empty -> "Try a different search or project."
-                ui.access?.let {
-                    it.canCreate && it.targets.isNotEmpty()
-                } == true -> "Start a new task to work on a repository."
+                ui.access?.repositoryOptional == true && ui.access?.canCreate == true -> "Start a chat or choose a repository."
+                ui.access?.canStartSession == true -> "Start a new task to work on a repository."
                 ui.access?.routines == true -> "Run an approved routine to start your first session."
                 else -> "Sessions shared with this account will appear here."
             }

@@ -33,7 +33,7 @@ fun CodeCapabilities?.permissionOptions(id: String?): PermissionOptions {
 val WorkbenchState.permissionOptions get() = access.permissionOptions(selected?.takeUnless { it.accessMode == "read" }?.targetId)
 
 val WorkbenchState.manualPermissions
-    get() = selected?.let { it.resumable && it.queuedPrompt == null && it.routine == null } == true
+    get() = selected?.let { !it.chatOnly && it.resumable && it.queuedPrompt == null && it.routine == null } == true
 
 /** Only a signed-in paired client can explicitly reuse a stored grant on a manual turn. */
 val WorkbenchState.savedPermissions

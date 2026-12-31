@@ -37,6 +37,8 @@ internal fun ChooseTarget(
     targets: List<CodeTarget>,
     selected: String,
     cancel: () -> Unit,
+    clear: (() -> Unit)? = null,
+    imports: (() -> Unit)? = null,
     choose: (String) -> Unit,
 ) {
     AlertDialog(
@@ -59,6 +61,10 @@ internal fun ChooseTarget(
             }
         },
         confirmButton = { TextButton(cancel) { Text("Cancel") } },
+        dismissButton = {
+            if (clear != null) TextButton(clear) { Text("Use chat only") }
+            if (imports != null) TextButton(imports) { Text("Import from GitHub") }
+        },
     )
 }
 

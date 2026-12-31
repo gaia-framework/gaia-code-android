@@ -64,19 +64,22 @@ the workspace and the saved grant.
 
 ## Open a session from the Assistant
 
-The Assistant's **Open in GAIA Code** button requires the same signing
-certificate on both Android applications. Provision matching release signing
-identities before enabling this feature in a distribution channel. The debug
-APKs can use a shared local debug certificate. For a separately signed
-release, choose **How to open in GAIA Code** in the Assistant. Pair this
-app with the same account and server, then search for the session by title.
+Install GAIA Code and pair it to the same account and server. Select **Open
+in GAIA Code** in the Assistant. Apps signed by the same key use the
+signature-protected receiver with an opaque session ID and a digest of the
+server address. The Assistant also recognizes the separately signed official
+Code app by its signing certificate and opens the session link directly
+in that package. Older APKs may only support the same-key route.
 
-The dedicated receiver checks the platform signature permission and caller.
-Only a session ID and server digest cross the app boundary. A pending handoff
-expires after three minutes in memory. The launcher ignores incoming intent
-extras. GAIA Code never accepts a server override, session token, approval
-or command through this route. It uses the server you selected, a separate
-pairing, and a fresh authorized task list and snapshot. Finish pending drafts
-or a terminal session before switching tasks from the Assistant.
+A link such as `gaia-code://session/plan_1` requests navigation only. Each
+ID has 1–128 ASCII letters, digits, underscores or hyphens. Links cannot
+choose a server, carry credentials, grant access or run a command. GAIA Code
+checks its pairing, refreshes capabilities and membership, then opens the
+current authorized snapshot. Pending requests expire after three minutes
+in memory. Finish a draft or terminal session before switching tasks.
+
+If the app is unavailable, the Assistant offers a link to the Code web
+client when your server advertises a valid HTTPS origin. Otherwise, choose
+**How to open in GAIA Code**, pair the app and find your session by title.
 
 See [Conversations](conversations.md) for queued requests, approval decisions and calls.

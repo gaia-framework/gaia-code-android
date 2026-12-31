@@ -33,6 +33,35 @@ class CodeHttpTest {
             }
         }
 
+    @Test fun promptSendsUseFreshConnectionsAndNeverReplayOnUnavailable() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.start()
+                val http = CodeHttp(server.url("/api/v1/"), "synthetic")
+                val ok =
+                    MockResponse
+                        .Builder()
+                        .code(200)
+                        .body("{}")
+                        .build()
+                server.enqueue(ok)
+                val unavailable =
+                    MockResponse
+                        .Builder()
+                        .code(503)
+                        .addHeader("Retry-After", "0")
+                        .build()
+                server.enqueue(unavailable)
+                server.enqueue(unavailable)
+                server.enqueue(ok)
+                http.exchange("code/sessions", null)
+                assertEquals(503, http.exchange("code/sessions", "{}").status)
+                assertEquals(503, http.exchange("code/sessions/demo/turns", "{}").status)
+                assertEquals(3, server.requestCount)
+                assertEquals(3, List(3) { server.takeRequest().connectionIndex }.distinct().size)
+            }
+        }
+
     @Test fun retryAfterZeroCannotResubmitATap() =
         runBlocking {
             MockWebServer().use { server ->

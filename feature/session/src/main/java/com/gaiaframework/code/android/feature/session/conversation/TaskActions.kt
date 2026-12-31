@@ -25,6 +25,7 @@ import com.gaiaframework.code.android.feature.session.media.AttachmentActions
 import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
 import com.gaiaframework.code.android.feature.session.media.ids
 import com.gaiaframework.code.android.feature.session.projects.NavigationActions
+import com.gaiaframework.code.android.feature.session.projects.RepositoryActions
 import com.gaiaframework.code.android.feature.session.projects.WorkflowActions
 import com.gaiaframework.code.android.feature.session.validWorkspace
 import com.gaiaframework.code.canInspectCi
@@ -44,6 +45,7 @@ class TaskActions internal constructor(
     val browserActivity = store.browser.activity
     val media = AttachmentActions(store)
     val workflows = WorkflowActions(store, navigation)
+    val repositories = RepositoryActions(store, navigation)
 
     /** A composition owns this cancellable read. Unrelated updates may advance the session version. */
     suspend fun activityDetail(
@@ -345,9 +347,31 @@ class TaskActions internal constructor(
     fun compose() {
         val access = store.ui.access ?: return
         if (!access.canCreate || store.ui.dirty || store.ui.busy || store.ui.shell != null) return
-        val first = access.targets.firstOrNull() ?: return
+        val id = access.initialTargetId ?: return
         val model = access.model?.takeIf { it in access.models } ?: access.models.singleOrNull()
-        store.ui = store.ui.copy(newTask = NewTask(first.id, model, accessMode = first.initialMode))
+        val mode = access.targets.singleOrNull { it.id == id }?.initialMode ?: "workspace"
+        store.ui = store.ui.copy(newTask = NewTask(id, model, accessMode = mode))
+    }
+
+    fun attach(
+        session: CodeSession,
+        targetId: String,
+    ) {
+        val ui = store.ui
+        val access = ui.access ?: return
+        if (!access.canCreate || !access.repositoryOptional || !session.chatOnly || !session.resumable || ui.selected != session) return
+        if (ui.dirty || ui.busy || ui.shell != null || ui.newTask != null || ui.attachments.isNotEmpty()) return
+        val target = access.targets.singleOrNull { it.id == targetId } ?: return
+        val next =
+            NewTask(
+                targetId,
+                access.turnModel(ui.turnModel),
+                ui.taskDraft,
+                reasoningEffort = ui.turnEffort,
+                accessMode = target.initialMode,
+                attachTo = session,
+            )
+        store.ui = ui.copy(newTask = next)
     }
 
     suspend fun branches(target: CodeTarget) = store.loadBranches(target)
@@ -357,6 +381,7 @@ class TaskActions internal constructor(
         if (ui.busy) return
         val supported = ui.access?.effortsFor(task?.resolvedModel(ui.access)).orEmpty()
         val effort = task?.reasoningEffort?.takeIf { task.model == ui.newTask?.model && it in supported }
+        if (task != null && task.attachTo != ui.newTask?.attachTo) return
         val sameTarget = task?.targetId == ui.newTask?.targetId
         val target = ui.access?.targets?.singleOrNull { it.id == task?.targetId }
         val mode = if (sameTarget) task?.accessMode else target?.initialMode
@@ -373,7 +398,7 @@ class TaskActions internal constructor(
             task?.copy(
                 reasoningEffort = effort,
                 permissions = permissions,
-                delegation = task.delegation?.takeUnless { mode == "read" },
+                delegation = task.delegation?.takeUnless { mode == "read" || task.textOnly },
                 agentWorkspace = workspace,
                 branchName = if (sameTarget) task.branchName else "",
                 accessMode = mode ?: "workspace",
@@ -457,34 +482,51 @@ class TaskActions internal constructor(
         val draft = store.ui.newTask ?: return
         val access = store.ui.access ?: return
 
-        if (!access.canCreate || access.targets.none { it.id == draft.targetId } || store.ui.dirty || store.ui.shell != null) return
+        if (!access.canCreate || store.ui.dirty || store.ui.shell != null) return
         if (draft.prompt.isBlank() || draft.model != null && draft.model !in access.models) return
+        if (draft.attachTo != null && !draft.canAttach()) return
         if (!draft.canStartWith(access)) return
 
         store.once {
             if (!media.prepare(draft.attachments, draft.resolvedModel(access))) return@once
-            val command =
-                draft.retry ?: CodeCommand.Start(
-                    draft.targetId,
-                    draft.prompt.trim(),
-                    draft.model,
-                    draft.allowDebug,
-                    draft.reasoningEffort,
-                    draft.permissions.takeIf { it.enabled },
-                    draft.attachments.ids,
-                    draft.delegation,
-                    draft.agentEdits,
-                    draft.agentWorkspace,
-                    branchName = draft.requestedBranch,
-                    accessMode = draft.requestedAccess,
-                    baseBranch = draft.baseBranch,
-                    additionalTargetIds = draft.additionalTargetIds,
-                )
-
+            val command = draft.retry ?: draft.command()
             store.ui = store.ui.copy(newTask = draft.copy(attempted = command))
             val result = service.sessions.submit(command)
-            if (store.api === service) selectCreated(result)
+            if (store.api !== service) return@once
+            if (draft.attachTo != null) {
+                if (!draft.canAttach() || result.id != draft.attachTo.id || result.targetId != draft.targetId) throw CodeFailure(409)
+                store.ui = store.ui.copy(taskDraft = "")
+                store.select(result)
+            } else {
+                selectCreated(result)
+            }
         }
+    }
+
+    private fun NewTask.canAttach() =
+        attachTo?.let { it == store.ui.selected && it.chatOnly && it.resumable && prompt.trim().length <= FOLLOW_UP_LIMIT } == true
+
+    private fun NewTask.command(): CodeCommand {
+        val session = attachTo
+        if (session != null) {
+            return CodeCommand.Turn(session, prompt.trim(), model, reasoningEffort = reasoningEffort, attach = selection())
+        }
+        return CodeCommand.Start(
+            targetId,
+            prompt.trim(),
+            model,
+            allowDebug,
+            reasoningEffort,
+            permissions.takeIf { it.enabled },
+            attachments.ids,
+            delegation,
+            agentEdits,
+            agentWorkspace,
+            branchName = requestedBranch,
+            accessMode = requestedAccess,
+            baseBranch = baseBranch,
+            additionalTargetIds = additionalTargetIds,
+        )
     }
 
     fun steer(

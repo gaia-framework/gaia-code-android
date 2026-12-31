@@ -26,6 +26,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -333,10 +334,47 @@ private fun ComposerInput(
     call: (@Composable () -> Unit)?,
     inputs: Set<String>,
 ) {
-    val attachable = (session.canQueue || session.resumable) && ui.access?.mediaInputs?.isNotEmpty() == true
+    if (session.chatOnly) ChatRepository(session, ui, model)
+    val attachable = !session.chatOnly && (session.canQueue || session.resumable) && ui.access?.mediaInputs?.isNotEmpty() == true
     val upload = ui.upload.takeIf { ui.newTask == null }
     AttachmentField(model.media, attachable, inputs, ui.attachments, !ui.busy, upload) { attach ->
         FollowUpField(editor, session, ui, call, attach) { model.editFollowUp(session, editor.deferredQuestionId, it) }
+    }
+}
+
+@Composable
+private fun ChatRepository(
+    session: CodeSession,
+    ui: WorkbenchState,
+    model: TaskActions,
+) {
+    val access = ui.access ?: return
+    if (!session.resumable || !access.canCreate || !access.repositoryOptional) return
+    if (access.targets.isEmpty() && !access.managedRepositories) return
+    var choosing by remember(session.id, session.version) { mutableStateOf(false) }
+    val suggestion = access.targets.singleOrNull { it.id == session.suggestedTargetId }
+    val imports: (() -> Unit)? =
+        if (access.managedRepositories) {
+            {
+                choosing = false
+                model.repositories.open()
+            }
+        } else {
+            null
+        }
+    if (access.targets.isEmpty() && imports != null) {
+        TextButton(imports, enabled = !ui.busy) { Text("Import from GitHub") }
+        return
+    }
+    TextButton({ choosing = true }, enabled = !ui.busy) {
+        Text("Choose repository")
+    }
+    if (choosing) {
+        val targets = if (suggestion == null) access.targets else listOf(suggestion) + (access.targets - suggestion)
+        ChooseTarget(targets, "", { choosing = false }, imports = imports) {
+            choosing = false
+            model.attach(session, it)
+        }
     }
 }
 

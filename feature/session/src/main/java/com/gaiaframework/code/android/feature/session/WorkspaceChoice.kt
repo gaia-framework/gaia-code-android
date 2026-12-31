@@ -61,6 +61,11 @@ fun CodeCapabilities.relatedTo(target: CodeTarget): List<CodeTarget> {
 
 /** Never widen an explicit selection when a device disconnects or the host's grants change. */
 fun NewTask.validWorkspace(access: CodeCapabilities): Boolean {
+    if (textOnly && (!access.repositoryOptional || allowDebug || permissions.enabled || delegation != null || agentEdits)) return false
+    if (textOnly && attachments.isNotEmpty()) return false
+    if (chatOnly) {
+        return attachTo == null && requestedBranch == null && requestedAccess == null && baseBranch == null && additionalTargetIds == null
+    }
     val target = access.targets.singleOrNull { it.id == targetId } ?: return false
     val offered = branchOptions?.takeIf { it.target == target }?.names ?: target.startingBranches
     if (accessMode !in target.taskModes || baseBranch != null && baseBranch !in offered) return false
