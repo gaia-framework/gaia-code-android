@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -62,6 +63,7 @@ class HunkUiTest {
         }
 
         fun click(label: String) = compose.onNodeWithText(label).performScrollTo().performClick()
+        compose.onAllNodesWithText("100\n", substring = true).assertCountEquals(1)
         click("Diff options")
         click("Side by side")
         click("Hide whitespace-only edits")
@@ -109,6 +111,7 @@ class HunkUiTest {
         compose.onNodeWithText("Filter changed files").performTextInput("TWO")
         compose.onNodeWithText("Expand all").performScrollTo().performClick()
         compose.onNodeWithText("Clear filter").performScrollTo().performClick()
+        compose.onNodeWithText("Filter changed files").assertIsNotFocused()
         compose.onNodeWithContentDescription("Expand file").assertExists()
         compose.onNodeWithContentDescription("Fold file").assertExists()
     }

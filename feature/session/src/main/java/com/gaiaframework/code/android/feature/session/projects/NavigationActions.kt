@@ -6,6 +6,7 @@ import com.gaiaframework.code.CodeHandoff
 import com.gaiaframework.code.CodeProjects
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ProjectChange
+import com.gaiaframework.code.RelatedTask
 import com.gaiaframework.code.SessionBrowser
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.feature.session.Panel
@@ -23,17 +24,32 @@ class NavigationActions internal constructor(
     private val store: SessionStore,
     private val editor: EditorActions,
 ) {
+    private var listRead = 0L
+
     fun dismiss() {
         store.ui = store.ui.copy(error = null)
     }
 
     fun filter(browser: SessionBrowser) {
-        store.ui = store.ui.copy(browser = browser)
+        val ui = store.ui
+        store.ui =
+            ui.copy(
+                browser = browser,
+                sessionFilter = if (browser.archived != ui.browser.archived) SessionFilter.ALL else ui.sessionFilter,
+            )
+    }
+
+    fun filterStatus(filter: SessionFilter) {
+        store.ui = store.ui.copy(sessionFilter = filter)
     }
 
     private suspend fun loadList(service: WorkspaceRepository) {
+        val read = ++listRead
+        val owner = store.generation
         val list = service.sessions.sessions()
+        if (owner != store.generation || store.api !== service || listRead != read) return
         val projects = if (store.ui.access?.projects == true) service.sessions.projects() else null
+        if (owner != store.generation || store.api !== service || listRead != read) return
         val updated = store.ui.copy(sessions = list, projects = projects)
         val linked =
             updated.linked?.takeIf { pair ->
@@ -44,7 +60,18 @@ class NavigationActions internal constructor(
                     task == null || row.targetId == task.targetId
                 }
             }
-        store.ui = updated.copy(linked = linked, reconnecting = false)
+        store.ui = updated.copy(linked = linked, reconnecting = false, sidebarStale = false)
+    }
+
+    internal suspend fun reloadRepositories(
+        service: WorkspaceRepository,
+        removedTarget: String? = null,
+    ) {
+        val owner = store.generation
+        val access = service.sessions.capabilities()
+        if (owner != store.generation || store.api !== service || !retainAccess(access, removedTarget)) return
+        store.ui = store.ui.withAccess(access)
+        loadList(service)
     }
 
     fun openHandoff(route: CodeHandoff) {
@@ -53,20 +80,38 @@ class NavigationActions internal constructor(
             store.ui = store.ui.copy(error = "Connect to the same GAIA server to open this session.")
             return
         }
+        openSessionLink(route.sessionId)
+    }
+
+    fun openSessionLink(sessionId: String) {
+        if (CodeHandoff.link(sessionId) == null || store.ui.busy || store.ui.access == null) return
         if (!store.ui.canStartRoutine ||
             store.ui.linked != null ||
             store.ui.newTask != null ||
             store.ui.question.isNotBlank() ||
             store.ui.line.isNotBlank() ||
+            store.ui.attachments.isNotEmpty() ||
             store.ui.restore != null
         ) {
             store.ui = store.ui.copy(error = "Finish your draft, review or terminal session before reopening from GAIA.")
             return
         }
-        reconcile(route.sessionId)
+        reconcile(sessionId)
     }
 
-    fun refresh() = reconcile(null)
+    fun refresh() = reconcile(null, foreground = store.ui.selected == null)
+
+    fun openRelated(
+        parentId: String,
+        child: RelatedTask,
+        destination: Panel = Panel.TASK,
+    ) {
+        val ui = store.ui
+        val parent = ui.selected ?: return
+        if (!ui.canOpenRelated || parent.id != parentId || parent.relatedTasks.singleOrNull { it.id == child.id } != child) return
+        if (destination !in setOf(Panel.TASK, Panel.CHANGES, Panel.CHECKS)) return
+        reconcile(child.id, related = child, destination = destination)
+    }
 
     /** Open only the task returned for this draft and preserve typed instructions for manual review. */
     fun openVoiceTask(id: String) {
@@ -84,6 +129,8 @@ class NavigationActions internal constructor(
     internal fun reconcile(
         requested: String?,
         foreground: Boolean = false,
+        related: RelatedTask? = null,
+        destination: Panel = Panel.TASK,
     ) {
         val service = store.api ?: return
         store.once(onFailure = if (foreground) ::readFailed else store::handle) {
@@ -91,7 +138,14 @@ class NavigationActions internal constructor(
             if (store.api !== service || !retainAccess(access)) return@once
             store.ui = store.ui.withAccess(access)
             loadList(service)
-            if (requested == null) refreshSelection(service) else openRequested(service, access, requested)
+            if (requested == null) refreshSelection(service) else openRequested(service, access, requested, related)
+            if (related != null &&
+                store.api === service &&
+                store.ui.selected?.id == related.id &&
+                destination in store.ui.panels
+            ) {
+                store.ui = store.ui.copy(panel = destination)
+            }
         }
     }
 
@@ -99,6 +153,7 @@ class NavigationActions internal constructor(
         service: WorkspaceRepository,
         access: CodeCapabilities,
         requested: String,
+        related: RelatedTask?,
     ) {
         val entry = store.ui.sessions.singleOrNull { it.id == requested }
         if (entry == null || access.archive && store.ui.projects?.archived(entry) == true) {
@@ -106,8 +161,10 @@ class NavigationActions internal constructor(
             store.ui = store.ui.copy(error = "This session is unavailable for the connected account.")
             return
         }
+        if (related != null && (!access.canReview || entry.targetId != related.targetId)) throw CodeFailure(409)
         val detail = service.sessions.detail(requested)
-        if (detail.version < entry.version) throw CodeFailure(409)
+        if (detail.id != requested || detail.version < entry.version || detail.targetId != entry.targetId) throw CodeFailure(409)
+        if (related != null && (detail.targetId != related.targetId || detail.version < related.version)) throw CodeFailure(409)
         if (detail.id == store.ui.selected?.id) {
             store.update(detail)
             store.ui = store.ui.copy(panel = Panel.TASK)
@@ -207,15 +264,22 @@ class NavigationActions internal constructor(
 
     private suspend fun pollAccess(service: WorkspaceRepository) {
         val before = store.ui
+        val generation = store.generation
         try {
             val access = service.sessions.capabilities()
-            if (store.api !== service || !retainAccess(access) || before !== store.ui) return
+            if (generation != store.generation || store.api !== service || !retainAccess(access) || !canRefresh(before)) return
             refreshSessions(service, before)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val revoked = (e as? CodeFailure)?.status in setOf(401, 403)
-            if (store.api === service && (revoked || store.ui.error == null && !store.ui.busy)) readFailed(e)
+            val current = store.ui
+            if (generation == store.generation &&
+                store.api === service &&
+                (revoked || current.error == null && !current.busy)
+            ) {
+                readFailed(e)
+            }
         }
     }
 
@@ -223,13 +287,66 @@ class NavigationActions internal constructor(
         service: WorkspaceRepository,
         before: WorkbenchState,
     ) {
-        val needsList = before.reconnecting || before.sessions.any { it.active || it.question != null || it.approval != null }
+        val needsList = before.reconnecting || before.sessions.any { it.needsUpdates }
         if (before.selected == null && before.error == null && needsList) {
-            val list = service.sessions.sessions()
-            if (store.api === service && before === store.ui) store.ui = before.copy(sessions = list, reconnecting = false)
+            refreshSummaries(service, before)
         } else if (before.reconnecting) {
-            store.ui = before.copy(reconnecting = false)
+            store.ui = store.ui.copy(reconnecting = false)
         }
+    }
+
+    /** One paged list refresh for the visible sidebar, never a detail request per background task. */
+    suspend fun pollSidebar() {
+        val service = store.api ?: return
+        val before = store.ui
+        val selected = before.selected ?: return
+        if (before.busy || before.error != null || before.sessions.none { it.id != selected.id && it.needsUpdates }) return
+        val generation = store.generation
+        try {
+            refreshSummaries(service, before)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (generation != store.generation || store.api !== service) return
+            if ((e as? CodeFailure)?.status in setOf(401, 403)) {
+                store.handle(e)
+            } else if (canRefresh(before)) {
+                store.ui = store.ui.copy(sidebarStale = true)
+            }
+        }
+    }
+
+    private fun canRefresh(before: WorkbenchState): Boolean {
+        val current = store.ui
+        return !current.busy &&
+            current.selected?.id == before.selected?.id &&
+            current.access == before.access &&
+            current.projects == before.projects &&
+            current.error == before.error
+    }
+
+    private suspend fun refreshSummaries(
+        service: WorkspaceRepository,
+        before: WorkbenchState,
+    ) {
+        val generation = store.generation
+        val read = ++listRead
+        val list = service.sessions.sessions()
+        if (read != listRead || generation != store.generation || store.api !== service || !canRefresh(before)) return
+        val current = store.ui
+        val selected = current.selected
+        val sessions = current.sessions.refreshSummaries(list, selected?.id)
+        if (selected != null && sessions.none { it.id == selected.id && it.host == selected.host && it.targetId == selected.targetId }) {
+            store.clearSelection()
+            store.ui = store.ui.copy(sessions = sessions, error = "This session is unavailable for the connected account.")
+            return
+        }
+        store.ui =
+            current.copy(
+                sessions = sessions,
+                reconnecting = current.selected != null && current.reconnecting,
+                sidebarStale = false,
+            )
     }
 
     private suspend fun pollSelected(
@@ -279,18 +396,30 @@ class NavigationActions internal constructor(
         val next = service.sessions.detail(selected.id)
         val verification = service.sessions.checkout(next, store.ui.access)
         if (!valid() || next.version < selected.version) return
-        store.applySnapshot(next, verification)
+        store.applySnapshot(next, verification, passive = true)
         if (next.version > selected.version && store.ui.panel == Panel.FILES && store.ui.interactive && !store.ui.dirty) {
             editor.panel(Panel.FILES)
         }
     }
 
     /** A passive refresh must invalidate retained workspace data just like a foreground reload. */
-    private fun retainAccess(next: CodeCapabilities): Boolean {
+    private fun retainAccess(
+        next: CodeCapabilities,
+        removedTarget: String? = null,
+    ): Boolean {
         val previous = store.ui.access
+        // The server derives interactive from the remaining targets. Only the acknowledged removal
+        // of the last interactive import can explain that change without a pairing downgrade.
+        val removedLast =
+            removedTarget != null &&
+                previous?.managedRepositories == true &&
+                next.managedRepositories &&
+                previous.targets.singleOrNull { it.interactive }?.id == removedTarget &&
+                next.targets.none { it.interactive || it.id == removedTarget }
+        val lostAccess = previous?.interactive == true && !next.interactive && !removedLast
         when {
             !next.supported -> store.clear(RECONNECT)
-            previous?.interactive == true && !next.interactive || previous?.canReview == true && !next.canReview ->
+            lostAccess || previous?.canReview == true && !next.canReview ->
                 store.clear("Access changed. Connect again to continue.")
             else -> return true
         }

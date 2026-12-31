@@ -185,12 +185,16 @@ class NavigationTest : WorkbenchFixture() {
             model.pairing.signIn(backend, server, null)
             requests.clear()
             model.navigation.openHandoff(route("https://other.invalid/api/v1/"))
+            model.navigation.openSessionLink("demo?server=other")
             assertTrue(requests.isEmpty())
             model.navigation.openHandoff(route(server))
             assertNull(model.state.value.selected)
             assertEquals(listOf("code/capabilities", "code/sessions"), requests)
+            requests.clear()
+            model.navigation.openSessionLink("unknown")
+            assertEquals(listOf("code/capabilities", "code/sessions"), requests)
             listed = true
-            model.navigation.openHandoff(route(server))
+            model.navigation.openSessionLink("demo")
             assertEquals(
                 "demo",
                 model.state.value.selected
@@ -199,6 +203,7 @@ class NavigationTest : WorkbenchFixture() {
             assertEquals("code/sessions/demo", requests.last())
             model.tasks.draft("Preserve this")
             requests.clear()
+            model.navigation.openSessionLink("other")
             model.navigation.openHandoff(route(server, "other"))
             assertEquals("Preserve this", model.state.value.taskDraft)
             assertTrue(requests.isEmpty())

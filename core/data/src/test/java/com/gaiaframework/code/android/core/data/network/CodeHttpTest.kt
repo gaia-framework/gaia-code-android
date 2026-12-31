@@ -7,6 +7,61 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CodeHttpTest {
+    @Test fun expiredConnectionsCanRetryOnlyWorkspaceReads() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.start()
+                val http = CodeHttp(server.url("/api/v1/"), "synthetic")
+                val timedOut = MockResponse.Builder().code(408).build()
+                val success =
+                    MockResponse
+                        .Builder()
+                        .code(200)
+                        .body("{}")
+                        .build()
+                for (path in listOf("code/capabilities", "code/projects", "code/sessions?cursor=two", "code/sessions/demo")) {
+                    server.enqueue(timedOut)
+                    server.enqueue(success)
+                    assertEquals(200, http.exchange(path, null).status)
+                }
+                server.enqueue(timedOut)
+                server.enqueue(timedOut)
+                server.enqueue(success)
+                assertEquals(408, http.exchange("code/sessions/demo/shell", null).status)
+                assertEquals(408, http.exchange("code/sessions", "{}").status)
+                assertEquals(10, server.requestCount)
+            }
+        }
+
+    @Test fun promptSendsUseFreshConnectionsAndNeverReplayOnUnavailable() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.start()
+                val http = CodeHttp(server.url("/api/v1/"), "synthetic")
+                val ok =
+                    MockResponse
+                        .Builder()
+                        .code(200)
+                        .body("{}")
+                        .build()
+                server.enqueue(ok)
+                val unavailable =
+                    MockResponse
+                        .Builder()
+                        .code(503)
+                        .addHeader("Retry-After", "0")
+                        .build()
+                server.enqueue(unavailable)
+                server.enqueue(unavailable)
+                server.enqueue(ok)
+                http.exchange("code/sessions", null)
+                assertEquals(503, http.exchange("code/sessions", "{}").status)
+                assertEquals(503, http.exchange("code/sessions/demo/turns", "{}").status)
+                assertEquals(3, server.requestCount)
+                assertEquals(3, List(3) { server.takeRequest().connectionIndex }.distinct().size)
+            }
+        }
+
     @Test fun retryAfterZeroCannotResubmitATap() =
         runBlocking {
             MockWebServer().use { server ->

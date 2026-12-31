@@ -17,6 +17,8 @@ object HttpConnections : WorkspaceConnections {
         val workspace = HttpWorkspace(CodeHttp(endpoint(server), grant?.token))
         return object : WorkspaceRepository by workspace {
             override val sessions = SessionReads(workspace.sessions)
+
+            override suspend fun speechAvailability() = withContext(Dispatchers.Default) { workspace.speechAvailability() }
         }
     }
 }
@@ -26,6 +28,8 @@ internal class SessionReads(
     private val client: CodeSessions,
 ) : CodeSessions by client {
     override suspend fun sessions() = withContext(Dispatchers.Default) { client.sessions() }
+
+    override suspend fun sessions(origin: String) = withContext(Dispatchers.Default) { client.sessions(origin) }
 
     override suspend fun projects() = withContext(Dispatchers.Default) { client.projects() }
 

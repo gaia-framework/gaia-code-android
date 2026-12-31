@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -40,6 +41,27 @@ private val network by lazy {
         .readTimeout(150, TimeUnit.SECONDS)
         .callTimeout(155, TimeUnit.SECONDS)
         .build()
+}
+
+// An idle connection can close while the task list is open. Let OkHttp recover reads on a
+// fresh connection, sharing the pool and timeouts. Commands always use the single-send client.
+private val snapshots by lazy { network.newBuilder().retryOnConnectionFailure(true).build() }
+
+// Typing a prompt or confirming an import can outlast an idle connection. Keep these commands off the read pool
+// without enabling an automatic replay of a task if the server lost the response.
+private val submissions by lazy {
+    network.newBuilder().connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).build()
+}
+
+private fun Request.isWorkspaceSnapshot(): Boolean {
+    if (method != "GET") return false
+    val path = url.encodedPath.removePrefix("/api/v1/code/")
+    return path == "capabilities" ||
+        path == "projects" ||
+        path == "github/repositories" ||
+        path == "sessions" ||
+        path.startsWith("sessions/") &&
+        '/' !in path.substringAfter('/')
 }
 
 // OkHttp can follow HTTP 503 + Retry-After: 0 even when connection retries are off.
@@ -115,17 +137,33 @@ class CodeHttp(
             }.build()
     }
 
+    private fun prepareCall(
+        relativePath: String,
+        jsonBody: String?,
+    ): Call {
+        val request = request(relativePath, jsonBody)
+        val client =
+            when {
+                request.isWorkspaceSnapshot() -> snapshots
+                jsonBody != null &&
+                    (relativePath == "code/sessions" || relativePath == "code/github/repositories" || relativePath.endsWith("/turns")) ->
+                    submissions
+                else -> network
+            }
+        val call = client.newCall(request)
+        if (jsonBody != null && relativePath.startsWith("code/sessions/") && relativePath.endsWith("/stop")) {
+            // Make room for a status read before the caller releases its short Stop deadline.
+            call.timeout().timeout(8, TimeUnit.SECONDS)
+        }
+        return call
+    }
+
     override suspend fun exchange(
         relativePath: String,
         jsonBody: String?,
     ): CodeReply {
-        val req = request(relativePath, jsonBody)
+        val call = prepareCall(relativePath, jsonBody)
         return suspendCancellableCoroutine { c ->
-            val call = network.newCall(req)
-            if (jsonBody != null && relativePath.startsWith("code/sessions/") && relativePath.endsWith("/stop")) {
-                // Make room for a status read before the caller releases its short Stop deadline.
-                call.timeout().timeout(8, TimeUnit.SECONDS)
-            }
             c.invokeOnCancellation { call.cancel() }
             call.enqueue(
                 object : Callback {

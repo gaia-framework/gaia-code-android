@@ -2,6 +2,38 @@
 
 [Pair your device](connection.md) and open a task. Changing the model, granting tool access and approving a pending operation are distinct actions.
 
+## Start with a chat
+
+On servers offering optional repositories, tap **New session**, enter a
+message and tap **Start chat**. This uses text only. There is no checkout
+or check status. Choose a repository first if you want to start with code.
+
+In a chat, **Choose repository** lets you select an approved repository
+and host. Review the starting branch, task branch and workspace access.
+Enter instructions and tap **Attach and send** to continue the same
+conversation with that checkout. Suggestions never attach automatically.
+Cancel to keep chatting. After attaching, start another session to switch
+repositories. Servers requiring a repository keep the **New task** flow.
+
+## Import a GitHub repository
+
+On servers that allow imports, choose **New session → Import from GitHub**.
+If the list is empty, you can also start from **Import from GitHub** on
+the sessions screen. Connect GitHub in GAIA Assistant and reload the
+list if prompted. Search by owner or repository name and review the
+visibility and default branch before you confirm **Import**.
+
+GAIA copies the repository to your server for Managed Docker. Tap **Use**
+from the imported list in a new session to select it. Review the starting
+branch and workspace access before sending. Importing alone does not start
+a task, grant full access, or publish changes.
+
+Open **Settings → GitHub repositories → Imported** to manage these copies.
+**Refresh** updates the source for new tasks and leaves existing checkouts
+unchanged. Finish active tasks and close the repository before choosing
+**Remove**. Removing the import makes its sessions unavailable in GAIA.
+It leaves the GitHub repository intact.
+
 ## Models and attachments
 
 Tap the model on a new task, follow-up, queued request or linked handoff.
@@ -73,7 +105,11 @@ Answering a question never grants approval.
 
 ## Answer questions
 
-When GAIA asks a question, choose an option or write an answer in the task.
+When GAIA asks a question, choose an option or type in **Your reply**.
+Review your answer before tapping the up arrow to send it. The note below
+the field explains what happens if the task finishes before you reply.
+At larger font sizes or in narrow windows, **Skip** and the send button move
+below the field to leave room for your answer.
 Use the expand icon to read a long question and all its choices in one scrollable
 view. In a short window, **Open question** goes straight to this view. Closing
 it leaves your draft intact and makes no approval decision.

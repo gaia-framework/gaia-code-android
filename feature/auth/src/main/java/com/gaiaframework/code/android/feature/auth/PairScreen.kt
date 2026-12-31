@@ -28,8 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -82,22 +84,18 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
                 )
             }
             if (ui.canRetryPairing) {
-                Text(ui.error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                ConnectionError(ui.error.orEmpty())
                 Text(ui.server, style = MaterialTheme.typography.bodySmall)
                 Button(retry, enabled = !ui.busy) { Text("Retry saved connection") }
                 TextButton(forget, enabled = !ui.busy) { Text("Forget saved connection") }
             }
             if (openingTask) Text("Connect to the same GAIA server and account to open the requested session.")
-            Text(
-                "Get a one-time code from GAIA Assistant. On Android, open More → Code → Pair. " +
-                    "On the web, open Code → Devices → Pair GAIA Code.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            PairingInstructions()
             OutlinedTextField(
                 server,
                 changeServer,
                 Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
                 singleLine = true,
                 enabled = !ui.busy,
                 label = {
@@ -108,10 +106,9 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
             )
             OutlinedTextField(
                 code,
-                {
-                    code = it
-                },
+                { code = it },
                 Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
                 singleLine = true,
                 enabled = !ui.busy,
                 label = {
@@ -141,10 +138,24 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            if (!ui.canRetryPairing) ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (!ui.canRetryPairing) ui.error?.let { ConnectionError(it) }
             Button(::submit, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = canConnect) {
                 Text(if (ui.busy) "Connecting…" else "Connect")
             }
         }
     }
+}
+
+@Composable private fun PairingInstructions() {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Get a one-time code in GAIA Assistant", style = MaterialTheme.typography.titleSmall)
+        val color = MaterialTheme.colorScheme.onSurfaceVariant
+        val style = MaterialTheme.typography.bodyMedium
+        Text("Android · More → Code → Pair", color = color, style = style)
+        Text("Web · Code → Devices → Pair GAIA Code", color = color, style = style)
+    }
+}
+
+@Composable private fun ConnectionError(message: String) {
+    Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
 }

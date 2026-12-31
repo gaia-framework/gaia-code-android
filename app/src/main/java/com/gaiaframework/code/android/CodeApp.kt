@@ -11,7 +11,8 @@ import com.gaiaframework.code.android.feature.auth.PairScreen
 import com.gaiaframework.code.android.feature.auth.PairingViewModel
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.workbench.Workbench
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun CodeApp(
@@ -22,13 +23,16 @@ internal fun CodeApp(
     val hint by PendingHandoff.inbox.collectAsStateWithLifecycle()
 
     LaunchedEffect(model) { pairing.initialize(model.pairing, hint != null) }
-    LaunchedEffect(hint, ui.access, ui.busy) {
+    LaunchedEffect(hint, model) {
         val request = hint ?: return@LaunchedEffect
-        if (ui.access == null || ui.busy) {
-            delay(request.remaining.coerceAtLeast(0))
-            PendingHandoff.inbox.compareAndSet(request, null)
-        } else if (PendingHandoff.inbox.compareAndSet(request, null) && request.remaining > 0) {
-            model.navigation.openHandoff(request.route)
+        // ON_RESUME can start a refresh before Compose has observed its busy state.
+        val available = withTimeoutOrNull(request.remaining) { model.state.first { it.access != null && !it.busy } }
+        if (PendingHandoff.inbox.compareAndSet(request, null) && available != null && request.remaining > 0) {
+            if (request.route == null) {
+                model.navigation.openSessionLink(request.sessionId)
+            } else {
+                model.navigation.openHandoff(request.route)
+            }
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.pairing.foreground() }

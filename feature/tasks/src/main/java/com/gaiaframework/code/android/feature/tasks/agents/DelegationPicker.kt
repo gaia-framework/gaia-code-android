@@ -52,7 +52,10 @@ internal fun DelegationPicker(
     val modes = listOf(null, "standard", "team").filter(access::supportsDelegation)
     if (modes.size == 1 && selected == null) return
 
-    val spaces = listOf("shared", "isolated", null).filter { access.supportsAgentWorkspace(selected, draft.targetId, it) }
+    val spaces =
+        listOf("shared", "isolated", null).filter {
+            (it == null || draft.accessMode != "read") && access.supportsAgentWorkspace(selected, draft.targetId, it)
+        }
     val canChoose = spaces.size > 1 || draft.agentEdits
     val title =
         if (canChoose) {

@@ -46,6 +46,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -53,7 +55,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.gaiaframework.code.Clarification
 import com.gaiaframework.code.CodeTurn
 import com.gaiaframework.code.RunActivity
 import com.gaiaframework.code.RunEntry
@@ -71,6 +75,8 @@ import com.gaiaframework.code.android.feature.tasks.media.SavedFiles
     turn: CodeTurn,
     taskId: String,
     working: Boolean,
+    state: String?,
+    pullRequests: Set<String>,
     model: TaskActions,
     canOpenFile: Boolean,
     index: Int,
@@ -91,21 +97,20 @@ import com.gaiaframework.code.android.feature.tasks.media.SavedFiles
             Prompt(turn.prompt)
         }
         SavedFiles(taskId, turn.attachments, model.media, pending = working)
-        val run = turn.activity
+        val run = remember(turn.activity, state) { turn.activity?.forDisplay(state) }
         if (run != null) {
             ActivitySummary(run, turn, working && run.status == "running" && run.finishedAt == null, model, canOpenFile)
-        }
-        turn.clarifications.forEach { reply ->
-            Text(reply.question, style = MaterialTheme.typography.titleSmall)
-            val answer = reply.answer
-            if (answer == null) Caption("Skipped") else Prompt(answer)
+        } else if (turn.clarifications.isNotEmpty()) {
+            var expanded by rememberSaveable(taskId, index) { mutableStateOf(false) }
+            Disclosure("Questions", expanded, true, Modifier.fillMaxWidth(), { expanded = !expanded })
+            if (expanded) AnsweredQuestions(turn.clarifications, null)
         }
         guidance.forEach { message ->
             key(message.id) { Guidance(message, showActions, enabled, recover) }
         }
         if (turn.summary.isNotBlank()) {
             Column {
-                SelectionContainer { AnswerText(turn.summary, MaterialTheme.typography.bodyLarge) }
+                SelectionContainer { AnswerText(turn.summary, MaterialTheme.typography.bodyLarge, pullRequests) }
                 if (!working) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CopyText("Copy answer", turn.summary)
@@ -118,6 +123,37 @@ import com.gaiaframework.code.android.feature.tasks.media.SavedFiles
         }
         run?.entries?.lastOrNull { it.kind == "compaction" }?.let {
             CompactionMarker(it.text)
+        }
+    }
+}
+
+@Composable
+private fun AnsweredQuestions(
+    replies: List<Clarification>,
+    at: String?,
+) {
+    val colors = MaterialTheme.colorScheme
+    val rail =
+        Modifier.drawBehind {
+            val stroke = 2.dp.toPx()
+            val x = if (layoutDirection == LayoutDirection.Ltr) stroke / 2 else size.width - stroke / 2
+            drawLine(colors.outlineVariant, Offset(x, 0f), Offset(x, size.height), strokeWidth = stroke)
+        }
+    TimedActivityRow(at, rail) {
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                replies.forEach { reply ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(reply.question, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        val answer = reply.answer
+                        if (answer == null) {
+                            Caption("Skipped")
+                        } else {
+                            Text(answer, color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -232,7 +268,7 @@ private fun DraftAction(
     var expanded by rememberSaveable(run.id) { mutableStateOf(false) }
     var reasoning by rememberSaveable(run.id) { mutableStateOf(false) }
     val collapsed = rememberCollapsedSummaries(run.id)
-    val steps = remember(run.entries) { run.entries.activityBlocks() }
+    val steps = remember(run.entries, turn.clarifications, run.omitted) { run.entries.activityBlocks(turn.clarifications, run.omitted) }
     val count = remember(steps) { steps.count { it.reasoning } }
     val showSteps =
         remember(steps, run.omitted) {
@@ -250,11 +286,14 @@ private fun DraftAction(
         }
         if (expanded && run.omitted > 0) Caption("${run.omitted} earlier updates omitted")
         val visible = remember(steps, expanded, reasoning, active) { steps.visibleBlocks(expanded, reasoning, active) }
-        ActivityItems(visible, { index, step -> step.first.id ?: "step-$index" }) { _, block ->
+        ActivityItems(visible, { index, step -> step.first?.id ?: "step-$index" }) { _, block ->
+            val entry = block.first
             when {
-                block.reasoning -> ReasoningSummary(block.first, block.summaryNumber, count, collapsed)
+                block.replies.isNotEmpty() -> AnsweredQuestions(block.replies, entry?.at)
+                entry == null -> Unit
+                block.reasoning -> ReasoningSummary(entry, block.summaryNumber, count, collapsed)
                 block.tools -> ToolGroup(run.id, block, actions, canOpenFile)
-                else -> Step(block.first, compact = !expanded)
+                else -> Step(entry, compact = !expanded)
             }
         }
     }
@@ -311,18 +350,43 @@ private fun DraftAction(
     )
 }
 
+@Composable private fun TimedActivityRow(
+    at: String?,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val row =
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .then(modifier)
+            .padding(horizontal = 8.dp)
+    if (at.isNullOrBlank() || LocalDensity.current.fontScale > 1.25f) {
+        Column(row, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (!at.isNullOrBlank()) Caption(shortTime(at))
+            content()
+        }
+    } else {
+        Row(row, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                shortTime(at),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.widthIn(min = 64.dp).padding(top = 3.dp),
+            )
+            Box(Modifier.weight(1f)) { content() }
+        }
+    }
+}
+
 @Composable private fun Step(
     step: RunEntry,
-    compact: Boolean = false,
+    compact: Boolean,
 ) {
-    val typography = MaterialTheme.typography
-    if (!compact && LocalDensity.current.fontScale > 1.25f) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Caption(shortTime(step.at))
-            SelectionContainer { Text(step.text, style = typography.bodyMedium) }
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    if (!compact) {
+        TimedActivityRow(step.at) {
+            SelectionContainer { Text(step.text, color = secondary, style = MaterialTheme.typography.bodyMedium) }
         }
         return
     }
@@ -330,15 +394,7 @@ private fun DraftAction(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-        if (!compact) {
-            Text(
-                shortTime(step.at),
-                style = MaterialTheme.typography.labelSmall,
-                color = secondary,
-                modifier = Modifier.widthIn(min = 64.dp).padding(top = 3.dp),
-            )
-        } else if (step.kind == "tool") {
+        if (step.kind == "tool") {
             Icon(Icons.Outlined.Terminal, null, Modifier.size(18.dp), tint = secondary)
         }
         SelectionContainer(Modifier.weight(1f)) {
@@ -346,7 +402,7 @@ private fun DraftAction(
                 step.text,
                 color = secondary,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = if (compact) 2 else Int.MAX_VALUE,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

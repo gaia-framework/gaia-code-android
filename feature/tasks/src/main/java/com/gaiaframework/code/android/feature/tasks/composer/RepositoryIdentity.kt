@@ -16,12 +16,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable internal fun RepositoryIdentity(
     name: String,
-    branch: String,
+    branch: String?,
     host: String,
     compact: Boolean = false,
 ) {
@@ -32,13 +33,21 @@ import androidx.compose.ui.unit.dp
             name,
             style = if (compact) typography.labelMedium else typography.titleSmall,
             color = if (compact) color else MaterialTheme.colorScheme.onSurface,
-            maxLines = if (compact) 1 else 2,
+            maxLines = if (compact) 1 else 3,
             overflow = TextOverflow.Ellipsis,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val item = if (compact) Modifier.weight(1f, fill = false) else Modifier
-            IdentityValue(Icons.Outlined.ForkRight, "Branch", branch, item, compact)
-            IdentityValue(Icons.Outlined.Computer, "Host", host, item, compact)
+        // Keep scrolling rows aligned. A proportional font otherwise makes the same length
+        // branch ID wrap the host to a second line in some rows and not in others.
+        if (branch != null && compact && LocalDensity.current.fontScale <= 1.3f) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IdentityValue(Icons.Outlined.ForkRight, "Branch", branch, Modifier.weight(1f), compact)
+                IdentityValue(Icons.Outlined.Computer, "Host", host, Modifier.weight(1f), compact)
+            }
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (branch != null) IdentityValue(Icons.Outlined.ForkRight, "Branch", branch, Modifier, compact)
+                IdentityValue(Icons.Outlined.Computer, "Host", host, Modifier, compact)
+            }
         }
     }
 }

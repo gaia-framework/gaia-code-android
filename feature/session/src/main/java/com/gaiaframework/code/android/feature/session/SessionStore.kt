@@ -54,7 +54,7 @@ internal class SessionStore(
                 agents.close()
             }
             // The new-task sheet changes the call destination but leaves the conversation underneath it.
-            if (changedTask || previous.newTask?.targetId != v.newTask?.targetId) {
+            if (changedTask || previous.newTask?.targetId != v.newTask?.targetId || previous.newTask?.baseBranch != v.newTask?.baseBranch) {
                 speech?.leave()
             } else if (previous.panel != v.panel) {
                 // A call belongs to the task. Only one-off playback belongs to a panel.
@@ -200,6 +200,7 @@ internal class SessionStore(
             projects = ui.projects,
             busy = ui.busy,
             browser = ui.browser,
+            sessionFilter = ui.sessionFilter,
         )
 
     /** Bind a voice-created task in one transition, keeping only that call and the unsent draft. */
@@ -215,7 +216,11 @@ internal class SessionStore(
         rememberPrompt()
         turns.reset()
         agents.close()
-        value.value = withoutSelection().withSession(session, verification).copy(taskDraft = draft.prompt, attachments = draft.attachments)
+        value.value =
+            withoutSelection()
+                .showRecentSessions()
+                .withSession(session, verification)
+                .copy(taskDraft = draft.prompt, attachments = draft.attachments)
         drafts.load()
         return true
     }
@@ -238,10 +243,11 @@ internal class SessionStore(
     fun applySnapshot(
         next: CodeSession,
         verification: Checkout,
+        passive: Boolean = false,
     ) {
         val restored = if (ui.selected == null) unsent.remove(next.draftOwner) else null
         val current = if (restored == null) ui else ui.copy(taskDraft = restored.text, attachments = restored.attachments)
-        val updated = current.withSession(next, verification)
+        val updated = current.withSession(next, verification, passive)
         if (ui.selected?.version != next.version) fileRead?.cancel()
         val drafts = if (ui.selected == null) questionDrafts.remove(next.draftOwner) else null
         ui =

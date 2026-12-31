@@ -27,6 +27,19 @@ class DiffPresentationTest {
 +after""",
         ).patches().single()
 
+    @Test fun unifiedNumbersFollowTheNewFileExceptForDeletions() {
+        val column = patch.present(DiffOptions()).columns().single()
+        assertEquals(listOf(null, null, 3, 4, 5, 3, 4, 5, 6, 7, null, 49, 50), column.numbers)
+        assertEquals(6, column.cells[9]?.line?.old)
+        assertEquals(" same", column.cells[9]?.line?.text)
+    }
+
+    @Test fun splitColumnsKeepEachSideAndAlignUnpairedLines() {
+        val (before, after) = patch.present(DiffOptions(split = true)).columns()
+        assertEquals(listOf(null, null, 3, 4, 5, null, 6, null, 49), before.numbers)
+        assertEquals(listOf(null, null, 3, 4, 5, 6, 7, null, 50), after.numbers)
+    }
+
     @Test fun activityCapturesKeepHunkNumbersAndUnknownHeaders() {
         val body = "@@ -2 +2 @@\n-old\n+new"
         val header = "=".repeat(67) + "\n--- a/item.kt\n+++ b/item.kt\n"

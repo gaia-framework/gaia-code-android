@@ -29,6 +29,21 @@ internal data class DiffPresentation(
     val hidden: Int,
 )
 
+internal data class DiffColumn(
+    val cells: List<DiffCell?>,
+    val numbers: List<Int?>,
+)
+
+/** One gutter per pane. A unified row points into the new file unless the line was deleted. */
+internal fun DiffPresentation.columns(): List<DiffColumn> {
+    val left = rows.map { it.left }
+    if (!split) {
+        return listOf(DiffColumn(left, left.map { it?.line?.let { line -> line.new ?: line.old } }))
+    }
+    val right = rows.map { it.right }
+    return listOf(DiffColumn(left, left.map { it?.line?.old }), DiffColumn(right, right.map { it?.line?.new }))
+}
+
 private val importLine = Regex("""^\s*(?:import\s+|from\s+\S+\s+import\s+|using\s+[A-Za-z_][\w.]*\s*;|#\s*include\s*[<"])""")
 
 private fun String.tokenPoint(index: Int) = getOrNull(index)?.let { it.isLetterOrDigit() || it == '_' } == true

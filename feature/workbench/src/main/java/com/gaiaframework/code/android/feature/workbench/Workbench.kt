@@ -83,6 +83,7 @@ import com.gaiaframework.code.android.feature.tasks.projects.Navigation
 import com.gaiaframework.code.android.feature.tasks.projects.Routines
 import com.gaiaframework.code.android.feature.tasks.projects.WorkflowDialog
 import com.gaiaframework.code.android.feature.tasks.questions.Questions
+import com.gaiaframework.code.android.feature.tasks.repositories.GitHubRepositories
 import com.gaiaframework.code.android.feature.tasks.speech.CallBar
 import com.gaiaframework.code.android.feature.tasks.speech.NewTaskConversation
 import com.gaiaframework.code.android.feature.workbench.speech.ConfirmVoiceCall
@@ -106,8 +107,10 @@ import java.time.format.FormatStyle
     }
     var settings by remember { mutableStateOf(false) }
     var voice by remember(selected?.id, selected?.targetId, selected?.host, ui.panel, ui.newTask?.targetId) { mutableStateOf(false) }
+    val voiceEnabled =
+        ui.newTask?.let { !it.textOnly && it.accessMode != "full" } ?: (selected?.chatOnly != true && selected?.accessMode != "full")
     val call: (@Composable () -> Unit)? =
-        if (speech != null && audio?.callingChoice != null && !audio.active) {
+        if (speech != null && audio?.callingChoice != null && !audio.active && voiceEnabled) {
             {
                 Tool(Icons.Outlined.Headphones, "Voice calls") {
                     speech.stopPlayback()
@@ -181,7 +184,13 @@ import java.time.format.FormatStyle
     val destination = audio?.created
     if (speech != null && audio != null) {
         if (settings) {
-            SpeechSettings(ui.server, audio, speech, { settings = false }) {
+            val repositories: (() -> Unit)? =
+                if (ui.access?.managedRepositories == true) {
+                    { model.tasks.repositories.open(imported = true) }
+                } else {
+                    null
+                }
+            SpeechSettings(ui.server, audio, speech, repositories, { settings = false }) {
                 settings = false
                 exit = true
             }
@@ -206,9 +215,11 @@ import java.time.format.FormatStyle
                 ui.error ?: audio?.problem,
                 call.takeIf { canCall },
                 ui.upload,
+                ui.server,
             )
         }
     }
+    ui.repositories?.let { GitHubRepositories(it, ui, model.tasks) }
     if (exit) {
         val detail = "This revokes the pairing and removes local file drafts."
         Confirm("Disconnect from GAIA Code?", "$detail Server tasks will continue.", "Disconnect", { exit = false }, disconnect)
@@ -245,7 +256,7 @@ private fun VoiceTaskEffects(
     val selected = ui.selected
     val speech = model.speech
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val canShowCalls = selected != null && ui.newTask == null && ui.panel == Panel.TASK && audio?.catalog != null
+    val canShowCalls = selected != null && ui.newTask == null && ui.panel == Panel.TASK && audio?.catalog != null && audio.historyEnabled
     LaunchedEffect(lifecycle, selected?.id, selected?.targetId, selected?.host, canShowCalls) {
         if (canShowCalls && speech != null) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -352,7 +363,7 @@ private fun WorkbenchHeader(
         }
     }
     Box(Modifier.fillMaxWidth().height(4.dp)) {
-        if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (ui.busy && ui.repositories == null) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }
 
@@ -364,7 +375,7 @@ private fun WorkbenchNotices(
     showAudioProblem: Boolean,
 ) {
     val speech = model.speech
-    CheckoutNotice(ui.checkout)
+    CheckoutNotice(ui)
     if (speech != null && audio?.problem != null && showAudioProblem && ui.selected != null) {
         Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -447,6 +458,7 @@ private fun ColumnScope.WorkbenchLayout(
                 if (tool) canSplit && maxWidth >= 1220.dp + 180.dp * extra && !expanded else maxWidth >= 800.dp + 80.dp * extra
         Row(Modifier.fillMaxSize()) {
             if (wide || selected == null) {
+                if (wide && selected != null) SidebarPolling(model)
                 val navigation = if (wide) Modifier.width(300.dp + 36.dp * extra) else Modifier.weight(1f)
                 Column(
                     navigation
@@ -469,6 +481,19 @@ private fun ColumnScope.WorkbenchLayout(
                         Text("Choose a task to open its workspace.", style = MaterialTheme.typography.titleMedium)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidebarPolling(model: WorkbenchViewModel) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(model, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(5_000L)
+                model.navigation.pollSidebar()
             }
         }
     }
@@ -554,7 +579,7 @@ private fun WorkspaceTool(
 ) {
     when (ui.panel) {
         Panel.TASK -> Unit
-        Panel.CHANGES -> Changes(ui, model.review, selected)
+        Panel.CHANGES -> Changes(ui, model.review, selected) { model.tasks.inspectCi(true) }
         Panel.CHECKS -> {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 CheckStatusCard(ui, selected, model.review, showOutput = true)

@@ -1,27 +1,21 @@
 package com.gaiaframework.code.android.feature.tasks.activity
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,8 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -43,7 +37,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.conversation.TaskActions
 import com.gaiaframework.code.android.feature.tasks.questions.GroupQuestions
 import com.gaiaframework.code.android.feature.tasks.questions.QuestionPager
-import com.gaiaframework.code.validReply
+import com.gaiaframework.code.android.feature.tasks.questions.SingleReply
 
 /** Other panels show a compact link. The in-place editor lives with the conversation. */
 @Composable fun SessionActivity(
@@ -197,14 +191,16 @@ private fun QuestionActions(
         Hint("Refresh to load all questions before replying.")
         return
     }
-    if (question.items == null) Text(question.text, style = MaterialTheme.typography.bodyMedium)
+    if (question.items == null) {
+        Text(question.text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+    }
     when {
         ui.answerPending && ui.busy -> Hint("Submitting…")
         ui.answerPending -> Hint("Refresh to check the response.")
         ui.dirty -> Hint("Save or discard your file edits before replying.")
         ui.shell != null -> Hint("End the shell before replying.")
         group != null -> GroupQuestions(ui, model, group, inCall, fullScreen)
-        else -> ReplyControls(ui, model, question)
+        else -> SingleReply(ui, model, question)
     }
 }
 
@@ -215,60 +211,4 @@ private fun QuestionActions(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-}
-
-@Composable private fun ReplyControls(
-    ui: WorkbenchState,
-    model: TaskActions,
-    question: AgentQuestion,
-) {
-    if (ui.proposal != null) {
-        Hint("Answering won’t approve the action.")
-    } else if (ui.selected?.state == "review") {
-        Hint("A reply starts a follow-up.")
-    }
-    if (question.options.isNotEmpty()) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            question.options.forEach { option ->
-                FilterChip(
-                    selected = ui.agentReply == option,
-                    onClick = { model.reply(question.id, option) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    enabled = ui.canAnswer,
-                    label = { Text(option, Modifier.padding(vertical = 6.dp)) },
-                )
-            }
-        }
-    }
-    val tooLong = ui.agentReply.trim().length > 4000
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stacked = maxWidth < 280.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val field: @Composable (Modifier) -> Unit = { modifier ->
-            OutlinedTextField(
-                ui.agentReply,
-                { model.reply(question.id, it) },
-                modifier,
-                enabled = ui.canAnswer,
-                label = { Text("Your reply") },
-                isError = tooLong,
-                maxLines = 3,
-                shape = MaterialTheme.shapes.medium,
-            )
-        }
-        Column {
-            if (stacked) field(Modifier.fillMaxWidth())
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-            ) {
-                if (!stacked) field(Modifier.weight(1f))
-                TextButton({ model.answer(question.id, skip = true) }, enabled = ui.canAnswer) { Text("Skip") }
-                FilledIconButton({ model.answer(question.id) }, enabled = ui.canAnswer && validReply(ui.agentReply)) {
-                    Icon(Icons.Outlined.ArrowUpward, "Send reply", Modifier.size(24.dp))
-                }
-            }
-        }
-    }
-    if (tooLong) Text("Use up to 4,000 characters.", color = MaterialTheme.colorScheme.error)
 }

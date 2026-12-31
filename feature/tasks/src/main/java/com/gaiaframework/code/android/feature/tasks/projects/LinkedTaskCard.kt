@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.gaiaframework.code.Checkout
 import com.gaiaframework.code.CodeReview
 import com.gaiaframework.code.android.core.designsystem.Caption
+import com.gaiaframework.code.android.feature.review.PublicationStatus
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.checks.CheckReport
 import com.gaiaframework.code.android.feature.session.checks.resultLabel
@@ -77,12 +78,16 @@ internal fun LinkedTaskCard(
             if (task == null) return@Column
             RepositoryIdentity(task.repository, task.branch, task.host)
             Text(task.title, style = MaterialTheme.typography.titleSmall)
-            Caption(task.model + " · " + task.state.replaceFirstChar { it.uppercase() })
-            task.message?.takeIf { it.isNotBlank() }?.let { Text(it) }
-            task.history.lastOrNull()?.summary?.takeIf { it.isNotBlank() && it != task.message }?.let {
+            Caption(task.model + " · " + taskStatusLabel(task.state))
+            val message = taskMessage(task.state, task.message)
+            message?.let { Text(it) }
+            task.history.lastOrNull()?.summary?.takeIf { it.isNotBlank() && it.trim() != message }?.let {
                 Disclosure("Last agent summary") { it }
             }
             task.review?.let { Evidence(it) }
+            if (task.pullRequest != null && ui.access?.canReview == true) {
+                PublicationStatus(task, ui.busy, inspectCi = null)
+            }
             when {
                 item.checkout == Checkout.CHANGED -> Caption("Files changed. Rerun checks before sending a handoff.")
                 item.checkout == Checkout.OFFLINE -> Caption("Local Agent offline. Refresh after reconnecting.")

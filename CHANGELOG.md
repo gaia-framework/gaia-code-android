@@ -1,5 +1,18 @@
 # GAIA Code for Android changes
 
+## Unreleased
+
+## v0.3.0
+
+- Start a text chat on supported servers and attach a repository later. Search approved GitHub repositories and manage imports for Managed Docker.
+- Find both the Chrome Web Store link and the local setup guide in the browser dialog.
+- Choose a new task branch on supported hosts. Push reviewed commits to GitHub, open drafts, mark them ready and confirm merges separately when authorized.
+- Ask about a linked pull request from the main task conversation. Direct follow-ups identify the reviewed push on supported GitHub hosts.
+- Expand the PR row in Changes to inspect the push and GitHub checks. Compare pull requests across Linked tasks without leaving the pair.
+- Keep one primary conversation in Recent. Search **Repositories** by name, host or branch and open each task’s diff, checks or verified PR.
+- Search live starting branches on Managed Docker and Local Agent hosts. Choose a separate task branch, repository scope and workspace permissions when supported. Manage GitHub through the paired Assistant.
+- Use the conversation to request publication or open **Changes** for manual decisions. Review notes stay in GAIA.
+
 ## v0.2.0
 
 - Keep Connect within reach above the keyboard and make it easier to clear a task search.

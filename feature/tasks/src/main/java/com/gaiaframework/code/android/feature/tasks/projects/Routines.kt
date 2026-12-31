@@ -123,7 +123,7 @@ private fun RecentRuns(
     runs.forEach { run ->
         OutlinedCard({ open(run.id) }, Modifier.fillMaxWidth(), enabled = !busy) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${run.state.replaceFirstChar { it.uppercase() }} · ${run.checkLabel}", style = MaterialTheme.typography.bodyMedium)
+                Text("${taskStatusLabel(run.state)} · ${run.checkLabel}", style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "Open session · ${localTime(run.updatedAt)}",
                     style = MaterialTheme.typography.bodySmall,

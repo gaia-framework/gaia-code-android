@@ -12,6 +12,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
@@ -69,7 +70,7 @@ private enum class DebugScope(
             debug -> "Debug on"
             options.tools.isNotEmpty() -> "Ask"
             compact -> null
-            else -> "Permissions"
+            else -> "Debug off"
         }
     val detail =
         when {
@@ -84,7 +85,7 @@ private enum class DebugScope(
         },
         enabled = enabled,
         modifier =
-            Modifier.semantics {
+            (if (compact) Modifier else Modifier.fillMaxWidth()).semantics {
                 contentDescription =
                     when {
                         permissions.autoApprove -> "Permissions, automatic approvals, $detail"
@@ -95,7 +96,9 @@ private enum class DebugScope(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(if (debug) Icons.Outlined.BugReport else Icons.Outlined.Shield, null, Modifier.size(18.dp))
+            if (!compact) Text("Permissions", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
             if (title != null) Text(title, style = MaterialTheme.typography.labelMedium)
+            if (!compact) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
         }
     }
     if (open) {
@@ -150,7 +153,7 @@ private enum class DebugScope(
                         Text("This includes file edits and checks in this task’s checkout.", style = MaterialTheme.typography.bodySmall)
                     }
                     Text(
-                        "Mandatory approvals and publishing still require review. Debugging has its own permission.",
+                        "Mandatory approvals still need your decision. Auto cannot grant access to GitHub.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }

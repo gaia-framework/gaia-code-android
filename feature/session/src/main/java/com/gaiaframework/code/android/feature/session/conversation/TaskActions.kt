@@ -6,6 +6,7 @@ import com.gaiaframework.code.CodeCommand
 import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeRoutine
 import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.CodeTarget
 import com.gaiaframework.code.QuestionResponse
 import com.gaiaframework.code.ReasoningChoice
 import com.gaiaframework.code.RunEntry
@@ -18,11 +19,15 @@ import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.SessionStore
 import com.gaiaframework.code.android.feature.session.StopState
 import com.gaiaframework.code.android.feature.session.editor.EditorActions
+import com.gaiaframework.code.android.feature.session.initialMode
+import com.gaiaframework.code.android.feature.session.loadBranches
 import com.gaiaframework.code.android.feature.session.media.AttachmentActions
 import com.gaiaframework.code.android.feature.session.media.AttachmentDraft
 import com.gaiaframework.code.android.feature.session.media.ids
 import com.gaiaframework.code.android.feature.session.projects.NavigationActions
+import com.gaiaframework.code.android.feature.session.projects.RepositoryActions
 import com.gaiaframework.code.android.feature.session.projects.WorkflowActions
+import com.gaiaframework.code.android.feature.session.validWorkspace
 import com.gaiaframework.code.canInspectCi
 import com.gaiaframework.code.sameWorkAs
 import com.gaiaframework.code.stopAndRefresh
@@ -40,6 +45,7 @@ class TaskActions internal constructor(
     val browserActivity = store.browser.activity
     val media = AttachmentActions(store)
     val workflows = WorkflowActions(store, navigation)
+    val repositories = RepositoryActions(store, navigation)
 
     /** A composition owns this cancellable read. Unrelated updates may advance the session version. */
     suspend fun activityDetail(
@@ -341,26 +347,67 @@ class TaskActions internal constructor(
     fun compose() {
         val access = store.ui.access ?: return
         if (!access.canCreate || store.ui.dirty || store.ui.busy || store.ui.shell != null) return
-        val first = access.targets.firstOrNull() ?: return
+        val id = access.initialTargetId ?: return
         val model = access.model?.takeIf { it in access.models } ?: access.models.singleOrNull()
-        store.ui = store.ui.copy(newTask = NewTask(first.id, model))
+        val mode = access.targets.singleOrNull { it.id == id }?.initialMode ?: "workspace"
+        store.ui = store.ui.copy(newTask = NewTask(id, model, accessMode = mode))
     }
+
+    fun attach(
+        session: CodeSession,
+        targetId: String,
+    ) {
+        val ui = store.ui
+        val access = ui.access ?: return
+        if (!access.canCreate || !access.repositoryOptional || !session.chatOnly || !session.resumable || ui.selected != session) return
+        if (ui.dirty || ui.busy || ui.shell != null || ui.newTask != null || ui.attachments.isNotEmpty()) return
+        val target = access.targets.singleOrNull { it.id == targetId } ?: return
+        val next =
+            NewTask(
+                targetId,
+                access.turnModel(ui.turnModel),
+                ui.taskDraft,
+                reasoningEffort = ui.turnEffort,
+                accessMode = target.initialMode,
+                attachTo = session,
+            )
+        store.ui = ui.copy(newTask = next)
+    }
+
+    suspend fun branches(target: CodeTarget) = store.loadBranches(target)
 
     fun draft(task: NewTask?) {
         val ui = store.ui
         if (ui.busy) return
         val supported = ui.access?.effortsFor(task?.resolvedModel(ui.access)).orEmpty()
         val effort = task?.reasoningEffort?.takeIf { task.model == ui.newTask?.model && it in supported }
-        val grant = task?.permissions?.takeIf { task.targetId == ui.newTask?.targetId } ?: SessionPermissions.Off
+        if (task != null && task.attachTo != ui.newTask?.attachTo) return
+        val sameTarget = task?.targetId == ui.newTask?.targetId
+        val target = ui.access?.targets?.singleOrNull { it.id == task?.targetId }
+        val mode = if (sameTarget) task?.accessMode else target?.initialMode
+        val grant = task?.permissions?.takeIf { sameTarget && mode != "read" } ?: SessionPermissions.Off
         val permissions = ui.access.permissionOptions(task?.targetId).restrict(grant)
         val workspace =
             when {
-                task == null || ui.access == null -> null
+                task == null || ui.access == null || mode == "read" -> null
                 task.targetId != ui.newTask?.targetId || task.delegation != ui.newTask.delegation ->
                     "shared".takeIf { ui.access.supportsAgentWorkspace(task.delegation, task.targetId, it) }
                 else -> task.agentWorkspace?.takeIf { ui.access.supportsAgentWorkspace(task.delegation, task.targetId, it) }
             }
-        store.ui = ui.copy(newTask = task?.copy(reasoningEffort = effort, permissions = permissions, agentWorkspace = workspace))
+        val draft =
+            task?.copy(
+                reasoningEffort = effort,
+                permissions = permissions,
+                delegation = task.delegation?.takeUnless { mode == "read" || task.textOnly },
+                agentWorkspace = workspace,
+                branchName = if (sameTarget) task.branchName else "",
+                accessMode = mode ?: "workspace",
+                baseBranch = task.baseBranch?.takeIf { sameTarget && it != target?.branch },
+                branchOptions = task.branchOptions?.takeIf { sameTarget && it.target == target },
+                additionalTargetIds = task.additionalTargetIds?.takeIf { sameTarget },
+                allowDebug = sameTarget && mode != "read" && task.allowDebug,
+            )
+        store.ui = ui.copy(newTask = draft)
     }
 
     fun catalog(open: Boolean) {
@@ -396,7 +443,7 @@ class TaskActions internal constructor(
         store.ui = store.ui.copy(catalog = null, workflow = null)
         store.once {
             val result = service.sessions.submit(CodeCommand.RunRoutine(routine, access))
-            if (store.api == service) store.select(result)
+            if (store.api === service) selectCreated(result)
         }
     }
 
@@ -409,11 +456,14 @@ class TaskActions internal constructor(
         if (!session.canInspectCi(access)) return
         store.once {
             val result = service.sessions.ci(session, access)
-            if (store.api == service && store.ui.selected?.pushed == result.sha) store.ui = store.ui.copy(hosted = result)
+            val current = store.ui.selected ?: return@once
+            if (store.api !== service || current.id != session.id || current.targetId != session.targetId) return@once
+            if (current.pushed == result.sha && current.canInspectCi(store.ui.access)) store.ui = store.ui.copy(hosted = result)
         }
     }
 
     private fun NewTask.canStartWith(access: CodeCapabilities): Boolean {
+        if (!validWorkspace(access) || !canUseBranch(access)) return false
         if (!access.supportsDelegation(delegation)) return false
         if (!access.supportsAgentWorkspace(delegation, targetId, agentWorkspace)) return false
         if (allowDebug && access.targets.none { it.id == targetId && it.agentDebug && !it.local }) return false
@@ -421,35 +471,65 @@ class TaskActions internal constructor(
         return access.permissionOptions(targetId).restrict(permissions) == permissions
     }
 
+    /** Typed tasks and routines start outside a project. Reveal the new session even from a filtered list. */
+    private suspend fun selectCreated(result: CodeSession) {
+        store.ui = store.ui.showRecentSessions()
+        store.select(result)
+    }
+
     fun start() {
         val service = store.api ?: return
         val draft = store.ui.newTask ?: return
         val access = store.ui.access ?: return
 
-        if (!access.canCreate || access.targets.none { it.id == draft.targetId } || store.ui.dirty || store.ui.shell != null) return
+        if (!access.canCreate || store.ui.dirty || store.ui.shell != null) return
         if (draft.prompt.isBlank() || draft.model != null && draft.model !in access.models) return
+        if (draft.attachTo != null && !draft.canAttach()) return
         if (!draft.canStartWith(access)) return
 
         store.once {
             if (!media.prepare(draft.attachments, draft.resolvedModel(access))) return@once
-            val command =
-                draft.retry ?: CodeCommand.Start(
-                    draft.targetId,
-                    draft.prompt.trim(),
-                    draft.model,
-                    draft.allowDebug,
-                    draft.reasoningEffort,
-                    draft.permissions.takeIf { it.enabled },
-                    draft.attachments.ids,
-                    draft.delegation,
-                    draft.agentEdits,
-                    draft.agentWorkspace,
-                )
-
+            val command = draft.retry ?: draft.command()
             store.ui = store.ui.copy(newTask = draft.copy(attempted = command))
             val result = service.sessions.submit(command)
-            if (store.api === service) store.select(result)
+            if (store.api !== service) return@once
+            if (draft.attachTo == null) selectCreated(result) else selectAttached(draft, result)
         }
+    }
+
+    private suspend fun selectAttached(
+        draft: NewTask,
+        result: CodeSession,
+    ) {
+        if (!draft.canAttach() || result.id != draft.attachTo?.id || result.targetId != draft.targetId) throw CodeFailure(409)
+        store.ui = store.ui.copy(taskDraft = "")
+        store.select(result)
+    }
+
+    private fun NewTask.canAttach() =
+        attachTo?.let { it == store.ui.selected && it.chatOnly && it.resumable && prompt.trim().length <= FOLLOW_UP_LIMIT } == true
+
+    private fun NewTask.command(): CodeCommand {
+        val session = attachTo
+        if (session != null) {
+            return CodeCommand.Turn(session, prompt.trim(), model, reasoningEffort = reasoningEffort, attach = selection())
+        }
+        return CodeCommand.Start(
+            targetId,
+            prompt.trim(),
+            model,
+            allowDebug,
+            reasoningEffort,
+            permissions.takeIf { it.enabled },
+            attachments.ids,
+            delegation,
+            agentEdits,
+            agentWorkspace,
+            branchName = requestedBranch,
+            accessMode = requestedAccess,
+            baseBranch = baseBranch,
+            additionalTargetIds = additionalTargetIds,
+        )
     }
 
     fun steer(
@@ -521,9 +601,11 @@ class TaskActions internal constructor(
         store.ui = store.ui.copy(stopState = StopState.UNCERTAIN)
     }
 
-    fun task() {
+    /** Only the main composer's Send button supplies the snapshot displayed at the time of the tap. */
+    fun task(displayed: CodeSession? = null) {
         val service = store.api ?: return
         val s = store.ui.selected ?: return
+        if (displayed != null && displayed != s) return
         if (store.ui.proposal != null || s.question != null && store.ui.access?.questions == true) return
         if (!s.resumable || store.ui.dirty || store.ui.shell != null || store.ui.taskDraft.isBlank()) return
         val prompt = store.ui.taskDraft.trim()
@@ -532,6 +614,7 @@ class TaskActions internal constructor(
         val model = store.ui.access?.turnModel(store.ui.turnModel)
         val effort = store.ui.turnEffort
         val allowDebug = store.ui.allowDebug
+        val githubHead = displayed?.reviewedGithubHead
         val permissions =
             store.ui.nextPermissions.takeIf {
                 store.ui.manualPermissions && (it.enabled || store.ui.savedPermissions != null)
@@ -540,6 +623,7 @@ class TaskActions internal constructor(
             store.ui.attemptedTurn?.takeIf {
                 it.session.id == s.id &&
                     it.session.version == s.version &&
+                    it.githubHead == githubHead &&
                     it.prompt == prompt &&
                     it.attachmentIds == attachments.ids &&
                     it.model == model &&
@@ -547,7 +631,17 @@ class TaskActions internal constructor(
                     it.permissions == permissions &&
                     it.allowDebug == allowDebug
             }
-        val command = retry ?: CodeCommand.Turn(s, prompt, model, allowDebug, effort, permissions, attachments.ids)
+        val command =
+            retry ?: CodeCommand.Turn(
+                s,
+                prompt,
+                model,
+                allowDebug,
+                effort,
+                permissions,
+                attachments.ids,
+                githubHead = githubHead,
+            )
         store.once {
             if (!media.prepare(attachments, model ?: s.model)) return@once
             store.ui = store.ui.copy(attemptedTurn = command)

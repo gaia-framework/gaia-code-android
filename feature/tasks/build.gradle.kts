@@ -25,6 +25,7 @@ dependencies {
     implementation(libs.image.exif)
     implementation(libs.lifecycle.compose)
     implementation(libs.markdown.core)
+    implementation(libs.markdown.tables)
     implementation(libs.compose.icons)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

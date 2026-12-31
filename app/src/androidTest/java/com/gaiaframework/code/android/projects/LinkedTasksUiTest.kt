@@ -32,19 +32,30 @@ import org.junit.Test
 class LinkedTasksUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val writes = mutableListOf<Pair<String, String>>()
+    private var withPullRequests = false
 
     private fun row(
         id: String,
         version: Int = 1,
     ) = """{"id":"$id","title":"Review $id","repository":"repo-$id","branch":"topic","host":"Lab","targetId":"$id",
+        ${if (withPullRequests) publication(id) else ""}
         "model":"first","state":"review","version":$version,"updatedAt":"now","history":[{"prompt":"private","summary":"summary $id"}],
         "review":{"revision":"rev-$id","diff":"private-diff","files":[{"path":"main.kt","status":"modified"}],
         "checks":[{"name":"Build $id","status":"passed","output":"OK $id"}]}}"""
 
-    private fun compare(saved: Boolean = false) {
+    private fun publication(id: String): String {
+        val number = if (id == "a") 17 else 24
+        return """"github":true,"destination":"github.com/team/repo-$id / topic → main","pushed":"${id.repeat(40)}",
+            "pullRequest":"https://github.com/team/repo-$id/pull/$number","""
+    }
+
+    private fun compare(
+        saved: Boolean = false,
+        batches: Boolean = false,
+    ) {
         val model = WorkbenchViewModel(HttpConnections)
         val access = """{"enabled":true,"version":1,"canReview":true,"canCreate":true,"projects":true,"actions":["rerun"],
-            "turnModels":true,"models":["first","second"],"linkedChecks":$saved,"reasoningEfforts":{"second":["high"]},
+            "turnModels":true,"models":["first","second"],"linkedChecks":$saved,"checkBatches":$batches,"reasoningEfforts":{"second":["high"]},
             "targets":[{"id":"a","name":"A","host":"Lab","branch":"topic","agentDebug":true},
             {"id":"b","name":"B","host":"Lab","branch":"topic"}]}"""
         val pair = """{"version":2,"projects":[],"items":[],"linkedChecks":[
@@ -94,6 +105,31 @@ class LinkedTasksUiTest {
         val result = hasText("Accepted. Refresh to check progress.") and hasAnyAncestor(isDialog())
         compose.waitUntil(timeoutMillis = 5000) { compose.onAllNodes(result).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(result).assertExists()
+    }
+
+    @Test fun groupSelectionRequiresTwoReviewsAndDoesNotSubmitOnToggle() {
+        compare(batches = true)
+        tap("Check a group of tasks")
+        tap("repo-a · Review a")
+        linked("Run selected checks (1)").assertIsNotEnabled()
+        tap("repo-b · Review b")
+        linked("Run selected checks (2)").assertIsEnabled()
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test fun pullRequestsExpandIndependentlyWithoutSendingAnything() {
+        withPullRequests = true
+        compare()
+        tap("Draft PR #17")
+        linked("Last push · aaaaaaaaaaaa").assertExists()
+        linked("Last push · bbbbbbbbbbbb").assertDoesNotExist()
+        tap("Draft PR #24")
+        linked("Last push · bbbbbbbbbbbb").assertExists()
+        tap("Draft PR #17")
+        linked("Last push · aaaaaaaaaaaa").assertDoesNotExist()
+        linked("Last push · bbbbbbbbbbbb").assertExists()
+        linked("Mark ready for review").assertDoesNotExist()
+        assertTrue(writes.isEmpty())
     }
 
     @Test fun resumeOnlyMatchingReview() {

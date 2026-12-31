@@ -16,6 +16,7 @@ import com.gaiaframework.code.withSnapshot
 internal fun WorkbenchState.withSession(
     next: CodeSession,
     verification: Checkout,
+    passive: Boolean = false,
 ): WorkbenchState {
     val previous = selected
     validateSnapshot(next)
@@ -37,7 +38,7 @@ internal fun WorkbenchState.withSession(
             stopState = stopStateAfter(next),
             reconnecting = false,
             checkout = verification,
-            sessions = sessions.withSnapshot(summary),
+            sessions = if (passive) sessions.refreshInPlace(summary) else sessions.withSnapshot(summary),
             agentReply = if (sameQuestion) agentReply else "",
             questionDrafts = questionsFor(next, sameOwner),
             answerPending = false,
@@ -50,6 +51,14 @@ internal fun WorkbenchState.withSession(
             reasoningChoice = reasoningChoice?.takeIf { !queueConfirmed && it.model == (turnModel ?: next.model) },
         )
     return reconcileRevision(updated, next)
+}
+
+/** Progress from a selected task must not move the row someone is about to tap. */
+private fun List<CodeSession>.refreshInPlace(summary: CodeSession): List<CodeSession> {
+    val index = indexOfFirst { it.id == summary.id }
+    if (index < 0 || this[index].version > summary.version) return withSnapshot(summary)
+    if (this[index] == summary) return this
+    return toMutableList().apply { this[index] = summary }
 }
 
 private fun WorkbenchState.reconcileRevision(
@@ -94,6 +103,7 @@ private fun WorkbenchState.visibleSession(next: CodeSession): CodeSession =
     } else {
         next.copy(
             review = null,
+            relatedTasks = emptyList(),
             queuedAttachments = emptyList(),
             steering = emptyList(),
             comments = emptyList(),
@@ -140,6 +150,7 @@ private fun WorkbenchState.stopStateAfter(next: CodeSession): StopState? {
 internal fun CodeSession.asSummary() =
     copy(
         review = null,
+        relatedTasks = emptyList(),
         history = emptyList(),
         historyStart = 0,
         historyTotal = null,

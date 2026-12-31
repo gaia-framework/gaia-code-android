@@ -113,6 +113,14 @@ on a worker dispatcher. The session store applies those results on the UI
 thread. The sidebar reuses its grouped list until the sessions, filters,
 project catalog or archive access change.
 
+While a tablet displays a task beside its session list, the visible list
+refreshes every five seconds if other tasks are running or awaiting input.
+One paged list read covers all of them. Only the selected task gets detail
+requests. Leaving the foreground or hiding the sidebar stops that loop.
+Passive updates preserve row order and keep the selected detail authoritative
+for its summary. A manual refresh restores server order. Background list
+errors leave the editor usable, but an access denial clears the pairing.
+
 ### Long histories
 
 The transcript is a lazy list keyed by absolute turn number. Starting near
@@ -130,6 +138,9 @@ the lazy list, but need the paged API for bounded transfers.
 
 Recorded calls use a separate 80-message window under one collapsed
 **Call history** control. Its paging controls stay inside the disclosure.
+The speech catalog and its optional `historyEnabled` flag are read together
+off the UI thread. A disabled host skips transcript requests on each task
+change. Older hosts can still return saved calls without live providers.
 Returning from another tool preserves the chosen earlier page. **Add to draft**
 checks the current task, the visible transcript page and the combined
 4,000-character limit before appending a message.
@@ -318,6 +329,50 @@ The host advertises installed adapters with runtime IDs, supported file
 extensions, run or test modes and feature flags. A legacy DAP lease with no
 catalog offers Node.js and Python. An empty catalog offers no launches.
 Android packages no debugger, compiler or browser engine.
+
+`NewTask` keeps the selected workspace in memory until creation. The text
+and voice commands validate it against the target’s approved bases,
+`accessModes`, `relatedTargetIds` and the server’s `customBranches` flag.
+The picker reads `GET code/targets/{targetId}/branches` each time it opens.
+Search filters up to 500 returned names on device. A missing endpoint
+falls back to `baseBranches` for Managed Docker or the configured base
+for a Local Agent. Android discards delayed responses when the account,
+target or task sheet changes. Selecting a different base clears the
+voice checkout. Voice startup inspects `repositories/status` with the
+selected `baseBranch` before sending its revision as `expectedBase`.
+Defaults omit `baseBranch`, `accessMode` and `additionalTargetIds` on the
+wire. An explicit empty `additionalTargetIds` restricts the request to the
+primary repository. Voice creation refuses full access. A retry retains its
+request ID only for the same workspace and input. The server chooses a
+generated name if `branchName` is absent.
+
+`SessionOverview` groups recent sessions by `parentTaskId` after filtering.
+The primary task’s `relatedTasks` provides the repository list. Opening a
+child rechecks task membership before loading its detail. Markdown PR links
+must match the structured GitHub destinations and PR numbers before they
+become interactive. The settings shortcut resolves `/integrations/github`
+against the HTTPS origin of the paired API.
+
+The [publication flow](workspace.md#task-branches-and-github) uses
+`CodeAction.available` in the Kotlin SDK and the paired app's `canConfirm`
+guard before rendering and again at submission. GitHub actions require both
+the capability and explicit session `githubActions`. An empty list or a
+legacy response without the field grants no paired GitHub publication.
+The client sends a `CodeDecision` with a session version, review revision
+and request ID. A merge also sends the exact branch the user typed.
+The backend validates the current checkout and destination. No GitHub
+credential or arbitrary Git command passes through the Android UI.
+
+Only a direct **Send follow-up** from the main composer can include
+`githubHead` in a turn request. The displayed session must still match
+the current review and its commit must match the pushed SHA. This lets
+the agent inspect hosted checks on a branch even before a PR exists.
+The field binds the message to that commit. It grants no permissions.
+The server checks the host’s `github.allowChatReady` and
+`github.allowChatMerge` settings separately. Merging also requires
+`github.allowMerge`. The client does not parse chat instructions.
+Queued messages, side chats, voice, handoffs and generated turns omit
+the field.
 
 The SDK’s `CodeClient` requires the rebase capability and a clean, unpublished
 managed task. `RebasePlan` pins the task version, review revision, head,

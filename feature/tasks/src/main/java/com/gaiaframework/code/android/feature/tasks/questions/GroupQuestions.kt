@@ -20,7 +20,6 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -124,8 +123,8 @@ internal fun GroupQuestions(
         Text(item.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
         if (inCall) VoiceQuestionHelp()
         VoiceDraft(group, item, spoken, enabled, edit)
-        if (!draft.skipped && item.options.isNotEmpty()) {
-            AnswerOptions(item, draft, enabled, edit)
+        if (!draft.skipped) {
+            QuestionOptions(item.options, draft.text, enabled) { edit(AnswerDraft(it)) }
         }
 
         // Bring the actions into view with the field when the keyboard opens.
@@ -289,26 +288,6 @@ private fun VoiceDraft(
         if (!spoken.skipped) Hint("Voice draft · ${spoken.text}")
         TextButton({ edit(null) }, enabled = enabled) {
             Text(if (spoken.skipped) "Use skip from voice call" else "Use voice draft")
-        }
-    }
-}
-
-@Composable
-private fun AnswerOptions(
-    item: QuestionItem,
-    draft: AnswerDraft,
-    enabled: Boolean,
-    edit: (AnswerDraft) -> Unit,
-) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        item.options.forEach { option ->
-            FilterChip(
-                selected = draft.text == option,
-                onClick = { edit(AnswerDraft(option)) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                enabled = enabled,
-                label = { Text(option, Modifier.padding(vertical = 6.dp)) },
-            )
         }
     }
 }

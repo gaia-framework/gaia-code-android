@@ -520,7 +520,10 @@ class SpeechUiTest {
         compose.onNodeWithText("Call history").performClick()
         val play = compose.onNodeWithContentDescription("Play original voice reply")
         val stop = compose.onNodeWithContentDescription("Stop original voice reply")
+        val transcript = compose.onNodeWithTag("conversation-turns")
+        transcript.performScrollToNode(hasContentDescription("Copy task status"))
         compose.onNodeWithContentDescription("Copy task status").performScrollTo().assertTouchWidthIsEqualTo(48.dp)
+        transcript.performScrollToNode(hasContentDescription("Play original voice reply"))
         play
             .performScrollTo()
             .assertTouchHeightIsEqualTo(48.dp)
@@ -534,12 +537,14 @@ class SpeechUiTest {
         compose.waitUntil(5000) { media.players.get() == 0 && media.focus.get() == 0 }
         play.performClick()
         compose.waitUntil(5000) { media.players.get() == 1 }
+        transcript.performScrollToNode(hasText("Call history"))
         compose.onNodeWithText("Call history").performClick()
         stop.assertDoesNotExist()
         compose.waitUntil(5000) { media.players.get() == 0 && media.focus.get() == 0 }
         compose.onNodeWithContentDescription("Stop audio").assertDoesNotExist()
         check(actions.state.value.replaying == null)
         compose.onNodeWithText("Call history").performClick()
+        transcript.performScrollToNode(hasContentDescription("Play original voice reply"))
         play.performScrollTo().performClick()
         compose.waitUntil(5000) { media.players.get() == 1 }
         compose.runOnIdle { model.navigation.selectId(null) }

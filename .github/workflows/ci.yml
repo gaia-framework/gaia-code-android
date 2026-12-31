@@ -43,7 +43,11 @@ jobs:
         run: |
           bash gradlew --no-daemon --stacktrace -PpilotSdk="$GITHUB_WORKSPACE/.sdk-source/sdk/code" \
             checkKotlinSources ktlintCheck lintDebug testDebugUnitTest :core:model:test :core:domain:test \
-            :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+            :app:assembleDebug :app:assembleDebugAndroidTest
+
+      # Give APK compression a fresh Gradle heap after lint and debug builds.
+      - name: Assemble unsigned release APK
+        run: bash gradlew --no-daemon --stacktrace -PpilotSdk="$GITHUB_WORKSPACE/.sdk-source/sdk/code" :app:assembleRelease
 
       - name: Check unsigned APK version
         run: bash .github/scripts/verify-apk.sh "$(sed -n 's/^gaiaVersionName=//p' gradle.properties)"

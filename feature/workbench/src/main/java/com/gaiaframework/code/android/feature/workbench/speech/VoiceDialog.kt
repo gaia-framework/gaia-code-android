@@ -136,6 +136,7 @@ private fun CallRepository(
     state: SpeechState,
 ) {
     Text("${target.name} · ${target.branch}", style = MaterialTheme.typography.titleSmall)
+    newTask.requestedBranch?.let { Caption("Task branch · $it") }
     Caption("${target.host} · ${newTask.model ?: defaultModel.orEmpty()}")
     state.checkout?.let {
         Caption("New worktree at ${it.base.take(8)}")
