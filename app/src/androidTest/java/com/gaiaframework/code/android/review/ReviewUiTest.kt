@@ -3,11 +3,12 @@ package com.gaiaframework.code.android.review
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -21,8 +22,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
+import com.gaiaframework.code.Checkout
+import com.gaiaframework.code.CodeCapabilities
+import com.gaiaframework.code.CodeCheck
 import com.gaiaframework.code.CodeReply
 import com.gaiaframework.code.CodeReview
+import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.CodeTransport
 import com.gaiaframework.code.android.BuildConfig
 import com.gaiaframework.code.android.core.data.network.CodeHttp
@@ -30,7 +35,10 @@ import com.gaiaframework.code.android.core.data.network.HttpConnections
 import com.gaiaframework.code.android.core.data.network.HttpWorkspace
 import com.gaiaframework.code.android.core.data.network.endpoint
 import com.gaiaframework.code.android.core.designsystem.AppTheme
+import com.gaiaframework.code.android.core.model.EditorDraft
+import com.gaiaframework.code.android.feature.review.CheckStatusCard
 import com.gaiaframework.code.android.feature.review.diff.PatchView
+import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.tasks.composer.Start
 import com.gaiaframework.code.android.feature.workbench.Workbench
@@ -43,6 +51,39 @@ import org.junit.Test
 
 class ReviewUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun checkActionsFollowCurrentRevisionAndDraftRecovery() {
+        val review = CodeReview("first", "", checks = listOf(CodeCheck("unit tests", "passed")))
+        val task = CodeSession("demo", "Review", "Calendar", "topic", "Lab", "one", "review", 1, "now", review = review)
+        val access = CodeCapabilities(enabled = true, version = 1, canReview = true, actions = setOf("rerun"))
+        val draft = EditorDraft("calendar.kt", "first", 1, "Draft")
+        val ui = WorkbenchState(selected = task, access = access, recovered = listOf(draft), reviewingDraft = true)
+        val state = mutableStateOf(ui)
+        val model = WorkbenchViewModel(HttpConnections)
+        compose.setContent {
+            AppTheme { CheckStatusCard(state.value, checkNotNull(state.value.selected), model.review) }
+        }
+        compose.onNodeWithText("Rerun checks").assertIsNotEnabled()
+        compose.onNodeWithText("View check output").assertIsEnabled()
+        compose.runOnIdle { state.value = ui.copy(reviewingDraft = false) }
+        compose.onNodeWithText("Rerun checks").assertIsEnabled()
+
+        compose.runOnIdle { state.value = ui.copy(checkout = Checkout.CHANGED, reviewingDraft = false) }
+        compose.onNodeWithText("Rerun checks").assertIsEnabled()
+        compose.runOnIdle { state.value = ui.copy(checkout = Checkout.CHANGED, access = access.copy(actions = emptySet())) }
+        compose.onNodeWithText("Rerun checks").assertDoesNotExist()
+        compose.onNodeWithText("This session cannot run checks.", substring = true).assertExists()
+
+        compose.runOnIdle { state.value = ui.copy(selected = task.copy(state = "running")) }
+        compose.onNodeWithText("Workspace checks").assertDoesNotExist()
+        compose.onNodeWithText("Rerun checks").assertDoesNotExist()
+        val updated = task.copy(review = CodeReview("next", ""))
+        compose.runOnIdle { state.value = ui.copy(selected = updated, reviewingDraft = false) }
+        compose.onNodeWithText("Saved revision next").assertIsDisplayed()
+        compose.onNodeWithText("No check results for this revision").assertIsDisplayed()
+        compose.onNodeWithText("Run checks").assertIsEnabled()
+        compose.onNodeWithText("View check output").assertDoesNotExist()
+    }
 
     private fun capture(stage: String) {
         if (InstrumentationRegistry.getArguments().getString("codeScreenshots") != "true") return
@@ -101,7 +142,7 @@ class ReviewUiTest {
         val routine = requireNotNull(model.state.value.catalog).first { it.kind == "maintenance" && it.history.isNotEmpty() }
         val recent = routine.history.first { it.state == "review" && it.savedChecks == "passed" }
         compose.onNodeWithText(routine.name).performScrollTo().performClick()
-        compose.onAllNodesWithText("Review · Checks passed")[0].performScrollTo().performClick()
+        compose.onAllNodesWithText("Completed · Checks passed")[0].performScrollTo().performClick()
         compose.waitUntil(timeoutMillis = 20_000) { !model.state.value.busy }
         val task = requireNotNull(model.state.value.selected)
         check(task.id == recent.id && task.state == "review")
@@ -141,10 +182,10 @@ class ReviewUiTest {
         capture("sessions")
         compose.onNodeWithText("Routines").performClick()
         compose.onNodeWithText("Daily calendar").performClick()
-        compose.onNodeWithText("Review · Checks failed").performScrollTo()
+        compose.onNodeWithText("Completed · Checks failed").performScrollTo()
         capture("history")
         available = true
-        compose.onNodeWithText("Review · Checks failed").performClick()
+        compose.onNodeWithText("Completed · Checks failed").performClick()
         compose.waitForIdle()
         assertEquals(
             "demo",
@@ -201,7 +242,8 @@ class ReviewUiTest {
         compose.onNodeWithText("Schedule runs").assertDoesNotExist()
         val before = writes.size
         compose.onNodeWithText("Run once").performClick()
-        compose.onNodeWithText("GitHub checks").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Organize session").performClick()
+        compose.onNodeWithText("GitHub checks").performClick()
         capture("checks")
         compose.onNodeWithText("GitHub checks · Pending").assertExists()
         compose.onNodeWithText("These checks cover an earlier commit.").assertExists()
@@ -214,7 +256,7 @@ class ReviewUiTest {
     }
 
     @Test
-    fun oneSidedAndMixedFilesRenderOnlyPopulatedColumns() {
+    fun unifiedFilesShareOneGutterAcrossAdditionsAndRemovals() {
         val patch =
             CodeReview(
                 "sample",
@@ -241,8 +283,9 @@ diff --git a/both.md b/both.md
             }
         }
         compose.onAllNodesWithText("\n\n1\n2").assertCountEquals(2)
-        compose.onNodeWithText("\n\n11\n12\n").assertExists()
-        compose.onNodeWithText("\n\n11\n\n12").assertExists()
+        compose.onNodeWithText("\n\n11\n12\n12").assertExists()
+        compose.onNodeWithText("\n\n11\n12\n").assertDoesNotExist()
+        compose.onNodeWithText("\n\n11\n\n12").assertDoesNotExist()
         compose.onAllNodesWithText("\n\n\n").assertCountEquals(0)
     }
 
@@ -421,8 +464,10 @@ diff --git a/both.md b/both.md
             AppTheme { Start(requireNotNull(ui.access), studio.tasks, requireNotNull(ui.newTask)) }
         }
         val local = hasText("Calendar") and hasText("develop") and hasText("Local Agent · Laptop")
-        compose.onNode(local).performScrollTo().performClick()
-        compose.onNode(local).assertIsSelected()
+        compose.onNodeWithContentDescription("Choose repository").performScrollTo().performClick()
+        compose.onNode(local).performClick()
+        compose.onNodeWithText("Local Agent · Laptop").assertExists()
+        compose.onNodeWithText("Base develop").assertExists()
         compose.onNodeWithText("Model · first").performClick()
         compose.onNodeWithText("second").performClick()
         compose.onNodeWithText("Model · second").assertExists()

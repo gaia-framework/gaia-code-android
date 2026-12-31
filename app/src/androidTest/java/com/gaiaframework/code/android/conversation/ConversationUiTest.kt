@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -34,6 +35,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -42,6 +44,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -65,6 +68,9 @@ import org.junit.Rule
 import org.junit.Test
 import java.io.File
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 class ConversationUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -161,10 +167,17 @@ class ConversationUiTest {
         return """{"id":"demo","title":"Validate API URLs","repository":"Example App","branch":"gaia/urls","targetId":"one",
             "host":"Managed","model":"Luna","state":"$state"$attempt,"version":$version,"updatedAt":"now","reasoningEffort":"low",
             "history":[{"prompt":"Check how API URLs are handled, update validation and run the tests.",
-            "model":"Luna","reasoningEffort":"low","activity":{"id":"run-1","status":"$status","startedAt":"$start"$usage,
+            "model":"Luna","reasoningEffort":"low"${recordedReplies()},"activity":{"id":"run-1","status":"$status","startedAt":"$start"$usage,
             "context":{"inputTokens":4200,"windowTokens":16000,"reservedOutputTokens":4000,"usableTokens":12000,
             "accuracy":"$accuracy","at":"${start.plusSeconds(if (finished) 92 else 50)}"},"entries":[$progress$compact]}$result}]
             $request$followUp$proposal$grant$review$reviewMessage$receipt}"""
+    }
+
+    private fun recordedReplies(): String {
+        if (!grouped || !answered) return ""
+        return ""","clarifications":[{"question":"Which environment?","answer":"Staging"},
+            {"question":"Which checks should run?","answer":"Only the smoke tests"},
+            {"question":"Should the examples include screenshots?"}]"""
     }
 
     private fun questionPayload(question: Boolean): String =
@@ -180,6 +193,14 @@ class ConversationUiTest {
         }
 
     private fun progressEntries(finished: Boolean): String {
+        if (answered && grouped) {
+            val answeredAt = start.plusSeconds(25)
+            return """{"kind":"progress","text":"Reading the URL guide","at":"$start"},
+                {"kind":"clarification","id":"clarification:0","text":"Question answered","at":"$answeredAt"},
+                {"kind":"clarification","id":"clarification:1","text":"Question answered","at":"$answeredAt"},
+                {"kind":"clarification","id":"clarification:2","text":"Question skipped","at":"$answeredAt"},
+                {"kind":"progress","text":"Running smoke tests","at":"${start.plusSeconds(34)}"}"""
+        }
         val events =
             """{"kind":"tool","text":"Read src/api/urls.ts","at":"$start"},
             {"kind":"reasoning","text":"The same helper handles local and hosted URLs.","at":"${start.plusSeconds(12)}"},
@@ -211,8 +232,9 @@ class ConversationUiTest {
             check(replies.getJSONObject(2).getBoolean("skip") && !replies.getJSONObject(2).has("answer"))
             groupWrites++
         } else {
-            check(approval && input.getString("questionId") == "question")
-            check(input.getString("answer") == "Local" && input.length() == 2)
+            val expected = if (approval) "Local" else "Only local examples"
+            check(input.getString("questionId") == "question")
+            check(input.getString("answer") == expected && input.length() == 2)
         }
         answered = true
         version++
@@ -471,6 +493,61 @@ class ConversationUiTest {
         check(approval && decisions.isEmpty() && groupWrites == 1)
     }
 
+    @Test fun recordedAnswersStayWithTheirQuestionsAtLargeText() {
+        grouped = true
+        answered = true
+        open(finished = true, width = 320, height = 675, scale = 1.5f)
+        compose.onNodeWithText("Which environment?").assertDoesNotExist()
+        disclosure("Worked for 1m 32s", "Collapsed").performScrollTo().performClick()
+
+        fun assertPair(
+            question: String,
+            answer: String,
+        ) {
+            val prompt = compose.onNodeWithText(question).performScrollTo().assertIsDisplayed()
+            val reply = compose.onNodeWithText(answer).performScrollTo().assertIsDisplayed()
+            val before = prompt.getUnclippedBoundsInRoot()
+            val after = reply.getUnclippedBoundsInRoot()
+            check(before.left == after.left && before.bottom <= after.top)
+        }
+
+        val before = compose.onNodeWithText("Reading the URL guide").getUnclippedBoundsInRoot()
+        val first = compose.onNodeWithText("Which environment?").getUnclippedBoundsInRoot()
+        check(before.bottom <= first.top && before.left == first.left)
+        assertPair("Which environment?", "Staging")
+        assertPair("Which checks should run?", "Only the smoke tests")
+        assertPair("Should the examples include screenshots?", "Skipped")
+        val after = compose.onNodeWithText("Running smoke tests").getUnclippedBoundsInRoot()
+        check(compose.onNodeWithText("Skipped").getUnclippedBoundsInRoot().bottom <= after.top && after.left == first.left)
+        compose.onNodeWithText("Question answered").assertDoesNotExist()
+        compose.onNodeWithText("Question skipped").assertDoesNotExist()
+        compose.onNodeWithText(summary).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Your reply").assertDoesNotExist()
+        val noChecks = "No check results for this revision"
+        compose.onNodeWithTag("conversation-turns").performScrollToNode(hasText(noChecks))
+        compose.onNodeWithText(noChecks).assertIsDisplayed()
+        compose.onNodeWithText("Run checks").assertDoesNotExist()
+    }
+
+    @Test fun liveRepliesExpandWithWorkingAndCollapseWithoutHidingProgress() {
+        grouped = true
+        answered = true
+        open()
+        val working = compose.onNodeWithText("Working for", substring = true)
+        compose.onNodeWithText("Running smoke tests").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Staging").assertDoesNotExist()
+        working.performScrollTo().performClick()
+        val clock = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
+        val times = listOf(0L, 25L, 34L).map { clock.format(start.plusSeconds(it)) }
+        // Several events can share a minute. The entire question group carries one timestamp.
+        compose.onAllNodesWithText(times[1]).assertCountEquals(times.count { it == times[1] })
+        compose.onNodeWithText("Staging").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Skipped").performScrollTo().assertIsDisplayed()
+        working.performScrollTo().performClick()
+        compose.onNodeWithText("Staging").assertDoesNotExist()
+        compose.onNodeWithText("Running smoke tests").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun groupSurvivesTaskSwitchAndLostReceiptWithoutResubmitting() {
         grouped = true
         loseGroupReceipt = true
@@ -654,7 +731,8 @@ class ConversationUiTest {
         compose.onNodeWithText("Only one summary.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Validate API URLs").assertIsDisplayed()
-        compose.onNodeWithText("Ready for review").assertIsDisplayed()
+        compose.onNodeWithText("Completed").assertIsDisplayed()
+        compose.onNodeWithText("Ready for review").assertDoesNotExist()
         capture("sessions")
         compose.onNodeWithText("Search sessions").performTextInput("no match")
         compose.onNodeWithText("No matches").performScrollTo().assertIsDisplayed()
@@ -910,9 +988,44 @@ class ConversationUiTest {
 
     @Test fun questionIsInlineAlongsideTheTask() {
         open(question = true)
+        compose.onNodeWithContentDescription("Send reply").assertIsNotEnabled()
         compose.onNodeWithText("Both").performClick()
         compose.onNodeWithContentDescription("Send reply").assertIsDisplayed()
         capture("question")
+    }
+
+    @Test fun replyKeepsActionsAndFollowUpNoteTogetherWhileTyping() {
+        open(question = true, width = 390, height = 810)
+        val input = compose.onNodeWithText("Your reply")
+        val send = compose.onNodeWithContentDescription("Send reply")
+        val note = compose.onNodeWithText("If the task finishes first, your reply starts a follow-up.")
+        input.performScrollTo().performClick().performTextInput("Only local examples")
+        input.assertIsFocused()
+        send.assertIsDisplayed()
+        compose.onNodeWithText("Skip").assertIsDisplayed()
+        val field = input.getUnclippedBoundsInRoot()
+        val button = send.getUnclippedBoundsInRoot()
+        check(button.right <= field.right && button.left >= (field.left + field.right) / 2)
+        check(button.top >= field.top && button.bottom <= field.bottom)
+        check(note.getUnclippedBoundsInRoot().top >= field.bottom)
+        capture("reply-typing")
+        send.performClick()
+        compose.waitUntil(5000) {
+            model.state.value.selected
+                ?.question == null
+        }
+        compose.runOnIdle { check(answered) }
+    }
+
+    @Test fun replyExplainsLengthLimitAndRecoversWhenAnOptionIsSelected() {
+        open(question = true)
+        val send = compose.onNodeWithContentDescription("Send reply")
+        compose.onNodeWithText("Your reply").performScrollTo().performTextReplacement("x".repeat(4001))
+        compose.onNodeWithText("Use up to 4,000 characters.").performScrollTo().assertIsDisplayed()
+        send.assertIsNotEnabled()
+        compose.onNodeWithText("Local").performScrollTo().performClick()
+        compose.onNodeWithText("Use up to 4,000 characters.").assertDoesNotExist()
+        compose.runOnIdle { check(!answered && model.state.value.agentReply == "Local") }
     }
 
     @Test fun questionKeepsItsReplyWhenAnApprovalTemporarilyTakesPriority() {
@@ -970,6 +1083,10 @@ class ConversationUiTest {
         compose.onNodeWithText("Both").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Send reply").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Your reply").assertIsDisplayed()
+        val field = compose.onNodeWithText("Your reply").getUnclippedBoundsInRoot()
+        val skip = compose.onNodeWithText("Skip").getUnclippedBoundsInRoot()
+        check(skip.top >= field.bottom)
+        compose.onNodeWithText("A reply starts a follow-up.").performScrollTo().assertIsDisplayed()
         capture("review-question")
     }
 

@@ -22,10 +22,11 @@ fun HostedChecks(
 ) {
     AlertDialog(
         onDismissRequest = { inspect(false) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Text("GitHub checks · ${ciLabel(result.state)}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Last push · ${result.sha}", style = MaterialTheme.typography.bodySmall)
+                Text("Last push · ${result.sha.take(12)}", style = MaterialTheme.typography.bodySmall)
                 if (commit != null && commit != result.sha) Text("These checks cover an earlier commit.")
                 if (result.checks.isEmpty()) Text("GitHub hasn’t reported any checks for this push.")
                 result.checks.forEach { check ->

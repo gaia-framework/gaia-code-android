@@ -6,6 +6,7 @@ import com.gaiaframework.code.CodeHandoff
 import com.gaiaframework.code.CodeProjects
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ProjectChange
+import com.gaiaframework.code.RelatedTask
 import com.gaiaframework.code.SessionBrowser
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.feature.session.Panel
@@ -43,9 +44,12 @@ class NavigationActions internal constructor(
     }
 
     private suspend fun loadList(service: WorkspaceRepository) {
-        listRead++
+        val read = ++listRead
+        val owner = store.generation
         val list = service.sessions.sessions()
+        if (owner != store.generation || store.api !== service || listRead != read) return
         val projects = if (store.ui.access?.projects == true) service.sessions.projects() else null
+        if (owner != store.generation || store.api !== service || listRead != read) return
         val updated = store.ui.copy(sessions = list, projects = projects)
         val linked =
             updated.linked?.takeIf { pair ->
@@ -59,26 +63,55 @@ class NavigationActions internal constructor(
         store.ui = updated.copy(linked = linked, reconnecting = false, sidebarStale = false)
     }
 
+    internal suspend fun reloadRepositories(
+        service: WorkspaceRepository,
+        removedTarget: String? = null,
+    ) {
+        val owner = store.generation
+        val access = service.sessions.capabilities()
+        if (owner != store.generation || store.api !== service || !retainAccess(access, removedTarget)) return
+        store.ui = store.ui.withAccess(access)
+        loadList(service)
+    }
+
     fun openHandoff(route: CodeHandoff) {
         if (store.ui.busy || store.ui.access == null) return
         if (!route.matches(store.ui.server)) {
             store.ui = store.ui.copy(error = "Connect to the same GAIA server to open this session.")
             return
         }
+        openSessionLink(route.sessionId)
+    }
+
+    fun openSessionLink(sessionId: String) {
+        if (CodeHandoff.link(sessionId) == null || store.ui.busy || store.ui.access == null) return
         if (!store.ui.canStartRoutine ||
             store.ui.linked != null ||
             store.ui.newTask != null ||
             store.ui.question.isNotBlank() ||
             store.ui.line.isNotBlank() ||
+            store.ui.attachments.isNotEmpty() ||
             store.ui.restore != null
         ) {
             store.ui = store.ui.copy(error = "Finish your draft, review or terminal session before reopening from GAIA.")
             return
         }
-        reconcile(route.sessionId)
+        reconcile(sessionId)
     }
 
     fun refresh() = reconcile(null, foreground = store.ui.selected == null)
+
+    fun openRelated(
+        parentId: String,
+        child: RelatedTask,
+        destination: Panel = Panel.TASK,
+    ) {
+        val ui = store.ui
+        val parent = ui.selected ?: return
+        if (!ui.canOpenRelated || parent.id != parentId || parent.relatedTasks.singleOrNull { it.id == child.id } != child) return
+        if (destination !in setOf(Panel.TASK, Panel.CHANGES, Panel.CHECKS)) return
+        reconcile(child.id, related = child, destination = destination)
+    }
 
     /** Open only the task returned for this draft and preserve typed instructions for manual review. */
     fun openVoiceTask(id: String) {
@@ -96,6 +129,8 @@ class NavigationActions internal constructor(
     internal fun reconcile(
         requested: String?,
         foreground: Boolean = false,
+        related: RelatedTask? = null,
+        destination: Panel = Panel.TASK,
     ) {
         val service = store.api ?: return
         store.once(onFailure = if (foreground) ::readFailed else store::handle) {
@@ -103,7 +138,14 @@ class NavigationActions internal constructor(
             if (store.api !== service || !retainAccess(access)) return@once
             store.ui = store.ui.withAccess(access)
             loadList(service)
-            if (requested == null) refreshSelection(service) else openRequested(service, access, requested)
+            if (requested == null) refreshSelection(service) else openRequested(service, access, requested, related)
+            if (related != null &&
+                store.api === service &&
+                store.ui.selected?.id == related.id &&
+                destination in store.ui.panels
+            ) {
+                store.ui = store.ui.copy(panel = destination)
+            }
         }
     }
 
@@ -111,6 +153,7 @@ class NavigationActions internal constructor(
         service: WorkspaceRepository,
         access: CodeCapabilities,
         requested: String,
+        related: RelatedTask?,
     ) {
         val entry = store.ui.sessions.singleOrNull { it.id == requested }
         if (entry == null || access.archive && store.ui.projects?.archived(entry) == true) {
@@ -118,8 +161,10 @@ class NavigationActions internal constructor(
             store.ui = store.ui.copy(error = "This session is unavailable for the connected account.")
             return
         }
+        if (related != null && (!access.canReview || entry.targetId != related.targetId)) throw CodeFailure(409)
         val detail = service.sessions.detail(requested)
-        if (detail.version < entry.version) throw CodeFailure(409)
+        if (detail.id != requested || detail.version < entry.version || detail.targetId != entry.targetId) throw CodeFailure(409)
+        if (related != null && (detail.targetId != related.targetId || detail.version < related.version)) throw CodeFailure(409)
         if (detail.id == store.ui.selected?.id) {
             store.update(detail)
             store.ui = store.ui.copy(panel = Panel.TASK)
@@ -358,11 +403,23 @@ class NavigationActions internal constructor(
     }
 
     /** A passive refresh must invalidate retained workspace data just like a foreground reload. */
-    private fun retainAccess(next: CodeCapabilities): Boolean {
+    private fun retainAccess(
+        next: CodeCapabilities,
+        removedTarget: String? = null,
+    ): Boolean {
         val previous = store.ui.access
+        // The server derives interactive from the remaining targets. Only the acknowledged removal
+        // of the last interactive import can explain that change without a pairing downgrade.
+        val removedLast =
+            removedTarget != null &&
+                previous?.managedRepositories == true &&
+                next.managedRepositories &&
+                previous.targets.singleOrNull { it.interactive }?.id == removedTarget &&
+                next.targets.none { it.interactive || it.id == removedTarget }
+        val lostAccess = previous?.interactive == true && !next.interactive && !removedLast
         when {
             !next.supported -> store.clear(RECONNECT)
-            previous?.interactive == true && !next.interactive || previous?.canReview == true && !next.canReview ->
+            lostAccess || previous?.canReview == true && !next.canReview ->
                 store.clear("Access changed. Connect again to continue.")
             else -> return true
         }

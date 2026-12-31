@@ -6,21 +6,30 @@ Open a task and choose a tab. Use **+** to open another tool. See [Browser](shar
 
 When the server advertises `worktreeStatus`, local reviews verify the
 checkout on open, refresh and foreground polling. If files have changed,
-use **Changes → Branch → Rerun checks** to obtain a new review. Saving,
+use **Changes → Branch → Rerun checks** when available. If this session
+cannot run checks, refresh after an authorized user updates the review. Saving,
 staging and committing are blocked while the review is stale or the agent
 cannot verify it.
 
-- **Task** shows the conversation, checks and checkpoints. **Side chat** asks
-  a separate, read-only question when the server permits it. Preview the
-  changes a checkpoint restore would make before confirming it. A blocked
+- **Task** shows the conversation and review. Expand **Checkpoints** to see
+  saved revisions and preview a restore before confirming it. **Side chat** asks
+  a separate, read-only question when the server permits it. A blocked
   checkout may also offer a recovery check.
-- **Task** and **Changes → Branch** show the saved revision beside its check
-  results. **Checks failed** means at least one check reported a failure.
+- For a single repository, tap the changed file count to review the diff,
+  **Workspace checks** for saved check output or the PR link to open GitHub.
+  If the checkout is offline or unverified, refresh before relying on saved results.
+  For multiple repositories, tap the **repositories** count to choose one.
+  **Changes →
+  Branch** also shows these results. **Checks failed** means at least one check reported a failure.
   **Checks incomplete** means a final result is missing and no check has
   failed. **No check results for this revision** can appear after editing.
   Choose **Run checks** to verify that revision. **View check output** shows
-  failures first. All checks must pass for **Checks passed** to appear.
-- **Changes** loads Git scopes, folds files and shows old and new line numbers.
+  failures first. Check the counts under **Workspace checks** before committing.
+- **Changes** loads Git scopes and folds files. Unified diffs use one
+  line-number column. Removed lines show the original number. Other lines
+  show their number in the updated file. The `+` and `-` markers identify
+  changes without relying on color. Side-by-side mode numbers each file
+  independently.
   When multiple files change, **Filter changed files** matches paths without
   regard to letter case, including previous names. **Collapse all** and
   **Expand all** affect the matching files. **Clear filter** restores the
@@ -36,11 +45,12 @@ cannot verify it.
   **Stage hunk** and **Unstage hunk** beside each change. Each request binds
   the file and line range to both compared trees and the task revision.
   After a conflict, refresh and recheck the range before trying again.
+  **Add note** saves feedback on the task in GAIA. **Add a line note**
+  also records the file and line for this revision. Both appear in
+  **Task notes**. Neither posts a comment to GitHub.
   To commit, stage all changes or leave everything unstaged. Review the
   full change on **Branch**. Commit and push require separate decisions.
-  For GitHub-hosted publication, review the commit in GAIA Assistant.
-  Push the reviewed commit there, then separately confirm **Open draft
-  pull request** with a title after verifying the destination and base.
+  See [task branches and GitHub](#task-branches-and-github) for publication.
 - **Files** searches paths across the whole repository, ignoring case. Each
   page shows at most 250 files. Use the previous and next arrows or type
   part of a path. Searching cancels superseded reads and preserves any
@@ -54,7 +64,140 @@ cannot verify it.
   checkout. Commands are never retried automatically.
 - Targets marked as local by the server support editing, review, staging,
   configured checks, recovery, isolated debugging and commits when authorized. They do not offer
-  an arbitrary command prompt, interactive shell, checkpoint restore or push.
+  an arbitrary command prompt, interactive shell or checkpoint restore.
+
+## Task branches and GitHub
+
+Choose the repository and host in **New task**. With **Managed Docker** the
+server manages the isolated checkout. With **Local Agent** the approved
+computer hosts it. On either host the repository picker shows the base
+branch. **Automatic** creates `gaia/<task ID>`.
+
+Tap the selected repository to choose a different checkout or execution
+host. Search by name or host in larger lists. In **More settings** (…),
+open **Starting branch** to search approved bases on Managed Docker or
+the Local Agent. The picker refreshes when opened and scrolls to your
+selection. Search narrows the list without changing the base. Tap a
+branch to select it or **Cancel** to keep the current selection. If the
+server limits the list, search covers only the returned branches.
+Older servers use the branches offered at setup,
+including just the approved base for a Local Agent. Changing the base
+also refreshes the checkout used for a new voice task.
+
+**Additional repositories** limits the other repositories this task can
+use when requested. Keep **All eligible repositories** to use the server
+group or clear it and select up to 15 in addition to the primary repository. Selecting none limits the task to
+the primary repository. Changing the primary checkout resets these choices.
+
+If the server advertises `customBranches`, tap **More settings** (…)
+on the selected repository to enter a new **Task branch** such as
+`feature/calendar`. Tap the same button to collapse the field. The name
+stays visible on the selected repository. The × in the field (**Use automatic branch**)
+clears it. Switching repositories resets the branch and permissions. The branch
+applies to typed tasks and new voice tasks. It does not rename the base
+or an existing branch.
+
+The name may contain up to 128 ASCII characters. Start each part between
+slashes with a letter or digit. Other allowed characters are a period,
+hyphen or underscore. Avoid `..`, trailing periods, `.lock` endings,
+`refs/`, `HEAD`, reserved device names such as `CON`, full object IDs and
+the base name. The server checks
+availability and policy when starting the task.
+
+### Workspace access
+
+New tasks show the access modes offered by the selected host. **Read
+only** lets the agent inspect files without edits or commands. **Workspace
+access** is the default when available. It allows approved worktrees
+and configured checks. **Full access** requires an explicit selection
+and typed request. On Local Agent it can run commands as the signed-in
+user, reach files outside the checkout and use available credentials.
+On Managed Docker the commands run inside a disposable container.
+Confirm the host before choosing **Use full access**. **Cancel** keeps
+the previous mode. Switch to **Workspace access** and tap **Apply** to
+return to the default. Changing repositories resets the choice to the
+new host’s default. Browser and desktop controls have their own grants.
+
+### GitHub permissions
+
+Choose **Settings → Manage GitHub connection** or use the link in
+**Workspace permissions**. Android opens the paired server’s Assistant
+in your browser without passing the pairing token. Sign in to the right
+account and check the intended repositories and host permissions.
+
+Publishing is optional. An approved checkout alone does not grant GitHub
+access. The server must enable publication for the target and grant the
+action to this client. The **Permissions** menu controls debugging and
+tool approvals when enabled for the selected repository. Choosing **Auto**
+does not grant GitHub access. Android never needs a GitHub token for
+this flow.
+
+**Workspace checks** report the configured checks for the saved checkout
+revision. After committing, **GitHub** shows the publication destination,
+the commit and the next permitted action. After a push, **GitHub checks**
+shows what GitHub reported for that push when the server supports it.
+These results can arrive later or refer to an earlier commit. A successful
+workspace check does not guarantee that GitHub will allow a merge.
+Expand the short commit ID in the confirmation to check the full SHA.
+After opening a draft, tap its PR row in **Changes** to see
+details, **Open on GitHub**, **GitHub checks** and available actions.
+Use **Organize session → GitHub checks** in the task header to inspect a
+push directly. Use **Changes → Branch** for manual publication and merge
+decisions. The conversation keeps these controls out of the reply.
+The row shows the latest published commit when space allows. If you commit
+again, expand the row to compare your new local commit with the last push.
+Each task links to one pull request. In **Linked tasks**, expand either
+task’s PR to inspect it independently. Choose **Open task** to review its
+checks or change its publication state.
+
+When the agent starts work on other authorized checkouts, tap the
+**repositories** count in the conversation. The list includes the current
+repository and each delegated task with its host, branch, available check
+results and verified PR link. Search lists of six or more by repository,
+host or branch. Tap the file count for **Changes**, the check result
+for **Workspace checks**, or the repository name for the conversation.
+Android verifies access before opening another task. Refresh the primary
+task for updates. In **Recent**, the
+primary conversation groups delegated tasks. Pinned tasks, tasks needing
+attention and tasks without a visible parent remain accessible. Search
+and status filters can also find individual tasks. **Linked tasks** is a
+separate tool for comparing two tasks you choose.
+
+### Manual Git actions
+
+1. Open **Changes → Branch**, clear any filters and review the full diff.
+   Run the configured checks. Once they pass, choose **Commit changes**
+   and enter a message. This writes to the task checkout only.
+2. If offered, choose **Push commit** and verify the destination, task
+   branch and SHA before confirming. Pushing can trigger remote workflows.
+3. Choose **Open draft pull request**, check the base and enter a title.
+   **Mark ready for review** is separate and can notify reviewers.
+4. Only use **Merge pull request** when you intend to update the base.
+   Review the pull request, destination and commit, then type the exact
+   task branch to enable **Confirm merge**. GitHub rules still apply.
+
+Each decision is bound to the session version and reviewed revision.
+An out-of-date or unavailable checkout, incomplete checks, a changed
+commit or a missing grant can prevent publication. Refresh and review
+the current state before retrying. On older servers, GitHub publication
+may be available only in the signed-in Assistant.
+
+### Follow up on a draft in chat
+
+After opening a draft on **Managed Docker** or **Local Agent**, use the
+main task conversation to ask whether GitHub checks passed for the
+pushed commit. If GitHub reports no checks, the result is unknown.
+
+When an administrator enables GitHub publishing in chat, you can ask
+the coding agent in your own words to mark the linked draft ready for
+review. This can notify reviewers. To merge the pull request into its base
+branch, authorize the agent to merge in a separate chat request. You can
+also use the GitHub buttons for either action.
+
+The agent uses typed tools bound to the task’s repository and pull request.
+Availability depends on the host grant, paired client permissions, reviewed
+revision, branch and checks. GitHub’s required approvals and branch
+protections still apply.
 
 ## Interrupted tasks
 

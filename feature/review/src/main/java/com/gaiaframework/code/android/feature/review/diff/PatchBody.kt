@@ -77,22 +77,6 @@ internal fun activityPatches(
     }
 }
 
-private data class Half(
-    val cells: List<DiffCell?>,
-    val numbers: List<List<Int?>>,
-)
-
-private fun DiffPresentation.halves(): List<Half> {
-    val left = rows.map { it.left }
-    val before = left.map { it?.line?.old }
-    if (split) {
-        val right = rows.map { it.right }
-        return listOf(Half(left, listOf(before)), Half(right, listOf(right.map { it?.line?.new })))
-    }
-    val after = left.map { it?.line?.new }
-    return listOf(Half(left, listOf(before, after).filter { column -> column.any { it != null } }))
-}
-
 private fun DiffCell?.value() =
     this
         ?.line
@@ -103,7 +87,7 @@ private fun DiffCell?.value() =
 /** Measure whole columns together, rather than composing thousands of Text nodes.
  * Blank continuations keep the gutter and both halves aligned after wrapping.
  */
-private fun Half.rowHeights(
+private fun DiffColumn.rowHeights(
     width: Int,
     style: TextStyle,
     measurer: TextMeasurer,
@@ -121,7 +105,7 @@ private fun Half.rowHeights(
     return heights
 }
 
-private fun Half.code(
+private fun DiffColumn.code(
     colors: ColorScheme,
     heights: IntArray,
     wrapped: IntArray,
@@ -157,18 +141,19 @@ internal fun PatchBody(
     if (view.hidden > 0) Caption("Hidden lines: ${view.hidden}")
     if (view.rows.isEmpty()) return
     val style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-    val halves = remember(view) { view.halves() }
+    val halves = remember(view) { view.columns() }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         val digits =
             remember(halves) {
-                halves.flatMap { it.numbers }.maxOfOrNull { column -> (column.filterNotNull().maxOrNull() ?: 0).toString().length } ?: 1
+                val largest = halves.maxOf { side -> side.numbers.maxOfOrNull { it ?: 0 } ?: 0 }
+                if (largest == 0) 0 else largest.toString().length
             }
         val pad = with(density) { 6.dp.roundToPx() * 2 }
-        val gutter = measurer.measure("0".repeat(digits), style).size.width + pad
+        val gutter = if (digits == 0) 0 else measurer.measure("0".repeat(digits), style).size.width + pad
         val halfWidth = constraints.maxWidth / halves.size
-        val available = halfWidth - gutter * halves.first().numbers.size - pad
+        val available = halfWidth - gutter - pad
         val wrap = options.wrap && available > pad
         val width = if (wrap) available else 0
         val wrapped = remember(halves, width, style, measurer) { halves.map { it.rowHeights(width, style, measurer) } }
@@ -186,7 +171,7 @@ internal fun PatchBody(
 
 @Composable
 private fun DisplayHalf(
-    half: Half,
+    half: DiffColumn,
     style: TextStyle,
     wrap: Boolean,
     gutter: Int,
@@ -198,21 +183,20 @@ private fun DisplayHalf(
     val lines = remember(half, colors, heights, wrapped) { half.code(colors, heights, wrapped) }
     val width = with(LocalDensity.current) { gutter.toDp() }
     Row(Modifier.width(halfWidth)) {
-        half.numbers.forEachIndexed { index, column ->
+        if (gutter > 0) {
             val numbers =
-                remember(column, heights) {
+                remember(half.numbers, heights) {
                     buildString {
-                        column.forEachIndexed { row, number ->
+                        half.numbers.forEachIndexed { row, number ->
                             if (row > 0) append('\n')
                             if (number != null) append(number.toString())
                             repeat(heights[row] - 1) { append('\n') }
                         }
                     }
                 }
-            val shade = if (index == 0) colors.surfaceContainerHigh else colors.surfaceContainer
             Text(
                 numbers,
-                Modifier.width(width).background(shade).padding(horizontal = 6.dp),
+                Modifier.width(width).background(colors.surfaceContainerHigh).padding(horizontal = 6.dp),
                 style = style,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.End,

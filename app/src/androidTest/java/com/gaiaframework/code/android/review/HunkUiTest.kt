@@ -63,6 +63,7 @@ class HunkUiTest {
         }
 
         fun click(label: String) = compose.onNodeWithText(label).performScrollTo().performClick()
+        compose.onAllNodesWithText("100\n", substring = true).assertCountEquals(1)
         click("Diff options")
         click("Side by side")
         click("Hide whitespace-only edits")

@@ -97,13 +97,28 @@ import com.gaiaframework.code.validSessionTitle
     }
 }
 
+@Composable
+private fun ReviewMenuItem(
+    label: String,
+    action: (() -> Unit)?,
+    close: () -> Unit,
+) {
+    if (action == null) return
+    DropdownMenuItem({ Text(label) }, {
+        close()
+        action()
+    })
+}
+
 @Composable internal fun Organize(
     ui: WorkbenchState,
     session: CodeSession,
     model: NavigationActions,
+    reviewChanges: (() -> Unit)? = null,
+    inspectChecks: (() -> Unit)? = null,
 ) {
     val catalog = ui.projects
-    if (catalog == null && ui.access?.renameSessions != true) return
+    if (catalog == null && ui.access?.renameSessions != true && reviewChanges == null && inspectChecks == null) return
     val id = session.id
     var menu by remember(id) { mutableStateOf(false) }
     var moving by remember(id) { mutableStateOf(false) }
@@ -113,6 +128,8 @@ import com.gaiaframework.code.validSessionTitle
     Box {
         Tool(Icons.Outlined.MoreVert, "Organize session", !ui.busy) { menu = true }
         DropdownMenu(menu, { menu = false }) {
+            ReviewMenuItem("Review changes", reviewChanges) { menu = false }
+            ReviewMenuItem("GitHub checks", inspectChecks) { menu = false }
             if (ui.access?.renameSessions == true) {
                 DropdownMenuItem({ Text("Rename session") }, {
                     editing = session

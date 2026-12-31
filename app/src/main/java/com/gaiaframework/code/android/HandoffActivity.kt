@@ -21,8 +21,7 @@ class HandoffActivity : Activity() {
                     intent.getStringExtra(CodeHandoff.SESSION),
                     intent.getStringExtra(CodeHandoff.BINDING),
                 ) ?: return
-            PendingHandoff.inbox.value = PendingHandoff(hint)
-            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            forward(PendingHandoff(hint.sessionId, hint))
             setResult(RESULT_OK)
         } finally {
             finish()
@@ -30,8 +29,28 @@ class HandoffActivity : Activity() {
     }
 }
 
+/** Untrusted links can request navigation only. Extras cannot select a server, pair a device or grant access. */
+class SessionLinkActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        try {
+            if (savedInstanceState != null || intent.action != Intent.ACTION_VIEW) return
+            val id = CodeHandoff.linkedSession(intent.dataString) ?: return
+            forward(PendingHandoff(id))
+        } finally {
+            finish()
+        }
+    }
+}
+
+private fun Activity.forward(request: PendingHandoff) {
+    PendingHandoff.inbox.value = request
+    startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
 internal class PendingHandoff(
-    val route: CodeHandoff,
+    val sessionId: String,
+    val route: CodeHandoff? = null,
 ) {
     private val expires = SystemClock.elapsedRealtime() + 180_000
     val remaining get() = expires - SystemClock.elapsedRealtime()

@@ -52,7 +52,11 @@ changing stored state, permissions or interrupted operations.
 
 ## Submit a pull request
 
-Target `develop`. Describe what changes for the user, how to reproduce the
+GitHub opens `main` by default. For feature PRs, select
+`develop` as the base before opening the PR. Maintainers cut
+`release/*` from `develop` and target `main` for the release.
+
+Describe what changes for the user, how to reproduce the
 original problem and what you verified. Separate JVM and script test results,
 APK builds, device runs with API levels and live server checks. Building a
 test APK only verifies compilation. Include redacted screenshots for UI changes

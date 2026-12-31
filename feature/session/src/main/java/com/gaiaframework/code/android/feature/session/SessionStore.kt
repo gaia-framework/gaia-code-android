@@ -54,7 +54,7 @@ internal class SessionStore(
                 agents.close()
             }
             // The new-task sheet changes the call destination but leaves the conversation underneath it.
-            if (changedTask || previous.newTask?.targetId != v.newTask?.targetId) {
+            if (changedTask || previous.newTask?.targetId != v.newTask?.targetId || previous.newTask?.baseBranch != v.newTask?.baseBranch) {
                 speech?.leave()
             } else if (previous.panel != v.panel) {
                 // A call belongs to the task. Only one-off playback belongs to a panel.
@@ -216,7 +216,11 @@ internal class SessionStore(
         rememberPrompt()
         turns.reset()
         agents.close()
-        value.value = withoutSelection().withSession(session, verification).copy(taskDraft = draft.prompt, attachments = draft.attachments)
+        value.value =
+            withoutSelection()
+                .showRecentSessions()
+                .withSession(session, verification)
+                .copy(taskDraft = draft.prompt, attachments = draft.attachments)
         drafts.load()
         return true
     }

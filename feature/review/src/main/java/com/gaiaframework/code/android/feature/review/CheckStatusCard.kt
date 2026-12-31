@@ -46,7 +46,6 @@ import com.gaiaframework.code.android.feature.session.review.ReviewActions
     val report = remember(review) { CheckReport(review) }
     val branch = ui.scope == ReviewScope.BRANCH && ui.range == null
     val permitted = CodeAction.RERUN.available(task, access)
-    val enabled = !ui.busy && !ui.dirty && ui.shell == null && ui.error == null
     var expanded by remember(task.id, review.revision, showOutput) { mutableStateOf(showOutput) }
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -57,23 +56,30 @@ import com.gaiaframework.code.android.feature.session.review.ReviewActions
                     CheckOutcome.PASSED -> colors.primary
                     else -> colors.onSurface
                 }
-            Text(report.outcome.title, style = MaterialTheme.typography.titleSmall, color = color)
-            Caption(listOf("Saved revision " + report.revision.take(10), report.counts).filter(String::isNotEmpty).joinToString(" · "))
-            Caption(
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Workspace checks", style = MaterialTheme.typography.titleSmall)
+                if (report.counts.isNotEmpty()) Text(report.counts, style = MaterialTheme.typography.bodyMedium, color = color)
+            }
+            if (report.outcome == CheckOutcome.MISSING) Text(report.outcome.title, style = MaterialTheme.typography.bodyMedium)
+            Caption("Saved revision " + report.revision.take(10))
+            val guidance =
                 when {
+                    ui.checkout == Checkout.CHANGED && !permitted -> "These results are out of date. This session cannot run checks."
+                    ui.checkout == Checkout.CHANGED && !branch -> "Open Changes → Branch to run checks on the current checkout."
                     ui.checkout == Checkout.CHANGED -> "Files have changed since this review. Run checks on the current checkout."
                     !ui.verified -> "Reconnect and refresh to verify the current checkout."
                     !permitted && report.outcome != CheckOutcome.PASSED -> "Checks cannot be run here. Refresh for the latest results."
                     !branch && report.outcome != CheckOutcome.PASSED -> "Open Changes → Branch to run checks for this revision."
+                    task.commitRevision == review.revision && report.outcome == CheckOutcome.PASSED -> null
                     else -> report.guidance
-                },
-            )
+                }
+            guidance?.let { Caption(it) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (review.checks.isNotEmpty()) {
                     TextButton({ expanded = !expanded }) { Text(if (expanded) "Hide output" else "View check output") }
                 }
                 if (branch && permitted && ui.checkout.allows(CodeAction.RERUN)) {
-                    OutlinedButton({ actions.decide(CodeDecision(task, CodeAction.RERUN, access)) }, enabled = enabled) {
+                    OutlinedButton({ actions.decide(CodeDecision(task, CodeAction.RERUN, access)) }, enabled = ui.reviewActionsEnabled) {
                         Text(report.runLabel)
                     }
                 }

@@ -1,18 +1,27 @@
 # Projects and automation
 
-The project list shows pinned tasks first, then project groups and unassigned
-tasks. Filters survive opening a task and returning to the list. If the
-server advertises `turnModels` and more than one model, select a model above
+The Recent list keeps sessions from all projects in server order. Use
+**Pinned** for saved sessions or **All projects** to select a project. Search by
+project, session title, repository, branch, host, model, status or a session ID
+starting with `#`. Opening a session preserves your filters. Starting a new typed
+task or routine clears them so the new session is visible.
+
+If the server advertises `turnModels` and more than one model, select a model above
 the follow-up field to change it. An unchanged choice omits the override.
 The task and individual turns show the model reported by the server.
+
+**Completed** means the agent finished the run. A pending question or
+approval takes priority in the task list. Open the task to inspect the
+changes and check results. Completion alone does not mean that checks
+passed or that changes were committed or published.
 
 Open a recent or pinned session, search projects or start a task on an
 authorized target. When multiple models are enabled, choose one before
 starting the task. Tablets show sessions and task content together.
 
 Use **Active** for queued, running or stopping tasks. **Needs you** shows
-tasks waiting for a reply or approval you can give. A task waiting for both
-counts once. The numbers reflect your current search and project. Tap the
+blocked tasks and tasks waiting for a reply or approval you can give. A task
+waiting for both counts once. The numbers reflect your current search and project. Tap the
 selected filter again to remove it, or choose **Show all statuses** when
 the last matching task finishes. Switching tasks leaves other work running.
 
@@ -83,6 +92,6 @@ results are never counted as passes. Personal inbox alerts remain in the
 Assistant, which can hand an authorized task to this paired app.
 
 If the server grants `ci` and review access, open a pushed task and select
-**GitHub checks**. Results are bound to the last pushed SHA. A new local
+**Organize session → GitHub checks**. Results are bound to the last pushed SHA. A new local
 commit can have a different SHA. Use **Refresh checks** to fetch status
 again without rerunning a workflow.

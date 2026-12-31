@@ -36,6 +36,7 @@ A phone shows one workspace tab at a time. On a tablet, keep the task beside its
 | Pair, reconnect or open a task from the Assistant | [Connection and recovery](docs/connection.md) |
 | Steer work, delegate, attach media, answer questions or call | [Conversations](docs/conversations.md) |
 | Review diffs, edit files, preview documents or debug | [Workspace](docs/workspace.md) |
+| Name a task branch, push a commit or open a pull request | [GitHub publication](docs/workspace.md#task-branches-and-github) |
 | Compare tasks, run routines and inspect GitHub checks | [Projects and automation](docs/projects.md) |
 | Use a workspace preview, desktop Chrome or a Computer | [Browser](docs/shared-browser.md) |
 | Change the app or SDK | [Architecture](docs/architecture.md) · [Development](docs/development.md) |

@@ -4,14 +4,17 @@ import com.gaiaframework.code.VoiceCheckout
 import com.gaiaframework.code.VoiceTask
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.conversation.permissionOptions
+import com.gaiaframework.code.android.feature.session.validWorkspace
 
 /** Validate the selected target again after the Android microphone permission prompt. */
 fun WorkbenchState.voiceTask(checkout: VoiceCheckout?): VoiceTask? {
     val draft = newTask ?: return null
+    if (draft.textOnly) return null
     val catalog = access ?: return null
     val target = catalog.targets.singleOrNull { it.id == draft.targetId } ?: return null
     if (!catalog.canCreate || dirty || shell != null || draft.attempted != null || draft.allowDebug) return null
-    if (!catalog.supportsDelegation(draft.delegation)) return null
+    if (!catalog.supportsDelegation(draft.delegation) || !draft.canUseBranch(catalog)) return null
+    if (draft.accessMode == "full" || !draft.validWorkspace(catalog)) return null
     if (!catalog.supportsAgentWorkspace(draft.delegation, draft.targetId, draft.agentWorkspace)) return null
     val model = draft.resolvedModel(catalog) ?: return null
     if (model != catalog.model && model !in catalog.models) return null
@@ -28,5 +31,9 @@ fun WorkbenchState.voiceTask(checkout: VoiceCheckout?): VoiceTask? {
         draft.delegation,
         draft.agentEdits,
         draft.agentWorkspace,
+        branchName = draft.requestedBranch,
+        accessMode = draft.requestedAccess,
+        baseBranch = draft.baseBranch,
+        additionalTargetIds = draft.additionalTargetIds,
     )
 }

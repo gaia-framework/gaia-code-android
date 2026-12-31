@@ -66,7 +66,8 @@ private fun Modifier.disclose(
     model: TaskActions,
     canOpenFile: Boolean,
 ) {
-    var open by rememberSaveable(run, group.first.id, group.first.at) { mutableStateOf(false) }
+    val first = group.first ?: return
+    var open by rememberSaveable(run, first.id, first.at) { mutableStateOf(false) }
     val title = remember(group) { group.summary() }
     val state = group.state
     val colors = MaterialTheme.colorScheme

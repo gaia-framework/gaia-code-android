@@ -49,15 +49,19 @@ import com.gaiaframework.code.android.feature.review.recovery.RebaseDialog
 import com.gaiaframework.code.android.feature.review.recovery.RecoveryDecision
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.review.ReviewActions
+import com.gaiaframework.code.android.feature.session.review.canConfirm
 import com.gaiaframework.code.android.feature.session.review.canRebase
 import com.gaiaframework.code.android.feature.session.review.canStage
 import com.gaiaframework.code.android.feature.session.review.hunks
+import com.gaiaframework.code.android.feature.session.review.publishes
+import com.gaiaframework.code.canInspectCi
 import com.gaiaframework.code.patches
 
 @Composable fun Changes(
     ui: WorkbenchState,
     model: ReviewActions,
     s: CodeSession,
+    inspectCi: (() -> Unit)? = null,
 ) {
     val access = ui.access ?: return
     val review = ui.currentReview ?: return
@@ -75,22 +79,17 @@ import com.gaiaframework.code.patches
             }
         }
     val branch = ui.scope == ReviewScope.BRANCH && ui.range == null
-    val enabled = !ui.busy && !ui.dirty && ui.pendingDraft == null && ui.shell == null && ui.error == null
+    val enabled = ui.reviewActionsEnabled
     val wholeChange = enabled && !display.filtered && filter.isBlank()
     val actions =
         CodeAction.entries.filter {
-            it != CodeAction.RERUN &&
-                it != CodeAction.DRAFT &&
-                !(it == CodeAction.PUSH && s.github) &&
-                it.available(s, access) &&
-                branch &&
-                ui.checkout.allows(it)
+            branch && it != CodeAction.RERUN && it.canConfirm(s, access) && ui.checkout.allows(it)
         }
-    var decision by remember(s.id) { mutableStateOf<Pending?>(null) }
+    var decision by remember(s.id, access) { mutableStateOf<Pending?>(null) }
     ui.rebase?.let { RebaseDialog(ui, it, model.rebase) }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
         reviewHeader(ui, model, s, access, branch, enabled)
-        item { ReviewSummary(ui, review, patches.isEmpty()) }
+        item { ReviewSummary(ui, review, patches.isEmpty(), showRevision = !branch || s.state != "review" || !access.canReview) }
         if (patches.isNotEmpty()) item { DiffSettings(display) { display = it } }
         if (patches.size > 1) {
             item {
@@ -102,11 +101,16 @@ import com.gaiaframework.code.patches
                 decision = it
             }
         }
-        if (branch && s.github && s.commitSha != null) {
-            item { Caption(s.pullRequest ?: "Review the commit in GAIA Assistant to push or open a draft pull request.") }
+        val (publish, local) = actions.partition { it.publishes }
+        if (local.isNotEmpty()) {
+            item { ReviewActionsRow(s, local, enabled, wholeChange) { decision = it } }
         }
-        if (actions.isNotEmpty()) {
-            item { ReviewActionsRow(s, actions, enabled, wholeChange) { decision = it } }
+        if (branch && access.canReview && (s.commitSha != null || s.pullRequest != null || s.canInspectCi(access))) {
+            item {
+                PublicationStatus(s, ui.busy, inspectCi?.takeIf { s.canInspectCi(access) }) {
+                    if (publish.isNotEmpty()) ReviewActionsRow(s, publish, enabled, wholeChange) { decision = it }
+                }
+            }
         }
         reviewFooter(ui, model, s, branch)
     }
@@ -128,7 +132,9 @@ private val CodeAction.title get() =
         CodeAction.COMMIT -> "Commit changes"
         CodeAction.PUSH -> "Push commit"
         CodeAction.DRAFT -> "Open draft pull request"
-        CodeAction.COMMENT -> "Add comment"
+        CodeAction.READY -> "Mark ready for review"
+        CodeAction.MERGE -> "Merge pull request"
+        CodeAction.COMMENT -> "Add note"
         CodeAction.RERUN -> "Rerun checks"
     }
 
@@ -157,6 +163,7 @@ private fun ReviewSummary(
     ui: WorkbenchState,
     review: CodeReview,
     empty: Boolean,
+    showRevision: Boolean,
 ) {
     Text(
         if (review.files.size == 1) {
@@ -166,7 +173,7 @@ private fun ReviewSummary(
         },
         style = MaterialTheme.typography.titleMedium,
     )
-    Caption("Revision " + review.revision.take(12))
+    if (showRevision) Caption("Revision " + review.revision.take(12))
     if (ui.interactive && (ui.scope == ReviewScope.STAGED || ui.scope == ReviewScope.UNSTAGED)) {
         Caption("Staging organizes changes for review. To commit, stage all changes or leave everything unstaged.")
     }
@@ -260,6 +267,9 @@ private fun LazyListScope.reviewFooter(
 ) {
     if (s.state == "blocked") item { RecoveryDecision(ui, model, s) }
     if (!branch) item { Caption("Switch to Branch to review the complete patch and approve changes.") }
+    if (s.comments.isNotEmpty()) {
+        item { Text("Task notes", style = MaterialTheme.typography.titleSmall) }
+    }
     items(s.comments) { comment ->
         Caption(
             (comment.path ?: "General") + (comment.line?.let { " · Line $it" } ?: "") +
@@ -280,8 +290,10 @@ private fun ReviewDecision(
 ) {
     var body by remember(d) { mutableStateOf("") }
     var line by remember(d) { mutableStateOf(d.line?.toString().orEmpty()) }
-    val push = d.action == CodeAction.PUSH
-    AlertDialog(onDismissRequest = dismiss, title = { Text(d.action.title) }, text = {
+    val fieldLabel = d.action.fieldLabel
+    AlertDialog(onDismissRequest = dismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, title = {
+        Text(d.action.title)
+    }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!current) {
                 Text(
@@ -289,25 +301,26 @@ private fun ReviewDecision(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            Text(d.session.repository + " · " + d.session.branch)
-            Caption(d.session.host)
-            Caption("Revision " + d.session.review?.revision)
-            d.session.review?.let { Caption(it.changeSummary) }
-            if (d.action == CodeAction.COMMIT) {
-                Text(
-                    "Commit all reviewed changes locally. Partial staging blocks the commit. Pushing needs separate approval.",
-                )
+            if (!d.action.publishes) {
+                Text(d.session.repository + " · " + d.session.branch)
+                Caption(d.session.host)
+                Caption("Revision " + d.session.review?.revision)
+                d.session.review?.let { Caption(it.changeSummary) }
             }
-            if (push) Text("Push ${d.session.commitSha} to ${d.session.destination}?")
+            val base = d.session.baseBranch ?: access.targets.singleOrNull { it.id == d.session.targetId }?.branch
+            PublicationPrompt(d.action, d.session, base)
             d.path?.let { path ->
                 Text(path)
                 OutlinedTextField(line, { line = it }, label = { Text("Line number") }, singleLine = true)
             }
-            if (!push) {
+            if (fieldLabel != null) {
                 OutlinedTextField(
                     body,
                     { body = it },
-                    label = { Text(if (d.action == CodeAction.COMMENT) "Comment" else "Commit message") },
+                    label = { Text(fieldLabel) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = d.action == CodeAction.DRAFT || d.action == CodeAction.MERGE,
+                    isError = body.isNotEmpty() && !d.action.accepts(body, d.session),
                 )
             }
         }
@@ -320,7 +333,7 @@ private fun ReviewDecision(
         Button({
             model.decide(CodeDecision(d.session, d.action, access, body.trim().ifBlank { null }, d.path, line.toIntOrNull()))
             dismiss()
-        }, enabled = current && (push || body.isNotBlank()) && validLine) { Text("Confirm ${d.action.wireName}") }
+        }, enabled = current && d.action.accepts(body, d.session) && validLine) { Text(d.action.confirmationLabel) }
     }, dismissButton = { TextButton(dismiss) { Text("Cancel") } })
 }
 
