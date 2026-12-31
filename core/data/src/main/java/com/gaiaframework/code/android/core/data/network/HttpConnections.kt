@@ -29,6 +29,8 @@ internal class SessionReads(
 ) : CodeSessions by client {
     override suspend fun sessions() = withContext(Dispatchers.Default) { client.sessions() }
 
+    override suspend fun sessions(origin: String) = withContext(Dispatchers.Default) { client.sessions(origin) }
+
     override suspend fun projects() = withContext(Dispatchers.Default) { client.projects() }
 
     override suspend fun detail(id: String) = withContext(Dispatchers.Default) { client.detail(id) }

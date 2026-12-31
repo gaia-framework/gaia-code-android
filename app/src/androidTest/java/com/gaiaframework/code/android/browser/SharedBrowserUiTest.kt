@@ -478,16 +478,15 @@ class SharedBrowserUiTest {
         val copyListing = compose.onNodeWithText("Copy Chrome Web Store link")
         val developerSteps = compose.onNodeWithText("Load unpacked", substring = true)
         val copyGuide = compose.onNodeWithText("Copy developer guide link")
+        copyGuide.performScrollTo().assertIsDisplayed()
         val toolbarBuild = compose.onNodeWithText("apps/local-agent/dist/browser/extension", substring = true)
         if (EditorBuildConfig.CHROME_LISTING.isEmpty()) {
             copyListing.assertDoesNotExist()
-            copyGuide.performScrollTo().assertIsDisplayed()
             toolbarBuild.performScrollTo().assertIsDisplayed()
             developerSteps.performScrollTo().assertIsDisplayed()
         } else {
             check(EditorBuildConfig.CHROME_LISTING.matches(Regex("https://chromewebstore\\.google\\.com/detail/[a-p]{32}")))
             copyListing.performScrollTo().assertIsDisplayed()
-            copyGuide.assertDoesNotExist()
             toolbarBuild.assertDoesNotExist()
             developerSteps.assertDoesNotExist()
         }

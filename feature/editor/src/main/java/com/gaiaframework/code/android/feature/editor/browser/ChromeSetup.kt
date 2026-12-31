@@ -25,7 +25,7 @@ import com.gaiaframework.code.android.core.designsystem.CopyText
 import com.gaiaframework.code.android.feature.editor.BuildConfig
 
 private const val CHROME_SETUP_GUIDE =
-    "https://github.com/gaia-framework/gaia-framework/blob/2375eaa942c65960e70c8d7a540f70bcb55545d0/" +
+    "https://github.com/gaia-framework/gaia-framework/blob/ed090444aec8774d08f864c7023dea616edb78f0/" +
         "apps/local-agent/docs/chrome.md#install-a-development-build"
 
 @Composable
@@ -55,10 +55,10 @@ internal fun ChromeSetup(
                 if (BuildConfig.CHROME_LISTING.isNotEmpty()) {
                     Text("Open the link on that computer. Choose Add to Chrome and review the permissions before confirming.")
                     CopyText("Copy Chrome Web Store link", BuildConfig.CHROME_LISTING, showLabel = true)
+                    Caption("To build locally or set up the desktop bridge, open the developer guide on your computer.")
                 } else {
                     SetupSection("Build on your desktop") {
                         Text("For Connect from chat, follow the developer guide to prepare a new extension folder.")
-                        CopyText("Copy developer guide link", CHROME_SETUP_GUIDE, showLabel = true)
                         Caption(
                             "For toolbar sharing only, run yarn workspace @gaia-framework/local-agent-app browser:build " +
                                 "at the root of your GAIA Framework checkout. Use apps/local-agent/dist/browser/extension.",
@@ -66,6 +66,7 @@ internal fun ChromeSetup(
                     }
                     Text("Open chrome://extensions, enable Developer mode and choose Load unpacked. Select the generated folder.")
                 }
+                CopyText("Copy developer guide link", CHROME_SETUP_GUIDE, showLabel = true)
                 Text("Register the extension ID with the desktop bridge and pair it with your Code server.")
 
                 SetupSection("Connect from chat") {
