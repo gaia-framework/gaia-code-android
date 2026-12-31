@@ -78,22 +78,16 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
             SessionOverview(index.groups, ui.access, status, catalog, groupChildren = recent)
         }
     LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (ui.access?.canStartSession == true) {
+        val access = ui.access
+        if (access?.canStartSession == true) {
             item {
-                FilledTonalButton(
-                    onClick = {
-                        focus.clearFocus()
-                        actions.compose()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = enabled,
-                ) {
-                    Icon(Icons.Outlined.Add, null)
-                    Text(if (ui.access?.repositoryOptional == true) "New session" else "New task", Modifier.padding(start = 6.dp))
+                NewSessionButton(access.repositoryOptional, enabled) {
+                    focus.clearFocus()
+                    actions.compose()
                 }
             }
         }
-        if (ui.access?.managedRepositories == true && ui.access?.targets?.isEmpty() == true) {
+        if (access?.managedRepositories == true && access.targets.isEmpty()) {
             item {
                 OutlinedButton({ actions.repositories.open() }, Modifier.fillMaxWidth(), enabled = enabled) {
                     Text("Import from GitHub")
@@ -142,6 +136,17 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
             }
         }
         sessionRows(ui, overview, index, model, enabled)
+    }
+}
+
+@Composable private fun NewSessionButton(
+    repositoryOptional: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    FilledTonalButton(onClick = onClick, modifier = Modifier.fillMaxWidth(), enabled = enabled) {
+        Icon(Icons.Outlined.Add, null)
+        Text(if (repositoryOptional) "New session" else "New task", Modifier.padding(start = 6.dp))
     }
 }
 
@@ -331,10 +336,11 @@ private fun LazyListScope.sessionRows(
         GaiaMark(Modifier.size(40.dp))
         val empty = ui.sessions.isEmpty()
         Text(if (empty) "No sessions yet" else "No matches", style = MaterialTheme.typography.titleMedium)
+        val access = ui.access
         val advice =
             when {
                 !empty -> "Try a different search or project."
-                ui.access?.repositoryOptional == true && ui.access?.canCreate == true -> "Start a chat or choose a repository."
+                access?.repositoryOptional == true && access.canCreate -> "Start a chat or choose a repository."
                 ui.access?.canStartSession == true -> "Start a new task to work on a repository."
                 ui.access?.routines == true -> "Run an approved routine to start your first session."
                 else -> "Sessions shared with this account will appear here."

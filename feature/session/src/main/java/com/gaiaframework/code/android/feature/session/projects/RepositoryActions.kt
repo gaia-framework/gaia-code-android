@@ -5,6 +5,7 @@ import com.gaiaframework.code.ManagedRepositories
 import com.gaiaframework.code.REPOSITORY_QUERY_LIMIT
 import com.gaiaframework.code.RepositoryChange
 import com.gaiaframework.code.RepositoryOperation
+import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.feature.session.SessionStore
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import kotlinx.coroutines.CancellationException
@@ -86,17 +87,26 @@ class RepositoryActions internal constructor(
         fun current() = store.generation == owner && store.api === service && store.ui.repositories == next
         search =
             store.scope.launch {
-                try {
-                    if (debounce) delay(350)
-                    if (reconcile) navigation.reloadRepositories(service)
-                    if (!current()) return@launch
-                    val result = service.sessions.repositories(next.query, next.page)
-                    if (current()) store.ui = store.ui.copy(repositories = next.copy(catalog = result))
-                } catch (error: Exception) {
-                    if (error is CancellationException) throw error
-                    if (current()) failed(error)
-                }
+                if (debounce) delay(350)
+                fetchCatalog(next, service, reconcile, ::current)
             }
+    }
+
+    private suspend fun fetchCatalog(
+        next: RepositoryBrowser,
+        service: WorkspaceRepository,
+        reconcile: Boolean,
+        current: () -> Boolean,
+    ) {
+        try {
+            if (reconcile) navigation.reloadRepositories(service)
+            if (!current()) return
+            val result = service.sessions.repositories(next.query, next.page)
+            if (current()) store.ui = store.ui.copy(repositories = next.copy(catalog = result))
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            if (current()) failed(error)
+        }
     }
 
     fun apply(change: RepositoryChange) {

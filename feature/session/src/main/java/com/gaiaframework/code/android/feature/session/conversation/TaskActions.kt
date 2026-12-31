@@ -493,14 +493,17 @@ class TaskActions internal constructor(
             store.ui = store.ui.copy(newTask = draft.copy(attempted = command))
             val result = service.sessions.submit(command)
             if (store.api !== service) return@once
-            if (draft.attachTo != null) {
-                if (!draft.canAttach() || result.id != draft.attachTo.id || result.targetId != draft.targetId) throw CodeFailure(409)
-                store.ui = store.ui.copy(taskDraft = "")
-                store.select(result)
-            } else {
-                selectCreated(result)
-            }
+            if (draft.attachTo == null) selectCreated(result) else selectAttached(draft, result)
         }
+    }
+
+    private suspend fun selectAttached(
+        draft: NewTask,
+        result: CodeSession,
+    ) {
+        if (!draft.canAttach() || result.id != draft.attachTo?.id || result.targetId != draft.targetId) throw CodeFailure(409)
+        store.ui = store.ui.copy(taskDraft = "")
+        store.select(result)
     }
 
     private fun NewTask.canAttach() =

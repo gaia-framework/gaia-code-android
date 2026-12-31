@@ -71,24 +71,9 @@ fun GitHubRepositories(
                 }
                 val focus = LocalFocusManager.current
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        state.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-                        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        if (state.saving) Caption("Updating Managed Docker…")
-                    }
-                    val catalog = state.catalog
-                    if (catalog == null) {
-                        if (state.error != null) item { GitHubSettings(ui.server) }
-                        return@LazyColumn
-                    }
-                    if (!catalog.connected) item { Connection(ui.server) }
+                    item { RepositoryStatus(state, ui.server) }
+                    val catalog = state.catalog ?: return@LazyColumn
                     val rows = if (state.imported) catalog.imported else catalog.available.takeIf { catalog.connected }.orEmpty()
-                    item {
-                        Caption("Managed Docker · ${catalog.imported.size} of ${catalog.limit} imported")
-                        if (!state.imported && catalog.imported.size >= catalog.limit) {
-                            Text("Remove an import before adding another repository.")
-                        }
-                    }
                     if (rows.isEmpty() && (state.imported || catalog.connected)) {
                         item { Text(if (state.imported) "No imported repositories yet." else "No matching repositories.") }
                     }
@@ -110,6 +95,27 @@ fun GitHubRepositories(
         ConfirmRepositoryChange(change, { pending = null }) {
             pending = null
             actions.apply(change)
+        }
+    }
+}
+
+@Composable
+private fun RepositoryStatus(
+    state: RepositoryBrowser,
+    server: String,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        state.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        state.error?.let {
+            Text(it, color = MaterialTheme.colorScheme.error)
+            GitHubSettings(server)
+        }
+        if (state.saving) Caption("Updating Managed Docker…")
+        val catalog = state.catalog ?: return@Column
+        if (!catalog.connected) Connection(server)
+        Caption("Managed Docker · ${catalog.imported.size} of ${catalog.limit} imported")
+        if (!state.imported && catalog.imported.size >= catalog.limit) {
+            Text("Remove an import before adding another repository.")
         }
     }
 }
@@ -176,10 +182,11 @@ private fun RepositoryRow(
             val id = requireNotNull(row.targetId)
             val used = ui.inUse(id)
             FlowRow {
-                if (ui.newTask != null && ui.access?.targets?.any { it.id == id && !it.local } == true) {
+                val draft = ui.newTask
+                if (draft != null && ui.access?.targets?.any { it.id == id && !it.local } == true) {
                     TextButton({
                         tasks.repositories.dismiss()
-                        tasks.draft(ui.newTask?.copy(targetId = id))
+                        tasks.draft(draft.copy(targetId = id))
                     }, enabled = enabled) { Text("Use") }
                 }
                 TextButton({ confirm(RepositoryOperation.REFRESH) }, enabled = enabled && catalog.connected) { Text("Refresh") }
