@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.4.0
+
 - Inspect saved changes after an interrupted check. On supported servers,
   retry just the check or acknowledge the failure and keep the session in
   Recent. Continue opens the existing composer without sending anything.
