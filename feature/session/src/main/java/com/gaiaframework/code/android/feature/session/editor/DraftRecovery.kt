@@ -42,6 +42,7 @@ internal class DraftRecovery(
     }
 
     suspend fun load() {
+        store.followUps.load()
         store.answers.load()
         val vault = store.vault?.takeIf { it.present } ?: return
         val target = store.ui.draftTarget ?: return

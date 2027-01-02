@@ -4,7 +4,7 @@ import { app, emulator, type Device } from '../lib/device.ts';
 import { loadAdapter, requireQA, runScenario, statusOf, text, type Adapter } from '../lib/contracts.ts';
 import { ok, withPeer, type Request } from '../lib/peer.ts';
 
-export async function pairing(target: Device, { call }: Adapter) {
+export async function pairing(target: Device, { call }: Adapter, reviewOnly = false) {
   const nonce = randomUUID();
   const grants: string[] = [];
   let active: string | undefined;
@@ -47,7 +47,8 @@ export async function pairing(target: Device, { call }: Adapter) {
       async (authPort) => {
         for (const test of ['optIn', 'afterOutage', 'reopen', 'afterRevocation']) {
           target.adb(['shell', 'am', 'force-stop', app]);
-          await target.test(app + '.connection.PairingTest#' + test, { nonce, authPort }, app, 100000);
+          const options = { nonce, authPort, reviewOnly: String(reviewOnly) };
+          await target.test(app + '.connection.PairingTest#' + test, options, app, 100000);
           if (test === 'optIn') outage = true;
           if (test === 'reopen') {
             requireQA(grants.length === 1 && active);
@@ -71,6 +72,7 @@ export async function pairing(target: Device, { call }: Adapter) {
 
 if (import.meta.main)
   runScenario('Pairing failed. Check the isolated emulator and QA adapter.', async () => {
-    const [serial, helper] = process.argv.slice(2);
-    await pairing(emulator(serial), await loadAdapter(helper));
+    const [serial, helper, mode] = process.argv.slice(2);
+    requireQA(mode === undefined || mode === '--review-only');
+    await pairing(emulator(serial), await loadAdapter(helper), mode === '--review-only');
   });

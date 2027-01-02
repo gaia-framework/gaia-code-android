@@ -1,4 +1,21 @@
-# Run Android scenarios
+# Emulator scenarios
+
+## Trusted sign-in without an account
+
+Install both debug APKs on a dedicated, unpaired test emulator named
+`GaiaCodePhone`, `GAIA_Code_Trust_26` or `GAIA_Code_Trust_37`. Use Node 24
+and replace the serial below with the dedicated emulator’s serial.
+
+```sh
+node scripts/scenarios/trusted-device.ts emulator-5584
+```
+
+A local peer checks Android Keystore signatures, pending approval,
+process restart, encrypted file drafts and unsent follow-up text. It
+verifies that offline sign-out clears local drafts and keys before the
+app can deliver the removal receipt on a later launch. It does not contact a GAIA account or server.
+
+## Test environment
 
 Use Node.js 24.16 or later in the 24.x line. Run commands from the repository root.
 
@@ -46,7 +63,7 @@ node scripts/scenarios/large-files.ts "$SERIAL"
 node scripts/scenarios/handoff.ts "$SERIAL"
 ```
 
-- [Pairing](../scripts/scenarios/pairing.ts) verifies saved connections, service interruption, restart, revocation, expiry and logout. The [in-memory adapter](../scripts/fixtures/isolated-grants.ts) needs no server.
+- [Pairing](../scripts/scenarios/pairing.ts) verifies saved connections, service interruption, restart, revocation, expiry and logout. The [in-memory adapter](../scripts/fixtures/isolated-grants.ts) needs no server. For an isolated server that only permits review, append `--review-only` to check that the restored client can review and cannot take interactive actions.
 - [File navigation](../scripts/scenarios/large-files.ts) serves 100,000 synthetic paths and checks paging, search, opening a file and recovery from a stale cursor.
 - [Assistant handoff](../scripts/scenarios/handoff.ts) also requires the Android Assistant feature's `CodeHandoffTest` instrumentation APK and companion target, signed with the same debug key. It rotates and resizes the display and checks that another account cannot read task details.
 

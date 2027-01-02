@@ -22,12 +22,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -51,11 +53,17 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
     rememberDeviceChanged: (Boolean) -> Unit,
     retry: () -> Unit,
     forget: () -> Unit,
+    temporary: () -> Unit,
+    discover: suspend (String) -> Unit,
     onConnect: (String, String, Boolean) -> Unit,
 ) {
     val server = form.server
     var code by remember { mutableStateOf("") }
     val rememberDevice = form.rememberDevice
+    var editingServer by remember { mutableStateOf(false) }
+    LaunchedEffect(server, editingServer, ui.canRetryPairing, ui.temporaryAvailable) {
+        if (!editingServer && !ui.canRetryPairing && !ui.temporaryAvailable && server.isNotBlank() && form.policy == null) discover(server)
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { code = "" }
     val canConnect = !ui.busy && server.isNotBlank() && code.isNotBlank()
 
@@ -83,18 +91,47 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            if (ui.canRetryPairing) {
-                ConnectionError(ui.error.orEmpty())
+            if (ui.removalPending) Text("Device removal pending. Retry online or remove the device in Assistant.")
+            if (ui.restoring && ui.approval == null) {
+                Text("Restoring your connection…")
+                return@Column
+            }
+            if (ui.canRetryPairing || ui.temporaryAvailable) {
                 Text(ui.server, style = MaterialTheme.typography.bodySmall)
-                Button(retry, enabled = !ui.busy) { Text("Retry saved connection") }
-                TextButton(forget, enabled = !ui.busy) { Text("Forget saved connection") }
+                ui.approval?.let {
+                    Text("Approve this device", style = MaterialTheme.typography.titleLarge)
+                    Text("In GAIA Assistant, open Code → Pair → Paired devices. Approve ${form.label} only if the numbers match.")
+                    Text(it.verificationCode, style = MaterialTheme.typography.headlineLarge)
+                    val end =
+                        java.time.Instant
+                            .parse(it.expiresAt)
+                            .atZone(java.time.ZoneId.systemDefault())
+                    Text("Request expires ${end.toLocalTime().withNano(0)}")
+                }
+                ui.error?.let { ConnectionError(it) }
+                if (ui.canRetryPairing) {
+                    Button(retry, enabled = !ui.busy) { Text(if (ui.approval == null) "Retry saved connection" else "I’ve approved") }
+                }
+                if (ui.temporaryAvailable) {
+                    Button(temporary, enabled = !ui.busy) { Text("Use a temporary connection") }
+                }
+                TextButton(forget, enabled = !ui.busy) {
+                    Text(
+                        when {
+                            ui.approval != null || ui.temporaryAvailable -> "Cancel"
+                            ui.trusted -> "Sign out and forget this device"
+                            else -> "Forget saved connection"
+                        },
+                    )
+                }
+                return@Column
             }
             if (openingTask) Text("Connect to the same GAIA server and account to open the requested session.")
             PairingInstructions()
             OutlinedTextField(
                 server,
                 changeServer,
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().onFocusChanged { editingServer = it.isFocused },
                 shape = MaterialTheme.shapes.medium,
                 singleLine = true,
                 enabled = !ui.busy,
@@ -130,9 +167,17 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(rememberDevice, null, enabled = !ui.busy)
-                Text("Stay connected until this pairing expires", Modifier.padding(start = 10.dp))
+                val label = if (form.policy != null) "Stay signed in on this device" else "Stay connected until this pairing expires"
+                Text(label, Modifier.padding(start = 10.dp))
             }
-            if (rememberDevice) {
+            val policy = form.policy
+            if (policy != null) {
+                Text(
+                    "Use only on a trusted device. ${form.label} will stay signed in for ${policy.idleDays} days after last use. " +
+                        "Approve or remove it in GAIA Assistant.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else if (rememberDevice) {
                 Text(
                     "Unsaved file edits are encrypted here until you disconnect or the pairing expires.",
                     style = MaterialTheme.typography.bodySmall,

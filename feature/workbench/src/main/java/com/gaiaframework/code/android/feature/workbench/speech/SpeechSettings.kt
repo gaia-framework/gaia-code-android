@@ -48,6 +48,10 @@ import com.gaiaframework.code.android.feature.session.speech.SpeechState
 import com.gaiaframework.code.android.feature.tasks.composer.GitHubSettings
 import com.gaiaframework.code.android.feature.tasks.speech.CallBar
 import com.gaiaframework.code.android.feature.tasks.speech.VOICE_CONFIRMATION_HINT
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 @Composable
 internal fun SpeechPanel(
@@ -83,6 +87,8 @@ internal fun SpeechSettings(
     state: SpeechState,
     actions: SpeechActions,
     repositories: (() -> Unit)?,
+    trusted: Boolean,
+    expiresAt: Instant?,
     close: () -> Unit,
     disconnect: () -> Unit,
 ) {
@@ -97,6 +103,12 @@ internal fun SpeechSettings(
             Section("Account") {
                 Text(catalog?.account?.takeIf { it.isNotBlank() } ?: "Paired with GAIA", style = MaterialTheme.typography.titleMedium)
                 Caption(server.removeSuffix("/api/v1/"))
+                if (trusted) {
+                    Caption("Trusted device · Manage access in GAIA Assistant → Code → Pair → Paired devices.")
+                } else if (expiresAt != null) {
+                    val format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
+                    Caption("Temporary pairing · Current access ends ${format.format(expiresAt)}.")
+                }
                 if (repositories != null) TextButton(repositories) { Text("GitHub repositories") }
                 GitHubSettings(server)
             }
@@ -149,7 +161,7 @@ internal fun SpeechSettings(
             TextButton(actions::refresh, enabled = !state.loading && !state.active) { Text("Refresh speech options") }
             TextButton(disconnect) {
                 Icon(Icons.AutoMirrored.Outlined.Logout, null)
-                Text("Disconnect", Modifier.padding(start = 8.dp))
+                Text(if (trusted) "Sign out and forget this device" else "Disconnect", Modifier.padding(start = 8.dp))
             }
         }
     }

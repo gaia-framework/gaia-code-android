@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- On supported servers, choose **Stay signed in on this device** and approve
+  the matching code in Assistant. Reconnect after restarts with Android
+  Keystore and keep encrypted drafts through access-token rotation.
+- A running task no longer keeps trusted access alive while you are away.
+  Return to the same authorized task to recover unsent follow-up text.
+- Sign out offline to forget this installation and send its removal request
+  when the app can reconnect.
+
 ## v0.3.0
 
 - Start a text chat on supported servers and attach a repository later. Search approved GitHub repositories and manage imports for Managed Docker.

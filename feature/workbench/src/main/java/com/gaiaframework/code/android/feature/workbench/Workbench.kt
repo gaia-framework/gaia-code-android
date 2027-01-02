@@ -190,7 +190,7 @@ import java.time.format.FormatStyle
                 } else {
                     null
                 }
-            SpeechSettings(ui.server, audio, speech, repositories, { settings = false }) {
+            SpeechSettings(ui.server, audio, speech, repositories, ui.trusted, model.pairing.expiresAt, { settings = false }) {
                 settings = false
                 exit = true
             }
@@ -222,7 +222,8 @@ import java.time.format.FormatStyle
     ui.repositories?.let { GitHubRepositories(it, ui, model.tasks) }
     if (exit) {
         val detail = "This revokes the pairing and removes local file drafts."
-        Confirm("Disconnect from GAIA Code?", "$detail Server tasks will continue.", "Disconnect", { exit = false }, disconnect)
+        val title = if (ui.trusted) "Sign out and forget this device?" else "Disconnect from GAIA Code?"
+        Confirm(title, "$detail Server tasks will continue.", if (ui.trusted) "Sign out" else "Disconnect", { exit = false }, disconnect)
     }
     if (closeShell) {
         CloseTerminal(
@@ -359,7 +360,8 @@ private fun WorkbenchHeader(
             }
             Tool(Icons.Outlined.Settings, "Settings") { settings() }
         } else {
-            Tool(Icons.AutoMirrored.Outlined.Logout, "Disconnect") { exit() }
+            val signOut = if (ui.trusted) "Sign out and forget this device" else "Disconnect"
+            Tool(Icons.AutoMirrored.Outlined.Logout, signOut) { exit() }
         }
     }
     Box(Modifier.fillMaxWidth().height(4.dp)) {

@@ -1,7 +1,9 @@
 package com.gaiaframework.code.android
 
+import android.app.KeyguardManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -32,12 +34,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         enableEdgeToEdge()
-        val vault = GrantStore(getSharedPreferences("navigation", MODE_PRIVATE))
+        val keyguard = applicationContext.getSystemService(KeyguardManager::class.java)
+        val vault = GrantStore(getSharedPreferences("navigation", MODE_PRIVATE)) { keyguard?.isDeviceLocked != false }
         setContent {
             val workbench = viewModel { WorkbenchViewModel(HttpConnections, AndroidSpeechDevice(applicationContext)) }
             interaction = workbench.pairing::interaction
             val pairing = viewModel { PairingViewModel(vault, HttpConnections) }
             val speech by requireNotNull(workbench.speech).state.collectAsStateWithLifecycle()
+            val workspace by workbench.state.collectAsStateWithLifecycle()
+            val approving = workspace.approval != null
+            androidx.compose.runtime.DisposableEffect(approving) {
+                if (approving) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                onDispose { if (approving) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+            }
             val dark =
                 when (speech.preferences.appearance) {
                     Appearance.SYSTEM -> isSystemInDarkTheme()

@@ -418,6 +418,8 @@ class NavigationActions internal constructor(
                 next.targets.none { it.interactive || it.id == removedTarget }
         val lostAccess = previous?.interactive == true && !next.interactive && !removedLast
         when {
+            store.ui.trusted && (!next.supported || lostAccess || previous?.canReview == true && !next.canReview) ->
+                store.handle(CodeFailure(403))
             !next.supported -> store.clear(RECONNECT)
             lostAccess || previous?.canReview == true && !next.canReview ->
                 store.clear("Access changed. Connect again to continue.")
