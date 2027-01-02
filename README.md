@@ -14,7 +14,7 @@ The videos use sample repositories. The first follows a calendar fix from the st
 
 GAIA Code installs separately from [GAIA Assistant for Android](https://github.com/gaia-framework/gaia-android). You need Android 8.0 or later and a trusted [GAIA server](https://github.com/gaia-framework/gaia-framework) with Code enabled. [Download the APK](https://github.com/gaia-framework/gaia-code-android/releases/latest) and [verify its signature and checksum](docs/release.md#verify-a-download), or [build locally](#build).
 
-1. **Pair your device.** In the Android Assistant, open **More → Code → Pair**. In the web Assistant, use **Code → Devices → Pair GAIA Code**. Enter the same HTTPS server and the one-time code in GAIA Code.
+1. **Pair your device.** In the Android Assistant, open **More → Code → Pair**. In the web Assistant, use **Code → Devices → Pair GAIA Code**. Enter the same HTTPS server and the one-time code in GAIA Code. On a personal device you can [stay signed in](docs/connection.md#stay-signed-in-on-a-personal-device) by approving the matching number in Assistant.
 2. **Choose where to start.** If you see **New session**, you can [start with a chat](docs/conversations.md#start-with-a-chat) and attach a repository later. If you see **New task**, select a repository first. On servers that allow it, choose [Import from GitHub](docs/conversations.md#import-a-github-repository) to add one.
 3. **Check the workspace.** Choose the repository and host, review the [branches and permissions](docs/workspace.md#task-branches-and-github) and select a model. Try “Read the build instructions and summarize the checks I should run.”
 4. **Review the result.** Open **Worked for** to inspect commands and edits. Use **Changes** to review the diff and run checks before deciding whether to publish. Available actions depend on your server permissions.
@@ -23,7 +23,7 @@ A phone shows one workspace tab at a time. On a tablet, keep the task beside its
 
 ## Build
 
-Install JDK 21, the Android SDK platform 37.0 and Build Tools 37.0.0. Set `JAVA_HOME` and `ANDROID_HOME`. From the root of this checkout, fetch the Kotlin SDK revision used by CI and build a debug APK.
+Install JDK 21, the Android SDK platform 37.0 and Build Tools 37.0.0. Set `JAVA_HOME` and `ANDROID_HOME`. Use the [matching Kotlin SDK](docs/development.md#resolve-the-kotlin-sdk). Skip the Git commands if the adjacent checkout is already on the pinned revision. Run from the root of this checkout.
 
 ```sh
 git clone https://github.com/gaia-framework/gaia-android.git ../gaia-android

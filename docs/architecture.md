@@ -121,6 +121,30 @@ Passive updates preserve row order and keep the selected detail authoritative
 for its summary. A manual refresh restores server order. Background list
 errors leave the editor usable, but an access denial clears the pairing.
 
+### Session counts and recovery
+
+The session index deduplicates loaded pages by ID and highest version.
+Search and project scope apply before the split between inactive sessions
+with a matching archive version and the remaining sessions. Archived has
+a separate count and restore action. The All, Needs you, Ready for review,
+Active and Pinned chips use the same recent rows. A session with pending
+approval can be active and need attention at once. Grouping a child under
+its parent in Recent never removes it from its matching status filter.
+Linked tasks use current summaries and organization data for alerts.
+
+The initial list waits for archive metadata when supported. On failure it
+offers a retry. Later refreshes replace summaries and the project catalog
+together. Acknowledgment records the occurrence ID on the user's project
+assignment. It leaves the archive version and review evidence untouched.
+Conflicts refresh the latest state without repeating the write.
+
+The SDK gates failed verification retries on server support, review access,
+target, check evidence and revision. The client also checks current branch
+scope and checkout freshness. The check-only action carries the request
+ID, session version, revision and failure ID. A separate new turn requires
+an explicit send. Failed tasks stay ineligible for publication and batch
+review actions.
+
 ### Long histories
 
 The transcript is a lazy list keyed by absolute turn number. Starting near
@@ -190,7 +214,7 @@ buttons use distinct accessibility labels for reading a task summary and
 playing a saved reply. The latter sends only the session ID and assistant
 message ID. A cancelled exchange cannot attach transcripts or a task to the
 next conversation. An orderly remote close drains the playback queue while
-a local hangup interrupts it. In-memory follow-ups and grouped answer drafts
+a local hangup interrupts it. Follow-ups and grouped answer drafts
 belong to a single pairing, host, target and task. Changing the pairing clears them.
 
 ### Activity and task permissions
@@ -261,6 +285,42 @@ When the user remembers a pairing, `QuestionRecovery` coalesces writes to
 a separate grant-bound Keystore record per task. It restores only matching
 group and item IDs, clears resolved or replaced groups, and forgets all
 records on disconnect. Voice-only drafts are never copied into that record.
+
+### Remembered devices
+
+`DevicePairing` coordinates Assistant approval, restart recovery and
+sign-out. Only the server's enabled public policy exposes the trusted
+option. `AndroidDeviceVault` generates an Android Keystore P-256 signing
+key per enrollment, checks device lock state and seals the server and
+grant ID with a removal-only receipt. The [platform unlock requirement](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec.Builder#setUnlockedDeviceRequired(boolean))
+is also applied on Android 15 and later. The SDK verifies the challenge
+purpose and device ID before signing. Access tokens stay in memory.
+
+The v2 draft key and stable, authenticated grant reference keep drafts
+independent of token replacement. Legacy saved grants continue to use
+their own key and original ciphertext until expiry or explicit removal.
+This avoids transferring drafts to another account at the same URL.
+Do not replace an active legacy grant in place. Use a new approval
+after saving work and disconnecting.
+
+`TrustedConnection` serializes renewal before writes and during active
+foreground use. Foreground renewal requires recent user input. A running
+task, a visibility tick or an unattended read at expiry cannot renew
+access. A fresh login reloads capabilities and allowed tasks.
+`FollowUpRecovery` saves plain follow-up text under the enrolled device
+draft key and checks the current task, server, host and allowed target
+again before restoring it. Attachments, request IDs and send actions stay
+out of that record.
+Permission denial hides private workspace data. Network and key-lock
+failures retain the protected records. No interrupted command is replayed.
+The only queued request on sign-out is a signed, purpose-bound removal
+receipt. The next foreground connection retries delivery.
+
+For local development, select the sibling GAIA Android SDK containing
+`CodeDevices` with `-PpilotSdk=../gaia-android/sdk/code`. Before publishing
+a build, follow the [SDK pin procedure](development.md).
+
+### Temporary pairing
 
 Pairing renewal is opt-in on the server. During the final five minutes
 (or halfway through a shorter remaining lifetime), a resumed workbench

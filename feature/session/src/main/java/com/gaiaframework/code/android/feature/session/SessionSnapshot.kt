@@ -9,6 +9,7 @@ import com.gaiaframework.code.android.feature.session.conversation.QuestionDraft
 import com.gaiaframework.code.android.feature.session.conversation.receipt
 import com.gaiaframework.code.android.feature.session.media.ids
 import com.gaiaframework.code.canInspectCi
+import com.gaiaframework.code.rawAttention
 import com.gaiaframework.code.sameWorkAs
 import com.gaiaframework.code.withSnapshot
 
@@ -149,6 +150,7 @@ private fun WorkbenchState.stopStateAfter(next: CodeSession): StopState? {
 
 internal fun CodeSession.asSummary() =
     copy(
+        attentionReason = attentionReason ?: rawAttention()?.takeIf { it == "failure" },
         review = null,
         relatedTasks = emptyList(),
         history = emptyList(),

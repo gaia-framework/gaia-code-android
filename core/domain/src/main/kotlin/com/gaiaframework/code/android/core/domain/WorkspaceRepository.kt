@@ -105,6 +105,12 @@ interface WorkspaceRepository {
 }
 
 interface WorkspaceConnections {
+    /** The callback runs before a request is sent. An interrupted request must never be replayed. */
+    fun trusted(
+        server: String,
+        access: suspend (write: Boolean) -> Grant,
+    ): WorkspaceRepository = error("Trusted sign-in unavailable")
+
     fun normalize(server: String): String
 
     fun open(
@@ -114,6 +120,7 @@ interface WorkspaceConnections {
 }
 
 interface GrantVault {
+    val device: DeviceVault? get() = null
     val server: String
     val selected: String?
     val present: Boolean
@@ -156,6 +163,13 @@ interface GrantVault {
     ) = Unit
 
     suspend fun readAnswers(target: DraftTarget): QuestionDraft? = null
+
+    suspend fun saveFollowUp(
+        target: DraftTarget,
+        text: String?,
+    ) = Unit
+
+    suspend fun readFollowUp(target: DraftTarget): String? = null
 
     fun forget()
 }

@@ -48,6 +48,10 @@ import com.gaiaframework.code.android.feature.session.speech.SpeechState
 import com.gaiaframework.code.android.feature.tasks.composer.GitHubSettings
 import com.gaiaframework.code.android.feature.tasks.speech.CallBar
 import com.gaiaframework.code.android.feature.tasks.speech.VOICE_CONFIRMATION_HINT
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 @Composable
 internal fun SpeechPanel(
@@ -83,6 +87,8 @@ internal fun SpeechSettings(
     state: SpeechState,
     actions: SpeechActions,
     repositories: (() -> Unit)?,
+    trusted: Boolean,
+    expiresAt: Instant?,
     close: () -> Unit,
     disconnect: () -> Unit,
 ) {
@@ -94,12 +100,7 @@ internal fun SpeechSettings(
             Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Section("Account") {
-                Text(catalog?.account?.takeIf { it.isNotBlank() } ?: "Paired with GAIA", style = MaterialTheme.typography.titleMedium)
-                Caption(server.removeSuffix("/api/v1/"))
-                if (repositories != null) TextButton(repositories) { Text("GitHub repositories") }
-                GitHubSettings(server)
-            }
+            AccountSettings(server, catalog?.account, trusted, expiresAt, repositories)
             Section("Appearance") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (mode in Appearance.entries) {
@@ -149,7 +150,7 @@ internal fun SpeechSettings(
             TextButton(actions::refresh, enabled = !state.loading && !state.active) { Text("Refresh speech options") }
             TextButton(disconnect) {
                 Icon(Icons.AutoMirrored.Outlined.Logout, null)
-                Text("Disconnect", Modifier.padding(start = 8.dp))
+                Text(if (trusted) "Sign out and forget this device" else "Disconnect", Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -279,5 +280,27 @@ private fun <T> Selector(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun AccountSettings(
+    server: String,
+    account: String?,
+    trusted: Boolean,
+    expiresAt: Instant?,
+    repositories: (() -> Unit)?,
+) {
+    Section("Account") {
+        Text(account?.takeIf { it.isNotBlank() } ?: "Paired with GAIA", style = MaterialTheme.typography.titleMedium)
+        Caption(server.removeSuffix("/api/v1/"))
+        if (trusted) {
+            Caption("Trusted device · Manage access in GAIA Assistant → Code → Pair → Paired devices.")
+        } else if (expiresAt != null) {
+            val format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
+            Caption("Temporary pairing · Current access ends ${format.format(expiresAt)}.")
+        }
+        if (repositories != null) TextButton(repositories) { Text("GitHub repositories") }
+        GitHubSettings(server)
     }
 }

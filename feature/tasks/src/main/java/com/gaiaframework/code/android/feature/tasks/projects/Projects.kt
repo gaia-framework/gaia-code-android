@@ -25,6 +25,7 @@ import com.gaiaframework.code.CodeProject
 import com.gaiaframework.code.CodeProjects
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ProjectChange
+import com.gaiaframework.code.acknowledgment
 import com.gaiaframework.code.android.core.designsystem.Confirm
 import com.gaiaframework.code.android.core.designsystem.Tool
 import com.gaiaframework.code.android.feature.session.WorkbenchState
@@ -148,12 +149,9 @@ private fun ReviewMenuItem(
                         moving = true
                     })
                 }
-                if (ui.access?.archive == true && !session.active) {
-                    val archived = catalog.archived(session)
-                    DropdownMenuItem({ Text(if (archived) "Restore session" else "Archive session") }, {
-                        menu = false
-                        model.project(catalog, ProjectChange.Archive(session, !archived))
-                    }, enabled = !ui.dirty && ui.shell == null)
+                SessionAlertMenu(ui, session) { change ->
+                    menu = false
+                    model.project(catalog, change)
                 }
             }
         }
@@ -192,5 +190,25 @@ private fun ReviewMenuItem(
             model.rename(original, name)
             editing = null
         }
+    }
+}
+
+@Composable
+private fun SessionAlertMenu(
+    ui: WorkbenchState,
+    session: CodeSession,
+    changeProject: (ProjectChange) -> Unit,
+) {
+    val catalog = ui.projects ?: return
+    session.acknowledgment(ui.access, catalog)?.let { change ->
+        DropdownMenuItem({ Text(if (change.acknowledged) "Acknowledge failure" else "Undo acknowledgment") }, {
+            changeProject(change)
+        })
+    }
+    if (ui.access?.archive == true && !session.active) {
+        val archived = catalog.archived(session)
+        DropdownMenuItem({ Text(if (archived) "Restore session" else "Archive session") }, {
+            changeProject(ProjectChange.Archive(session, !archived))
+        }, enabled = !ui.dirty && ui.shell == null)
     }
 }

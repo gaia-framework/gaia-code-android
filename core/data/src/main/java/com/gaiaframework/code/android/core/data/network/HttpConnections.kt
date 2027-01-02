@@ -1,6 +1,7 @@
 package com.gaiaframework.code.android.core.data.network
 
 import com.gaiaframework.code.CodeSessions
+import com.gaiaframework.code.CodeTransport
 import com.gaiaframework.code.android.core.domain.WorkspaceConnections
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.core.model.Grant
@@ -13,14 +14,27 @@ object HttpConnections : WorkspaceConnections {
     override fun open(
         server: String,
         grant: Grant?,
+    ): WorkspaceRepository = wrap(HttpWorkspace(CodeHttp(endpoint(server), grant?.token)))
+
+    override fun trusted(
+        server: String,
+        access: suspend (Boolean) -> Grant,
     ): WorkspaceRepository {
-        val workspace = HttpWorkspace(CodeHttp(endpoint(server), grant?.token))
-        return object : WorkspaceRepository by workspace {
+        val root = endpoint(server)
+        val transport =
+            CodeTransport { path, body ->
+                val grant = access(body != null)
+                CodeHttp(root, grant.token).exchange(path, body)
+            }
+        return wrap(HttpWorkspace(transport))
+    }
+
+    private fun wrap(workspace: HttpWorkspace): WorkspaceRepository =
+        object : WorkspaceRepository by workspace {
             override val sessions = SessionReads(workspace.sessions)
 
             override suspend fun speechAvailability() = withContext(Dispatchers.Default) { workspace.speechAvailability() }
         }
-    }
 }
 
 /** OkHttp reads bytes asynchronously. The SDK then decodes JSON and assembles pages in the caller's context. */

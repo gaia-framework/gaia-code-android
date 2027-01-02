@@ -3,6 +3,7 @@ package com.gaiaframework.code.android.core.data.network
 import com.gaiaframework.code.CodeReply
 import com.gaiaframework.code.CodeTransport
 import com.gaiaframework.code.android.core.data.BuildConfig
+import com.gaiaframework.code.android.core.domain.VerificationRequired
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -115,6 +116,18 @@ private fun classifyUnavailable(response: Response): UnavailableReason {
     }
 }
 
+private fun verificationRequired(response: Response): Boolean {
+    val reason =
+        runCatching {
+            Json
+                .parseToJsonElement(response.peekBody(4096).string())
+                .jsonObject["reason"]
+                ?.jsonPrimitive
+                ?.content
+        }.getOrNull()
+    return reason in setOf("recent_login", "stronger_authentication", "phishing_resistant")
+}
+
 class CodeHttp(
     private val root: HttpUrl,
     private val bearer: String? = null,
@@ -127,7 +140,17 @@ class CodeHttp(
         val url = requireNotNull(root.resolve(relativePath))
         require(url.scheme == root.scheme && url.host == root.host && url.port == root.port)
         require(url.encodedPath.startsWith("/api/v1/code/") && url.username.isEmpty() && url.password.isEmpty())
-        require((relativePath == "code/exchange") == (bearer == null))
+        val public =
+            relativePath in
+                setOf(
+                    "code/exchange",
+                    "code/devices/policy",
+                    "code/devices/challenge",
+                    "code/devices/resume",
+                    "code/devices/forget",
+                )
+        require(public == (bearer == null))
+        if (public) require((relativePath == "code/devices/policy") == (jsonBody == null))
         return Request
             .Builder()
             .url(url)
@@ -151,11 +174,18 @@ class CodeHttp(
                 else -> network
             }
         val call = client.newCall(request)
+        if (relativePath.startsWith("code/devices/")) call.timeout().timeout(12, TimeUnit.SECONDS)
         if (jsonBody != null && relativePath.startsWith("code/sessions/") && relativePath.endsWith("/stop")) {
             // Make room for a status read before the caller releases its short Stop deadline.
             call.timeout().timeout(8, TimeUnit.SECONDS)
         }
         return call
+    }
+
+    private fun Response.reply(): CodeReply {
+        if (code == 403 && verificationRequired(this)) throw VerificationRequired()
+        if (code == 503) onUnavailable?.invoke(classifyUnavailable(this))
+        return CodeReply(code, if (isSuccessful) body.string() else "")
     }
 
     override suspend fun exchange(
@@ -179,11 +209,7 @@ class CodeHttp(
                         response: Response,
                     ) {
                         try {
-                            response.use {
-                                if (it.code == 503) onUnavailable?.invoke(classifyUnavailable(it))
-                                val body = if (it.isSuccessful) it.body.string() else ""
-                                c.resume(CodeReply(it.code, body))
-                            }
+                            response.use { c.resume(it.reply()) }
                         } catch (error: IOException) {
                             c.resumeWithException(error)
                         }

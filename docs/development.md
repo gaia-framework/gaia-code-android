@@ -8,7 +8,21 @@ Use the Gradle wrapper with JDK 21 and Android platform 37.0. The app targets AP
 
 CI checks out [gaia-android](https://github.com/gaia-framework/gaia-android) at the [pinned commit](../gradle/code-sdk-revision.txt). Its standalone `sdk/code` Gradle build reads the parent `gradle/libs.versions.toml` catalog. You can develop both checkouts together without building the Assistant APK or publishing a package.
 
-From this repository, create a new sibling checkout in PowerShell.
+For a clean sibling build from local sources, use an existing GAIA Android checkout containing the pinned commit. These PowerShell commands leave the original source checkout untouched. Run them from GAIA Code with an unused destination directory.
+
+```powershell
+$source = "C:\path\to\local\gaia-android"
+$revision = (Get-Content gradle/code-sdk-revision.txt).Trim()
+git clone --no-checkout $source ../gaia-android
+if ($LASTEXITCODE) { throw "Choose an unused SDK destination." }
+git -C ../gaia-android checkout --detach $revision
+if ($LASTEXITCODE) { throw "The local source must contain the pinned SDK commit." }
+.\gradlew.bat :app:assembleDebug
+```
+
+If the source is already the sibling checkout, verify `git -C ../gaia-android rev-parse HEAD` against the pin. A separate clean clone can also be placed elsewhere and selected with `"-PpilotSdk=../sdk-validation/gaia-android/sdk/code"`. Publish the SDK revision before running remote CI or distributing the standalone build.
+
+To build with the public revision, create a new sibling checkout in PowerShell.
 
 ```powershell
 git clone https://github.com/gaia-framework/gaia-android.git ../gaia-android

@@ -27,7 +27,7 @@ fun WorkbenchState.showsFollowUp(deferredQuestionId: String?): Boolean {
     if (stopState == StopState.REQUESTED || proposal != null) return false
     if (session.queuedPrompt != null && !canSteer) return false
 
-    val question = session.question?.takeIf { access?.questions == true }
+    val question = session.openQuestion?.takeIf { access?.questions == true }
     return if (question != null) {
         question.id == deferredQuestionId && (session.canQueue || canSteer)
     } else {

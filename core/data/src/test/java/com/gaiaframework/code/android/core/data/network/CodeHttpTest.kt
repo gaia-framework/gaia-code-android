@@ -1,5 +1,6 @@
 package com.gaiaframework.code.android.core.data.network
 
+import com.gaiaframework.code.android.core.domain.VerificationRequired
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -7,6 +8,39 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CodeHttpTest {
+    @Test fun publicProofAndAuthenticatedEnrollmentNeverShareCredentials() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.start()
+                val public = CodeHttp(server.url("/api/v1/"))
+                val paired = CodeHttp(server.url("/api/v1/"), "temporary")
+                for (path in listOf("code/devices/policy", "code/devices/resume", "code/devices/challenge", "code/devices/forget")) {
+                    val body = if (path.endsWith("/policy")) null else "{}"
+                    check(runCatching { paired.exchange(path, body) }.isFailure)
+                    server.enqueue(
+                        MockResponse
+                            .Builder()
+                            .code(200)
+                            .body("{}")
+                            .build(),
+                    )
+                    public.exchange(path, body)
+                    assertEquals(null, server.takeRequest().headers["Authorization"])
+                }
+                check(runCatching { public.exchange("code/devices/enroll", "{}") }.isFailure)
+                server.enqueue(
+                    MockResponse
+                        .Builder()
+                        .code(403)
+                        .body("""{"reason":"recent_login"}""")
+                        .build(),
+                )
+                check(runCatching { paired.exchange("code/devices/enroll", "{}") }.exceptionOrNull() is VerificationRequired)
+                assertEquals("Bearer temporary", server.takeRequest().headers["Authorization"])
+                assertEquals(5, server.requestCount)
+            }
+        }
+
     @Test fun expiredConnectionsCanRetryOnlyWorkspaceReads() =
         runBlocking {
             MockWebServer().use { server ->
