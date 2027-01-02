@@ -20,9 +20,8 @@ class ReviewActions internal constructor(
 
     fun decide(decision: CodeDecision) {
         val service = store.api ?: return
-        if (!canSubmit(decision)) return
         val recovery = decision.action == CodeAction.RERUN && decision.session.state == "failed"
-        if (recovery && (!store.ui.verified || store.ui.reconnecting)) return
+        if (!canSubmit(decision, recovery)) return
         store.once {
             if (recovery && !checkoutCurrent(service, decision.session)) return@once
             val result =
@@ -36,9 +35,13 @@ class ReviewActions internal constructor(
         }
     }
 
-    private fun canSubmit(decision: CodeDecision): Boolean {
+    private fun canSubmit(
+        decision: CodeDecision,
+        recovery: Boolean,
+    ): Boolean {
         val ui = store.ui
         val access = ui.access ?: return false
+        if (recovery && (!ui.verified || ui.reconnecting)) return false
         return ui.selected == decision.session &&
             ui.scope == ReviewScope.BRANCH &&
             ui.reviewActionsEnabled &&
