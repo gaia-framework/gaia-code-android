@@ -78,7 +78,7 @@ internal fun LinkedTaskCard(
             if (task == null) return@Column
             RepositoryIdentity(task.repository, task.branch, task.host)
             Text(task.title, style = MaterialTheme.typography.titleSmall)
-            Caption(task.model + " · " + taskStatusLabel(task.state))
+            Caption(task.model + " · " + task.taskStatus())
             val message = taskMessage(task.state, task.message)
             message?.let { Text(it) }
             task.history.lastOrNull()?.summary?.takeIf { it.isNotBlank() && it.trim() != message }?.let {

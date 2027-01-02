@@ -97,33 +97,7 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
                 return@Column
             }
             if (ui.canRetryPairing || ui.temporaryAvailable) {
-                Text(ui.server, style = MaterialTheme.typography.bodySmall)
-                ui.approval?.let {
-                    Text("Approve this device", style = MaterialTheme.typography.titleLarge)
-                    Text("In GAIA Assistant, open Code → Pair → Paired devices. Approve ${form.label} only if the numbers match.")
-                    Text(it.verificationCode, style = MaterialTheme.typography.headlineLarge)
-                    val end =
-                        java.time.Instant
-                            .parse(it.expiresAt)
-                            .atZone(java.time.ZoneId.systemDefault())
-                    Text("Request expires ${end.toLocalTime().withNano(0)}")
-                }
-                ui.error?.let { ConnectionError(it) }
-                if (ui.canRetryPairing) {
-                    Button(retry, enabled = !ui.busy) { Text(if (ui.approval == null) "Retry saved connection" else "I’ve approved") }
-                }
-                if (ui.temporaryAvailable) {
-                    Button(temporary, enabled = !ui.busy) { Text("Use a temporary connection") }
-                }
-                TextButton(forget, enabled = !ui.busy) {
-                    Text(
-                        when {
-                            ui.approval != null || ui.temporaryAvailable -> "Cancel"
-                            ui.trusted -> "Sign out and forget this device"
-                            else -> "Forget saved connection"
-                        },
-                    )
-                }
+                SavedConnection(ui, form, retry, forget, temporary)
                 return@Column
             }
             if (openingTask) Text("Connect to the same GAIA server and account to open the requested session.")
@@ -203,4 +177,40 @@ import com.gaiaframework.code.android.feature.session.WorkbenchState
 
 @Composable private fun ConnectionError(message: String) {
     Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+}
+
+@Composable private fun SavedConnection(
+    ui: WorkbenchState,
+    form: PairingForm,
+    retry: () -> Unit,
+    forget: () -> Unit,
+    temporary: () -> Unit,
+) {
+    Text(ui.server, style = MaterialTheme.typography.bodySmall)
+    ui.approval?.let {
+        Text("Approve this device", style = MaterialTheme.typography.titleLarge)
+        Text("In GAIA Assistant, open Code → Pair → Paired devices. Approve ${form.label} only if the numbers match.")
+        Text(it.verificationCode, style = MaterialTheme.typography.headlineLarge)
+        val end =
+            java.time.Instant
+                .parse(it.expiresAt)
+                .atZone(java.time.ZoneId.systemDefault())
+        Text("Request expires ${end.toLocalTime().withNano(0)}")
+    }
+    ui.error?.let { ConnectionError(it) }
+    if (ui.canRetryPairing) {
+        Button(retry, enabled = !ui.busy) { Text(if (ui.approval == null) "Retry saved connection" else "I’ve approved") }
+    }
+    if (ui.temporaryAvailable) {
+        Button(temporary, enabled = !ui.busy) { Text("Use a temporary connection") }
+    }
+    TextButton(forget, enabled = !ui.busy) {
+        Text(
+            when {
+                ui.approval != null || ui.temporaryAvailable -> "Cancel"
+                ui.trusted -> "Sign out and forget this device"
+                else -> "Forget saved connection"
+            },
+        )
+    }
 }

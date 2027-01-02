@@ -67,7 +67,11 @@ class SessionIndexUiTest {
         val service =
             HttpWorkspace { path, body ->
                 when (path) {
-                    "code/capabilities" -> CodeReply(200, """{"enabled":true,"version":1,"canReview":true,"projects":true,"archive":true}""")
+                    "code/capabilities" ->
+                        CodeReply(
+                            200,
+                            """{"enabled":true,"version":1,"canReview":true,"projects":true,"archive":true}""",
+                        )
                     "code/sessions" -> CodeReply(200, """{"sessions":[${rows.joinToString()}]}""")
                     "code/projects" -> {
                         if (body != null) {

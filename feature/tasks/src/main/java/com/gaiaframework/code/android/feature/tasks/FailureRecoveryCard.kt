@@ -62,27 +62,37 @@ internal fun FailureRecoveryCard(
                     OutlinedButton(focus, enabled = !ui.busy) { Text("Continue") }
                 }
             }
-            val catalog = ui.projects ?: return@Column
-            task.acknowledgment(access, catalog)?.let { change ->
-                val explanation =
-                    if (change.acknowledged) {
-                        "Clear this alert and keep the task in Recent. The failure stays in history."
-                    } else {
-                        "Alert cleared. The failure remains in history."
-                    }
-                Text(explanation, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                TextButton({ navigation.project(catalog, change) }, enabled = !ui.busy) {
-                    Text(if (change.acknowledged) "Acknowledge failure" else "Undo acknowledgment")
-                }
+            FailureOrganization(ui, task, navigation)
+        }
+    }
+}
+
+@Composable
+private fun FailureOrganization(
+    ui: WorkbenchState,
+    task: CodeSession,
+    navigation: NavigationActions,
+) {
+    val access = ui.access ?: return
+    val catalog = ui.projects ?: return
+    task.acknowledgment(access, catalog)?.let { change ->
+        val explanation =
+            if (change.acknowledged) {
+                "Clear this alert and keep the task in Recent. The failure stays in history."
+            } else {
+                "Alert cleared. The failure remains in history."
             }
-            if (access.archive && !task.active) {
-                val archive = !catalog.archived(task)
-                TextButton({
-                    navigation.project(catalog, ProjectChange.Archive(task, archive))
-                }, enabled = !ui.busy && !ui.dirty && ui.shell == null) {
-                    Text(if (archive) "Archive session" else "Restore session")
-                }
-            }
+        Text(explanation, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        TextButton({ navigation.project(catalog, change) }, enabled = !ui.busy) {
+            Text(if (change.acknowledged) "Acknowledge failure" else "Undo acknowledgment")
+        }
+    }
+    if (access.archive && !task.active) {
+        val archive = !catalog.archived(task)
+        TextButton({
+            navigation.project(catalog, ProjectChange.Archive(task, archive))
+        }, enabled = !ui.busy && !ui.dirty && ui.shell == null) {
+            Text(if (archive) "Archive session" else "Restore session")
         }
     }
 }

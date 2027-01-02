@@ -100,18 +100,7 @@ internal fun SpeechSettings(
             Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Section("Account") {
-                Text(catalog?.account?.takeIf { it.isNotBlank() } ?: "Paired with GAIA", style = MaterialTheme.typography.titleMedium)
-                Caption(server.removeSuffix("/api/v1/"))
-                if (trusted) {
-                    Caption("Trusted device · Manage access in GAIA Assistant → Code → Pair → Paired devices.")
-                } else if (expiresAt != null) {
-                    val format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
-                    Caption("Temporary pairing · Current access ends ${format.format(expiresAt)}.")
-                }
-                if (repositories != null) TextButton(repositories) { Text("GitHub repositories") }
-                GitHubSettings(server)
-            }
+            AccountSettings(server, catalog?.account, trusted, expiresAt, repositories)
             Section("Appearance") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (mode in Appearance.entries) {
@@ -291,5 +280,27 @@ private fun <T> Selector(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun AccountSettings(
+    server: String,
+    account: String?,
+    trusted: Boolean,
+    expiresAt: Instant?,
+    repositories: (() -> Unit)?,
+) {
+    Section("Account") {
+        Text(account?.takeIf { it.isNotBlank() } ?: "Paired with GAIA", style = MaterialTheme.typography.titleMedium)
+        Caption(server.removeSuffix("/api/v1/"))
+        if (trusted) {
+            Caption("Trusted device · Manage access in GAIA Assistant → Code → Pair → Paired devices.")
+        } else if (expiresAt != null) {
+            val format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
+            Caption("Temporary pairing · Current access ends ${format.format(expiresAt)}.")
+        }
+        if (repositories != null) TextButton(repositories) { Text("GitHub repositories") }
+        GitHubSettings(server)
     }
 }

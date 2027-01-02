@@ -8,6 +8,7 @@ import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ReviewScope
 import com.gaiaframework.code.RevisionRange
+import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.RestoreDecision
 import com.gaiaframework.code.android.feature.session.SessionStore
@@ -19,27 +20,11 @@ class ReviewActions internal constructor(
 
     fun decide(decision: CodeDecision) {
         val service = store.api ?: return
-        if (store.ui.selected != decision.session ||
-            store.ui.scope != ReviewScope.BRANCH ||
-            !store.ui.reviewActionsEnabled ||
-            store.ui.range != null
-        ) {
-            return
-        }
-        if (!store.ui.checkout.allows(decision.action)) return
-        if (!decision.action.canConfirm(decision.session, store.ui.access ?: return)) return
+        if (!canSubmit(decision)) return
         val recovery = decision.action == CodeAction.RERUN && decision.session.state == "failed"
         if (recovery && (!store.ui.verified || store.ui.reconnecting)) return
         store.once {
-            if (recovery) {
-                val fresh = service.sessions.checkout(decision.session, store.ui.access)
-                if (store.api !== service || store.ui.selected != decision.session) return@once
-                if (fresh != Checkout.CURRENT) {
-                    store.ui =
-                        store.ui.copy(checkout = fresh, error = "Refresh the checkout and inspect the current changes before trying again.")
-                    return@once
-                }
-            }
+            if (recovery && !checkoutCurrent(service, decision.session)) return@once
             val result =
                 try {
                     service.sessions.submit(CodeCommand.Review(decision))
@@ -49,6 +34,28 @@ class ReviewActions internal constructor(
                 }
             if (store.api === service) store.update(result)
         }
+    }
+
+    private fun canSubmit(decision: CodeDecision): Boolean {
+        val ui = store.ui
+        val access = ui.access ?: return false
+        return ui.selected == decision.session &&
+            ui.scope == ReviewScope.BRANCH &&
+            ui.reviewActionsEnabled &&
+            ui.range == null &&
+            ui.checkout.allows(decision.action) &&
+            decision.action.canConfirm(decision.session, access)
+    }
+
+    private suspend fun checkoutCurrent(
+        service: WorkspaceRepository,
+        task: CodeSession,
+    ): Boolean {
+        val fresh = service.sessions.checkout(task, store.ui.access)
+        if (store.api !== service || store.ui.selected != task) return false
+        if (fresh == Checkout.CURRENT) return true
+        store.ui = store.ui.copy(checkout = fresh, error = "Refresh the checkout and inspect the current changes before trying again.")
+        return false
     }
 
     fun range(range: RevisionRange) {

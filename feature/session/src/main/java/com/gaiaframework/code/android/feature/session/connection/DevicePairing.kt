@@ -219,25 +219,26 @@ internal class DevicePairing(
         }
         if (store.ui.busy || refresh?.isActive == true || now.plusSeconds(300) < end || retryAfter?.let { now < it } == true) return
         if (!recentInput()) return
-        refresh =
-            store.scope.launch {
-                try {
-                    connection.grant(true)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    if (connection != latest) return@launch
-                    if (error is RemovedDevice ||
-                        error is DeviceKeyLost ||
-                        error is DeviceLocked ||
-                        (error as? CodeFailure)?.status == 403
-                    ) {
-                        interrupted(error)
-                    } else {
-                        retryAfter = store.now().plusSeconds(30)
-                    }
-                }
+        refresh = store.scope.launch { renew(connection) }
+    }
+
+    private suspend fun renew(connection: TrustedConnection) {
+        try {
+            connection.grant(true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (connection != latest) return
+            if (error is RemovedDevice ||
+                error is DeviceKeyLost ||
+                error is DeviceLocked ||
+                (error as? CodeFailure)?.status == 403
+            ) {
+                interrupted(error)
+            } else {
+                retryAfter = store.now().plusSeconds(30)
             }
+        }
     }
 
     private fun reset() {

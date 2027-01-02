@@ -110,25 +110,7 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
             item { SessionSearch(filter, model) }
         }
         if (catalog != null) item { ProjectBar(catalog, current, model, !ui.busy) { model.filter(filter.copy(projectId = it)) } }
-        if (canArchive || overview.hasFilters || status != SessionFilter.ALL) {
-            item {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!filter.archived || !canArchive) {
-                        StatusFilters(overview, status) {
-                            focus.clearFocus()
-                            model.filterStatus(it)
-                        }
-                    }
-                    if (canArchive) {
-                        FilterChip(
-                            filter.archived,
-                            { model.filter(filter.copy(archived = !filter.archived)) },
-                            label = { Text("Archived · ${index.archivedCount}") },
-                        )
-                    }
-                }
-            }
-        }
+        sessionFilters(ui, model, overview, index, canArchive)
         if (ui.sidebarStale) item { Caption("Session list may be out of date. Retrying…") }
         if (!enabled &&
             !ui.busy
@@ -314,12 +296,12 @@ private fun LazyListScope.sessionRows(
             approval -> "Approval needed"
             reply -> "Reply needed"
             session.compaction?.state == "compacting" -> "Compacting context…"
-            else -> taskStatusLabel(session.state)
+            else -> session.taskStatus()
         }
     val colors = MaterialTheme.colorScheme
     val color =
         when {
-            session.state == "failed" || session.state == "blocked" -> colors.error
+            session.state == "failed" || session.state == "blocked" || session.checkFailed -> colors.error
             session.active || approval || reply -> colors.primary
             else -> colors.onSurfaceVariant
         }
@@ -365,5 +347,36 @@ private fun LazyListScope.sessionRows(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+private fun LazyListScope.sessionFilters(
+    ui: WorkbenchState,
+    model: NavigationActions,
+    overview: SessionOverview,
+    index: SessionIndex,
+    canArchive: Boolean,
+) {
+    val filter = ui.browser
+    val status = ui.sessionFilter
+    if (canArchive || overview.hasFilters || status != SessionFilter.ALL) {
+        item {
+            val focus = LocalFocusManager.current
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!filter.archived || !canArchive) {
+                    StatusFilters(overview, status) {
+                        focus.clearFocus()
+                        model.filterStatus(it)
+                    }
+                }
+                if (canArchive) {
+                    FilterChip(
+                        filter.archived,
+                        { model.filter(filter.copy(archived = !filter.archived)) },
+                        label = { Text("Archived · ${index.archivedCount}") },
+                    )
+                }
+            }
+        }
     }
 }

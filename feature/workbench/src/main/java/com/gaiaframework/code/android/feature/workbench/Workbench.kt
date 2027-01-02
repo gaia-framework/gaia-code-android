@@ -221,9 +221,7 @@ import java.time.format.FormatStyle
     }
     ui.repositories?.let { GitHubRepositories(it, ui, model.tasks) }
     if (exit) {
-        val detail = "This revokes the pairing and removes local file drafts."
-        val title = if (ui.trusted) "Sign out and forget this device?" else "Disconnect from GAIA Code?"
-        Confirm(title, "$detail Server tasks will continue.", if (ui.trusted) "Sign out" else "Disconnect", { exit = false }, disconnect)
+        SignOutConfirmation(ui.trusted, { exit = false }, disconnect)
     }
     if (closeShell) {
         CloseTerminal(
@@ -643,4 +641,15 @@ private fun CloseTerminal(
         dismiss,
         close,
     )
+}
+
+@Composable
+private fun SignOutConfirmation(
+    trusted: Boolean,
+    dismiss: () -> Unit,
+    disconnect: () -> Unit,
+) {
+    val detail = "This revokes the pairing and removes local drafts."
+    val title = if (trusted) "Sign out and forget this device?" else "Disconnect from GAIA Code?"
+    Confirm(title, "$detail Server tasks will continue.", if (trusted) "Sign out" else "Disconnect", dismiss, disconnect)
 }

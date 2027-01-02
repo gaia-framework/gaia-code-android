@@ -49,6 +49,7 @@ class RepositoryItemTest {
         val api = rows.last()
         assertEquals("2 files", api.diff)
         assertEquals("Checks failed", api.results)
+        assertEquals("Review", api.status)
         assertTrue(api.alert)
         assertTrue(api.matches("studio"))
         assertTrue(api.matches("Calendar"))

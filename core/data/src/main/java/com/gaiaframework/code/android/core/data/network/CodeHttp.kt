@@ -182,6 +182,12 @@ class CodeHttp(
         return call
     }
 
+    private fun Response.reply(): CodeReply {
+        if (code == 403 && verificationRequired(this)) throw VerificationRequired()
+        if (code == 503) onUnavailable?.invoke(classifyUnavailable(this))
+        return CodeReply(code, if (isSuccessful) body.string() else "")
+    }
+
     override suspend fun exchange(
         relativePath: String,
         jsonBody: String?,
@@ -203,12 +209,7 @@ class CodeHttp(
                         response: Response,
                     ) {
                         try {
-                            response.use {
-                                if (it.code == 403 && verificationRequired(it)) throw VerificationRequired()
-                                if (it.code == 503) onUnavailable?.invoke(classifyUnavailable(it))
-                                val body = if (it.isSuccessful) it.body.string() else ""
-                                c.resume(CodeReply(it.code, body))
-                            }
+                            response.use { c.resume(it.reply()) }
                         } catch (error: IOException) {
                             c.resumeWithException(error)
                         }
