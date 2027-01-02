@@ -79,7 +79,7 @@ import com.gaiaframework.code.android.feature.tasks.questions.ToolApprovalCard
 ) {
     val stopping = session.state == "stopping" || ui.stopState == StopState.REQUESTED
     val request = ui.proposal?.takeUnless { stopping }
-    val question = session.question?.takeIf { !stopping && ui.access?.questions == true }
+    val question = session.openQuestion?.takeIf { !stopping && ui.access?.questions == true }
     var viewingQuestion by remember(session.id, request?.id, question?.id) { mutableStateOf(false) }
     val showApproval = request != null && (question == null || !viewingQuestion)
     val queued = session.queuedPrompt?.takeUnless { stopping }

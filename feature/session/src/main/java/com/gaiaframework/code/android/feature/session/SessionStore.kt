@@ -3,14 +3,19 @@ package com.gaiaframework.code.android.feature.session
 import com.gaiaframework.code.Checkout
 import com.gaiaframework.code.CodeFailure
 import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.android.core.domain.DeviceKeyLost
+import com.gaiaframework.code.android.core.domain.DeviceLocked
 import com.gaiaframework.code.android.core.domain.GrantVault
 import com.gaiaframework.code.android.core.domain.SpeechDevice
+import com.gaiaframework.code.android.core.domain.VerificationRequired
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.core.model.DebugLaunch
 import com.gaiaframework.code.android.feature.session.agents.AgentInspector
 import com.gaiaframework.code.android.feature.session.browser.BrowserController
 import com.gaiaframework.code.android.feature.session.connection.PairingLifetime
 import com.gaiaframework.code.android.feature.session.connection.RECONNECT
+import com.gaiaframework.code.android.feature.session.connection.RemovedDevice
+import com.gaiaframework.code.android.feature.session.conversation.FollowUpRecovery
 import com.gaiaframework.code.android.feature.session.conversation.QuestionDrafts
 import com.gaiaframework.code.android.feature.session.conversation.QuestionRecovery
 import com.gaiaframework.code.android.feature.session.conversation.TurnHistory
@@ -29,7 +34,7 @@ import java.time.Instant
 /** Main-thread owner of the authenticated workspace and its one mutation at a time. */
 internal class SessionStore(
     val scope: CoroutineScope,
-    now: () -> Instant = Instant::now,
+    val now: () -> Instant = Instant::now,
     device: SpeechDevice? = null,
 ) {
     val turns = TurnHistory(this)
@@ -66,13 +71,14 @@ internal class SessionStore(
                 browser.updateCard(v.selected?.browserActivity.takeIf { v.canBrowse })
             }
             value.value = v.revealPanel()
+            if (!changedTask && previous.taskDraft != v.taskDraft) followUps.changed()
             if (previous.selected !== v.selected) agents.sync()
             if (!changedTask && previous.questionDrafts != null && previous.questionDrafts.groupId != v.questionDrafts?.groupId) {
                 previous.draftTarget?.let(answers::remove)
             }
         }
 
-    // Keep unsent follow-ups in this pairing only. Permissions and one-turn overrides never travel with them.
+    // The in-memory cache also handles temporary sessions and attachments. Only trusted text may be sealed.
     private data class DraftOwner(
         val sessionId: String,
         val targetId: String?,
@@ -110,15 +116,24 @@ internal class SessionStore(
     var generation = 0L
     val drafts = DraftRecovery(this)
     val answers = QuestionRecovery(this)
+    val followUps = FollowUpRecovery(this)
     val launches = mutableMapOf<String, DebugLaunch>()
 
-    fun clear(message: String? = null) {
+    var trustFailure: ((Exception) -> Unit)? = null
+
+    fun clear(
+        message: String? = null,
+        forget: Boolean = true,
+    ) {
         generation++
         speech?.clear()
         drafts.cancel()
         launches.clear()
         pendingSelection = null
-        vault?.forget()
+        if (forget) {
+            followUps.cancel()
+            vault?.forget()
+        }
         lifetime.cancel()
         operation?.cancel()
         fileRead?.cancel()
@@ -149,6 +164,11 @@ internal class SessionStore(
 
     fun handle(e: Exception) {
         val status = (e as? CodeFailure)?.status
+        val deviceError = e is RemovedDevice || e is VerificationRequired || e is DeviceKeyLost || e is DeviceLocked
+        if (ui.trusted && (deviceError || status == 401 || status == 403)) {
+            trustFailure?.invoke(e)
+            return
+        }
         if (status == 401) {
             clear(
                 if (ui.access == null) {
@@ -195,6 +215,7 @@ internal class SessionStore(
         WorkbenchState(
             access = ui.access,
             pairingEnds = ui.pairingEnds,
+            trusted = ui.trusted,
             server = ui.server,
             sessions = ui.sessions,
             projects = ui.projects,

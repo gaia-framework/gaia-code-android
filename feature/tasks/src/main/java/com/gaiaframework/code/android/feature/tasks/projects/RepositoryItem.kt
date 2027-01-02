@@ -22,6 +22,7 @@ internal class RepositoryItem(
         when {
             needsInput -> "Needs you"
             saved -> "Saved review · Refresh to verify"
+            state == "review" && failed -> "Review"
             else -> taskStatusLabel(state)
         }
     val diff =
@@ -54,7 +55,7 @@ internal fun CodeSession.repositoryRows(verified: Boolean): List<RepositoryItem>
                 host,
                 branch,
                 state,
-                question != null || approval != null,
+                openQuestion != null || openApproval != null,
                 snapshot?.files?.size,
                 snapshot?.checks?.map { it.status }.orEmpty(),
                 snapshot != null && (snapshot.truncated || snapshot.files.isEmpty() && snapshot.diff.isNotBlank()),
@@ -68,7 +69,7 @@ internal fun CodeSession.repositoryRows(verified: Boolean): List<RepositoryItem>
                     task.host,
                     task.branch,
                     task.state,
-                    task.needsInput,
+                    task.needsInput && task.state in setOf("running", "review"),
                     task.changedFiles,
                     task.checks,
                     task.truncated,

@@ -48,6 +48,17 @@ class PairingTest {
 
     private val server get() = "http://127.0.0.1:" + args.getString("authPort") + "/api/v1/"
 
+    private fun connected(ui: WorkbenchState): Boolean {
+        val access = ui.access ?: return false
+        return if (args.getString("reviewOnly") ==
+            "true"
+        ) {
+            access.supported && access.canReview && !access.interactive
+        } else {
+            access.interactive
+        }
+    }
+
     private fun connect(keep: Boolean) {
         compose.onNodeWithText("Server URL").performScrollTo().performTextReplacement(server)
         compose.onNodeWithText("Pairing code").performScrollTo().performTextInput(requireNotNull(args.getString("nonce")))
@@ -58,7 +69,7 @@ class PairingTest {
             compose.onAllNodesWithText("Connect").fetchSemanticsNodes().size == 1
         }
         compose.onNodeWithText("Connect").performScrollTo().performClick()
-        waitFor { it.access?.interactive == true }
+        waitFor(::connected)
         Assert.assertEquals(keep, store.present)
         Assert.assertNull(model.state.value.error)
     }
@@ -127,13 +138,13 @@ class PairingTest {
         )
         Assert.assertTrue(store.present)
         compose.onNodeWithText("Retry saved connection").performScrollTo().performClick()
-        waitFor { it.access?.interactive == true }
+        waitFor(::connected)
         Assert.assertTrue(store.present)
     }
 
     @Test fun reopen() {
         initialize()
-        waitFor { it.access?.interactive == true }
+        waitFor(::connected)
         Assert.assertEquals(server, model.state.value.server)
         Assert.assertTrue(store.present)
         Assert.assertNull(model.state.value.shell)

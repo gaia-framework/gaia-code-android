@@ -326,7 +326,7 @@ diff --git a/both.md b/both.md
             val ui = studio.state.collectAsState().value
             AppTheme { Workbench(ui, studio) {} }
         }
-        compose.onNodeWithText("Local Agent offline", substring = true).assertExists()
+        compose.onNodeWithText("Local Agent offline. Reconnect it to verify the saved review.").assertExists()
         offline = false
         compose.runOnIdle { studio.navigation.refresh() }
         compose.onNodeWithText("Local Agent offline", substring = true).assertDoesNotExist()

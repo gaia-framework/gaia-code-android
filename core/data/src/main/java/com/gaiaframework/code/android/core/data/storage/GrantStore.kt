@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.gaiaframework.code.android.core.domain.DeviceVault
 import com.gaiaframework.code.android.core.domain.GrantVault
 import com.gaiaframework.code.android.core.model.DebugLaunch
 import com.gaiaframework.code.android.core.model.DraftTarget
@@ -27,14 +28,16 @@ private const val GRANT = "sealed_grant"
 private const val VALIDITY = "sealed_grant_validity"
 private const val DRAFT = "sealed_editor.v1."
 private const val DRAFT_FILES = "sealed_editor.v2."
+private const val FOLLOW_UP = "sealed_follow_up.v1."
 private const val ANSWERS = "sealed_questions.v1."
 private const val DEBUG = "sealed_debug."
 private const val IV_SIZE = 12
 private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
-/** Only a paired Code bearer may resume. The exact server origin and API path are authenticated. */
+/** A saved pairing is either a legacy expiring bearer or a server-bound device-key reference, never both. */
 class GrantStore(
     private val preferences: SharedPreferences,
+    locked: () -> Boolean = { false },
 ) : GrantVault {
     override val server get() = preferences.getString("server", null).orEmpty()
     override val selected get() = preferences.getString("selected", null)
@@ -50,10 +53,16 @@ class GrantStore(
             .apply()
     }
 
-    override val present get() = preferences.contains(GRANT)
+    private val trusted = AndroidDeviceVault(preferences, locked)
+    override val device: DeviceVault get() = trusted
+
+    private fun binding() = trusted.binding ?: preferences.getString(GRANT, null)
+
+    override val present get() = binding() != null
 
     private fun cipherKey(create: Boolean): SecretKey {
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (trusted.enrolled) return requireNotNull(keys.getKey(DEVICE_DRAFT_KEY, null) as? SecretKey)
         (keys.getKey(KEY, null) as? SecretKey)?.let { return it }
         require(create)
         val spec =
@@ -75,6 +84,7 @@ class GrantStore(
     ) {
         val value =
             withContext(Dispatchers.IO) {
+                check(!trusted.enrolled)
                 checkCodeGrant(grant)
                 val cipher = Cipher.getInstance(TRANSFORMATION)
                 cipher.init(Cipher.ENCRYPT_MODE, cipherKey(true))
@@ -151,12 +161,19 @@ class GrantStore(
             }
         }
 
+    private fun launchBinding(task: String): ByteArray =
+        if (trusted.enrolled) {
+            Json.encodeToString(listOf(DEBUG, server, binding(), task)).encodeToByteArray()
+        } else {
+            "$server\u0000$task".encodeToByteArray()
+        }
+
     override suspend fun rememberLaunch(
         task: String,
         launch: DebugLaunch,
     ) {
-        val grant = preferences.getString(GRANT, null) ?: return
-        val aad = "$server\u0000$task".encodeToByteArray()
+        val grant = binding() ?: return
+        val aad = launchBinding(task)
         val encoded =
             withContext(Dispatchers.IO) {
                 val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -170,7 +187,7 @@ class GrantStore(
                     plain.fill(0)
                 }
             }
-        if (preferences.getString(GRANT, null) == grant) {
+        if (binding() == grant) {
             preferences.edit().putString(DEBUG + task, encoded).apply()
         }
     }
@@ -178,7 +195,7 @@ class GrantStore(
     override suspend fun savedLaunch(task: String): DebugLaunch? {
         if (!present) return null
         val encoded = preferences.getString(DEBUG + task, null) ?: return null
-        val aad = "$server\u0000$task".encodeToByteArray()
+        val aad = launchBinding(task)
         return withContext(Dispatchers.IO) {
             val bytes = Base64.decode(encoded, Base64.NO_WRAP)
             require(bytes.size > IV_SIZE)
@@ -242,23 +259,47 @@ class GrantStore(
         target: DraftTarget,
         draft: QuestionDraft?,
     ) {
-        val grant = requireNotNull(preferences.getString(GRANT, null))
+        val grant = requireNotNull(binding())
         require(target.server == server)
         val encoded = draft?.let { sealDraft(it, additionalData(target, grant, ANSWERS)) }
-        check(target.server == server && preferences.getString(GRANT, null) == grant)
+        check(target.server == server && binding() == grant)
         preferences.edit().putString(ANSWERS + target.task, encoded).apply()
         withContext(Dispatchers.IO) { check(preferences.edit().commit()) }
     }
 
     override suspend fun readAnswers(target: DraftTarget): QuestionDraft? {
         if (target.server != server) return null
-        val grant = preferences.getString(GRANT, null) ?: return null
+        val grant = binding() ?: return null
         val encoded = preferences.getString(ANSWERS + target.task, null) ?: return null
         val draft =
             withContext(Dispatchers.IO) {
                 openDraft<QuestionDraft>(encoded, cipherKey(false), additionalData(target, grant, ANSWERS))
             }
-        return draft.takeIf { target.server == server && preferences.getString(GRANT, null) == grant }
+        return draft.takeIf { target.server == server && binding() == grant }
+    }
+
+    // Follow-up recovery is opt-in through enrollment. Never promote temporary drafts or store a request ID.
+    override suspend fun saveFollowUp(
+        target: DraftTarget,
+        text: String?,
+    ) {
+        val identity = requireNotNull(trusted.binding)
+        require(target.server == server)
+        val sealed = text?.let { sealDraft(it, additionalData(target, identity, FOLLOW_UP)) }
+        check(target.server == server && trusted.binding == identity)
+        preferences.edit().putString(FOLLOW_UP + target.task, sealed).apply()
+        withContext(Dispatchers.IO) { check(preferences.edit().commit()) }
+    }
+
+    override suspend fun readFollowUp(target: DraftTarget): String? {
+        val identity = trusted.binding ?: return null
+        if (target.server != server) return null
+        val sealed = preferences.getString(FOLLOW_UP + target.task, null) ?: return null
+        val text =
+            withContext(Dispatchers.IO) {
+                openDraft<String>(sealed, cipherKey(false), additionalData(target, identity, FOLLOW_UP))
+            }
+        return text.takeIf { target.server == server && trusted.binding == identity }
     }
 
     // Keep filenames inside the sealed records. Random slots also let a legacy
@@ -273,20 +314,20 @@ class GrantStore(
         path: String,
         draft: EditorDraft?,
     ) {
-        val grant = requireNotNull(preferences.getString(GRANT, null))
+        val grant = requireNotNull(binding())
         require(target.server == server && (draft == null || draft.path == path))
         if (indexedTarget != target) readDrafts(target)
         val slot = slots[path] ?: if (draft == null) return else prefix(target) + UUID.randomUUID()
         val sealed = draft?.let { sealDraft(it, additionalData(target, grant)) }
         // Check again after encryption on the same dispatcher as forget().
-        check(server == target.server && preferences.getString(GRANT, null) == grant && indexedTarget == target)
+        check(server == target.server && binding() == grant && indexedTarget == target)
         if (draft == null) slots.remove(path) else slots[path] = slot
         preferences.edit().putString(slot, sealed).apply()
         withContext(Dispatchers.IO) { check(preferences.edit().commit()) }
     }
 
     override suspend fun readDrafts(target: DraftTarget): List<EditorDraft> {
-        val grant = preferences.getString(GRANT, null) ?: return emptyList()
+        val grant = binding() ?: return emptyList()
         if (target.server != server) return emptyList()
         val records =
             withContext(Dispatchers.IO) {
@@ -298,7 +339,7 @@ class GrantStore(
                 val aad = additionalData(target, grant)
                 entries.mapValues { (_, value) -> openDraft<EditorDraft>(value as String, key, aad) }
             }
-        if (target.server != server || preferences.getString(GRANT, null) != grant) return emptyList()
+        if (target.server != server || binding() != grant) return emptyList()
         val index = records.entries.associate { (slot, draft) -> draft.path to slot }
         check(index.size == records.size)
         slots.clear()
@@ -312,12 +353,17 @@ class GrantStore(
         indexedTarget = null
         val editor = preferences.edit()
         preferences.all.keys
-            .filter { it.startsWith(DEBUG) || it.startsWith(DRAFT) || it.startsWith(DRAFT_FILES) || it.startsWith(ANSWERS) }
-            .forEach(editor::remove)
+            .filter {
+                it.startsWith(FOLLOW_UP) ||
+                    it.startsWith(DEBUG) ||
+                    it.startsWith(DRAFT) ||
+                    it.startsWith(DRAFT_FILES) ||
+                    it.startsWith(ANSWERS)
+            }.forEach(editor::remove)
         editor
             .remove(GRANT)
             .remove(VALIDITY)
             .remove("selected")
-            .apply()
+        if (trusted.enrolled) trusted.forget(editor) else editor.apply()
     }
 }

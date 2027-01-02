@@ -64,6 +64,7 @@ import com.gaiaframework.code.android.feature.session.review.ReviewActions
             Caption("Saved revision " + report.revision.take(10))
             val guidance =
                 when {
+                    task.checkConfigured == false -> "No check configured."
                     ui.checkout == Checkout.CHANGED && !permitted -> "These results are out of date. This session cannot run checks."
                     ui.checkout == Checkout.CHANGED && !branch -> "Open Changes → Branch to run checks on the current checkout."
                     ui.checkout == Checkout.CHANGED -> "Files have changed since this review. Run checks on the current checkout."

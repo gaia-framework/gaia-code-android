@@ -606,7 +606,12 @@ class TaskActions internal constructor(
         val service = store.api ?: return
         val s = store.ui.selected ?: return
         if (displayed != null && displayed != s) return
-        if (store.ui.proposal != null || s.question != null && store.ui.access?.questions == true) return
+        if (store.ui.proposal != null ||
+            s.openQuestion != null &&
+            store.ui.access?.questions == true
+        ) {
+            return
+        }
         if (!s.resumable || store.ui.dirty || store.ui.shell != null || store.ui.taskDraft.isBlank()) return
         val prompt = store.ui.taskDraft.trim()
         val attachments = store.ui.attachments

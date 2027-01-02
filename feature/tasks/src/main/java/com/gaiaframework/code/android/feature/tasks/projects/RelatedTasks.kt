@@ -31,9 +31,16 @@ import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.WorkbenchState
 import com.gaiaframework.code.android.feature.session.checks.CheckOutcome
 import com.gaiaframework.code.android.feature.session.checks.CheckReport
+import com.gaiaframework.code.needsAttention
 
-private val RelatedTask.needsAttention
-    get() = needsInput || state == "blocked" || state == "failed" || "failed" in checks
+internal fun RelatedTask.needsAttention(ui: WorkbenchState): Boolean {
+    val task = ui.sessions.firstOrNull { it.id == id && it.targetId == targetId && it.version >= version }
+    if (task != null) return task.needsAttention(ui.projects, ui.access)
+    if (state in setOf("stopped", "stopping", "cancelled")) return false
+    val archived = ui.access?.archive == true && ui.projects?.item(id)?.archivedVersion == version
+    if (archived && state !in setOf("queued", "running")) return false
+    return needsInput || state == "blocked" || state == "failed" || "failed" in checks
+}
 
 private fun Int.files() = if (this == 1) "1 changed file" else "$this changed files"
 
@@ -52,7 +59,7 @@ internal fun RelatedTasks(
     val available = !ui.busy && !live
     OutlinedCard(Modifier.fillMaxWidth()) {
         if (tasks.isNotEmpty()) {
-            val attention = tasks.count { it.needsAttention }
+            val attention = tasks.count { it.needsAttention(ui) }
             val links = session.reviewedPullRequests().size
             val detail =
                 when {

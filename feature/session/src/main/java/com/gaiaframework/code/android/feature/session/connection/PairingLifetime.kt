@@ -19,6 +19,7 @@ internal class PairingLifetime(
     private val now: () -> Instant,
 ) {
     private var deadline: Instant? = null
+    val expiresAt get() = deadline
     private var renewAfter: Instant? = null
     private var expiry: Job? = null
     private var renewal: Job? = null

@@ -1,5 +1,12 @@
 package com.gaiaframework.code.android.feature.tasks.projects
 
+import com.gaiaframework.code.CodeSession
+import com.gaiaframework.code.rawAttention
+
+internal val CodeSession.checkFailed get() = state == "review" && rawAttention() == "failure"
+
+internal fun CodeSession.taskStatus() = if (checkFailed) "Checks failed" else taskStatusLabel(state)
+
 /** The agent has finished. Reviewing or publishing the changes is a separate action. */
 internal fun taskStatusLabel(state: String) =
     when (state) {
