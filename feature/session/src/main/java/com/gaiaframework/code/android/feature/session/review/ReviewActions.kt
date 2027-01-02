@@ -1,5 +1,7 @@
 package com.gaiaframework.code.android.feature.session.review
 
+import com.gaiaframework.code.Checkout
+import com.gaiaframework.code.CodeAction
 import com.gaiaframework.code.CodeCommand
 import com.gaiaframework.code.CodeDecision
 import com.gaiaframework.code.CodeFailure
@@ -26,7 +28,27 @@ class ReviewActions internal constructor(
         }
         if (!store.ui.checkout.allows(decision.action)) return
         if (!decision.action.canConfirm(decision.session, store.ui.access ?: return)) return
-        store.once { store.update(service.sessions.submit(CodeCommand.Review(decision))) }
+        val recovery = decision.action == CodeAction.RERUN && decision.session.state == "failed"
+        if (recovery && (!store.ui.verified || store.ui.reconnecting)) return
+        store.once {
+            if (recovery) {
+                val fresh = service.sessions.checkout(decision.session, store.ui.access)
+                if (store.api !== service || store.ui.selected != decision.session) return@once
+                if (fresh != Checkout.CURRENT) {
+                    store.ui =
+                        store.ui.copy(checkout = fresh, error = "Refresh the checkout and inspect the current changes before trying again.")
+                    return@once
+                }
+            }
+            val result =
+                try {
+                    service.sessions.submit(CodeCommand.Review(decision))
+                } catch (error: CodeFailure) {
+                    if (recovery && error.conflict) store.update(service.sessions.detail(decision.session.id))
+                    throw error
+                }
+            if (store.api === service) store.update(result)
+        }
     }
 
     fun range(range: RevisionRange) {

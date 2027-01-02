@@ -121,6 +121,30 @@ Passive updates preserve row order and keep the selected detail authoritative
 for its summary. A manual refresh restores server order. Background list
 errors leave the editor usable, but an access denial clears the pairing.
 
+### Session counts and recovery
+
+The session index deduplicates loaded pages by ID and highest version.
+Search and project scope apply before the split between inactive sessions
+with a matching archive version and the remaining sessions. Archived has
+a separate count and restore action. The All, Needs you, Ready for review,
+Active and Pinned chips use the same recent rows. A session with pending
+approval can be active and need attention at once. Grouping a child under
+its parent in Recent never removes it from its matching status filter.
+Linked tasks use current summaries and organization data for alerts.
+
+The initial list waits for archive metadata when supported. On failure it
+offers a retry. Later refreshes replace summaries and the project catalog
+together. Acknowledgment records the occurrence ID on the user's project
+assignment. It leaves the archive version and review evidence untouched.
+Conflicts refresh the latest state without repeating the write.
+
+The SDK gates failed verification retries on server support, review access,
+target, check evidence and revision. The client also checks current branch
+scope and checkout freshness. The check-only action carries the request
+ID, session version, revision and failure ID. A separate new turn requires
+an explicit send. Failed tasks stay ineligible for publication and batch
+review actions.
+
 ### Long histories
 
 The transcript is a lazy list keyed by absolute turn number. Starting near

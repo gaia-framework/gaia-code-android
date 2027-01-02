@@ -67,7 +67,7 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
     val focus = LocalFocusManager.current
     val filter = ui.browser
     val catalog = ui.projects
-    val canArchive = ui.access?.archive == true && catalog != null
+    val canArchive = ui.access?.archive == true
     val current = catalog?.projects?.find { it.id == filter.projectId }
     val enabled = !ui.busy && !ui.dirty && ui.shell == null
     val index = remember(filter, ui.sessions, catalog, canArchive) { SessionIndex(ui.sessions, catalog, filter, canArchive) }
@@ -79,6 +79,13 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
         }
     LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val access = ui.access
+        if (canArchive && catalog == null) {
+            item {
+                Caption("Couldn’t verify archived sessions. Reload to show tasks and counts.")
+                TextButton({ model.refresh() }, enabled = !ui.busy) { Text("Retry loading sessions") }
+            }
+            return@LazyColumn
+        }
         if (access?.canStartSession == true) {
             item {
                 NewSessionButton(access.repositoryOptional, enabled) {
@@ -106,15 +113,17 @@ import com.gaiaframework.code.android.feature.tasks.composer.RepositoryIdentity
         if (canArchive || overview.hasFilters || status != SessionFilter.ALL) {
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatusFilters(overview, status) {
-                        focus.clearFocus()
-                        model.filterStatus(it)
+                    if (!filter.archived || !canArchive) {
+                        StatusFilters(overview, status) {
+                            focus.clearFocus()
+                            model.filterStatus(it)
+                        }
                     }
                     if (canArchive) {
                         FilterChip(
                             filter.archived,
                             { model.filter(filter.copy(archived = !filter.archived)) },
-                            label = { Text("Archived") },
+                            label = { Text("Archived · ${index.archivedCount}") },
                         )
                     }
                 }
@@ -248,6 +257,7 @@ private fun LazyListScope.sessionRows(
             when (status) {
                 SessionFilter.PINNED -> "No pinned sessions here."
                 SessionFilter.ATTENTION -> "Nothing needs your attention here."
+                SessionFilter.REVIEW -> "No sessions are ready for review here."
                 else -> "No active sessions here."
             },
         )
@@ -262,6 +272,10 @@ private fun LazyListScope.sessionRows(
 ) {
     fun toggle(status: SessionFilter) = onChange(if (selected == status) SessionFilter.ALL else status)
 
+    StatusChip("All sessions · ${overview.total}", selected == SessionFilter.ALL) { onChange(SessionFilter.ALL) }
+    if (overview.review > 0 || selected == SessionFilter.REVIEW) {
+        StatusChip("Ready for review · ${overview.review}", selected == SessionFilter.REVIEW) { toggle(SessionFilter.REVIEW) }
+    }
     if (overview.pinned > 0 || selected == SessionFilter.PINNED) {
         StatusChip("Pinned · ${overview.pinned}", selected == SessionFilter.PINNED) { toggle(SessionFilter.PINNED) }
     }

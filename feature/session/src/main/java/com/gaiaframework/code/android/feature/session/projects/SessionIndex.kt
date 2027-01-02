@@ -4,6 +4,7 @@ import com.gaiaframework.code.CodeProjects
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.SessionBrowser
 import com.gaiaframework.code.SessionGroup
+import com.gaiaframework.code.newestSessions
 
 /** A single timeline in server order, even when tasks belong to different projects. */
 class SessionIndex(
@@ -18,12 +19,14 @@ class SessionIndex(
     private val idPrefix = query.takeIf { it.length > 1 && it.startsWith('#') }?.drop(1)
     private val title = project?.name ?: if (canArchive && browser.archived) "Archived" else "Recent"
 
-    private val rows =
-        sessions.filter { session ->
-            val archived = canArchive && catalog?.archived(session) == true
+    private val scope =
+        sessions.newestSessions().filter { session ->
             val inScope = project == null || project.id == catalog?.item(session.id)?.projectId
-            archived == (canArchive && browser.archived) && inScope && matches(session)
+            (!canArchive || catalog != null) && inScope && matches(session)
         }
+    private val archived = scope.filter { canArchive && catalog?.archived(it) == true }
+    val archivedCount = archived.size
+    private val rows = if (canArchive && browser.archived) archived else scope.filterNot { canArchive && catalog?.archived(it) == true }
 
     val groups = if (rows.isEmpty()) emptyList() else listOf(SessionGroup(title, rows, project?.pinned == true))
 

@@ -175,7 +175,23 @@ class PairingActions internal constructor(
         val access = service.sessions.capabilities()
         if (!access.supported) throw CodeFailure(403)
         val sessions = service.sessions.sessions()
-        val projects = if (access.projects) service.sessions.projects() else null
+        val projects =
+            try {
+                if (access.projects) service.sessions.projects() else null
+            } catch (error: java.io.IOException) {
+                if (!access.archive || (error as? CodeFailure)?.denied == true) throw error
+                currentCoroutineContext().ensureActive()
+                store.api = service
+                store.ui =
+                    WorkbenchState(
+                        access = access,
+                        server = server,
+                        busy = store.ui.busy,
+                        sidebarStale = true,
+                        trusted = store.vault?.device?.enrolled == true,
+                    )
+                return
+            }
         val entry = sessions.singleOrNull { it.id == resume }?.takeUnless { access.archive && projects?.archived(it) == true }
         val task = entry?.let { service.resumeTask(it) }?.takeUnless { access.archive && projects?.archived(it) == true }
         val verified = task?.let { service.sessions.checkout(it, access) }

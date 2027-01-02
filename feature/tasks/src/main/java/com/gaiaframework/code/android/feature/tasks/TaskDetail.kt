@@ -74,6 +74,7 @@ import com.gaiaframework.code.android.feature.tasks.speech.callLines
 import com.gaiaframework.code.android.feature.tasks.speech.callRows
 import com.gaiaframework.code.android.feature.tasks.speech.liveStart
 import com.gaiaframework.code.canInspectCi
+import com.gaiaframework.code.failureDescription
 import com.gaiaframework.code.patches
 
 @Composable fun Task(
@@ -228,6 +229,11 @@ import com.gaiaframework.code.patches
             }
         }
         taskStatus(s, ui, review, onPanel)
+        s.failureDescription()?.let { description ->
+            item(key = "recovery-${s.id}") {
+                FailureRecoveryCard(s, description, ui, review, navigation, onPanel) { editor.requestFocus = true }
+            }
+        }
         if (ui.access?.canReview == true && (s.relatedTasks.isNotEmpty() || s.review != null && s.state == "review")) {
             item(key = "workspace-summary-${s.id}") {
                 RelatedTasks(s, ui, live, onPanel) { child, panel -> navigation.openRelated(s.id, child, panel) }

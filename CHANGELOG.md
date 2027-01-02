@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Inspect saved changes after an interrupted check. On supported servers,
+  retry just the check or acknowledge the failure and keep the session in
+  Recent. Continue opens the existing composer without sending anything.
+- Session counts and linked-task alerts now respect archived versions and
+  cleared failure alerts. Open Archived to find and restore a session.
+
 - On supported servers, choose **Stay signed in on this device** and approve
   the matching code in Assistant. Reconnect after restarts with Android
   Keystore and keep encrypted drafts through access-token rotation.

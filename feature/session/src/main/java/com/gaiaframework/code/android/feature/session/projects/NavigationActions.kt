@@ -8,6 +8,7 @@ import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ProjectChange
 import com.gaiaframework.code.RelatedTask
 import com.gaiaframework.code.SessionBrowser
+import com.gaiaframework.code.acknowledgment
 import com.gaiaframework.code.android.core.domain.WorkspaceRepository
 import com.gaiaframework.code.android.feature.session.Panel
 import com.gaiaframework.code.android.feature.session.SessionStore
@@ -235,6 +236,11 @@ class NavigationActions internal constructor(
     ) {
         val service = store.api ?: return
         if (store.ui.projects != catalog) return
+        if (change is ProjectChange.AcknowledgeFailure) {
+            val task = store.ui.sessions.singleOrNull { it.id == change.sessionId } ?: return
+            val expected = task.acknowledgment(store.ui.access, catalog) ?: return
+            if (expected.failureId != change.failureId || expected.acknowledged != change.acknowledged) return
+        }
         val archive = change as? ProjectChange.Archive
         if (archive != null && !canArchive(archive.session)) return
         store.once {
@@ -242,7 +248,10 @@ class NavigationActions internal constructor(
                 store.ui = store.ui.copy(projects = service.sessions.changeProjects(catalog.version, change))
                 if (archive?.archived == true && archive.session.id == store.ui.selected?.id) store.select(null)
             } catch (e: CodeFailure) {
-                if (e.conflict) store.ui = store.ui.copy(projects = service.sessions.projects())
+                if (e.conflict) {
+                    loadList(service)
+                    refreshSelection(service)
+                }
                 throw e
             }
         }
@@ -332,6 +341,7 @@ class NavigationActions internal constructor(
         val generation = store.generation
         val read = ++listRead
         val list = service.sessions.sessions()
+        val catalog = if (before.access?.projects == true) service.sessions.projects() else null
         if (read != listRead || generation != store.generation || store.api !== service || !canRefresh(before)) return
         val current = store.ui
         val selected = current.selected
@@ -344,6 +354,7 @@ class NavigationActions internal constructor(
         store.ui =
             current.copy(
                 sessions = sessions,
+                projects = catalog,
                 reconnecting = current.selected != null && current.reconnecting,
                 sidebarStale = false,
             )

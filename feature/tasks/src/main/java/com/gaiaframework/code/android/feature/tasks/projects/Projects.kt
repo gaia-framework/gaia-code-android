@@ -25,6 +25,7 @@ import com.gaiaframework.code.CodeProject
 import com.gaiaframework.code.CodeProjects
 import com.gaiaframework.code.CodeSession
 import com.gaiaframework.code.ProjectChange
+import com.gaiaframework.code.acknowledgment
 import com.gaiaframework.code.android.core.designsystem.Confirm
 import com.gaiaframework.code.android.core.designsystem.Tool
 import com.gaiaframework.code.android.feature.session.WorkbenchState
@@ -146,6 +147,12 @@ private fun ReviewMenuItem(
                     DropdownMenuItem({ Text("Move to project") }, {
                         menu = false
                         moving = true
+                    })
+                }
+                session.acknowledgment(ui.access, catalog)?.let { change ->
+                    DropdownMenuItem({ Text(if (change.acknowledged) "Acknowledge failure" else "Undo acknowledgment") }, {
+                        menu = false
+                        model.project(catalog, change)
                     })
                 }
                 if (ui.access?.archive == true && !session.active) {

@@ -17,6 +17,8 @@ import com.gaiaframework.code.android.core.designsystem.AppTheme
 import com.gaiaframework.code.android.feature.session.WorkbenchViewModel
 import com.gaiaframework.code.android.feature.workbench.Workbench
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -56,6 +58,52 @@ class SessionIndexUiTest {
     }
 
     private fun tap(text: String) = compose.onNodeWithText(text).performScrollTo().performClick()
+
+    @Test fun archivedBlockerRemainsRestorableAcrossRefreshAndAttentionFilter() {
+        val model = WorkbenchViewModel(HttpConnections)
+        val rows = listOf(session("one", "Fix reminders", "blocked"), session("two", "Change dates", "review"))
+        var archived = false
+        var version = 1
+        val service =
+            HttpWorkspace { path, body ->
+                when (path) {
+                    "code/capabilities" -> CodeReply(200, """{"enabled":true,"version":1,"canReview":true,"projects":true,"archive":true}""")
+                    "code/sessions" -> CodeReply(200, """{"sessions":[${rows.joinToString()}]}""")
+                    "code/projects" -> {
+                        if (body != null) {
+                            val change = JSONObject(body)
+                            assertEquals("one", change.getString("sessionId"))
+                            assertEquals(version++, change.getInt("version"))
+                            archived = change.getBoolean("archived")
+                        }
+                        val item = if (archived) """{"sessionId":"one","pinned":true,"archivedVersion":2}""" else ""
+                        CodeReply(200, """{"version":$version,"projects":[],"items":[$item]}""")
+                    }
+                    else -> error(path)
+                }
+            }
+        runBlocking { model.pairing.signIn(service, "local", null) }
+        compose.setContent {
+            val ui = model.state.collectAsState().value
+            AppTheme { Workbench(ui, model) {} }
+        }
+        tap("Needs you · 1")
+        compose.onNodeWithContentDescription("Organize session").performScrollTo().performClick()
+        compose.onNodeWithText("Archive session").performClick()
+        compose.onNodeWithText("Needs you · 0").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { model.navigation.refresh() }
+        compose.onNodeWithText("All sessions · 1").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Fix reminders").assertDoesNotExist()
+        tap("Archived · 1")
+        compose.onNodeWithText("Fix reminders").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Organize session").performScrollTo().performClick()
+        compose.onNodeWithText("Restore session").performClick()
+        tap("Archived · 0")
+        compose.onNodeWithText("All sessions · 2").performScrollTo().assertIsDisplayed()
+        tap("Needs you · 1")
+        compose.onNodeWithText("Fix reminders").performScrollTo().assertIsDisplayed()
+        assertEquals(3, version)
+    }
 
     @Test fun pinAttentionAndProjectSearchKeepOneEntryPerSession() {
         showSessions()

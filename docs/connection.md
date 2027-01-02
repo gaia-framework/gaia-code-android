@@ -96,6 +96,31 @@ save, shell command or approval. Pairing codes, pending decisions and
 terminal transcripts stay out of storage. Server work continues while
 the app is closed.
 
+## Recover a failed task
+
+Open a failed task to see which stage failed. **View changes** shows a
+saved diff when available. For a completed check, inspect the output
+before choosing **Rerun checks**. If the host could not finish verification,
+**Retry check** runs only the configured check against the saved revision.
+The server must support this action and confirm that the checkout is
+current. Reconnect and refresh after the host goes offline or the checkout
+changes. If the result is unknown, inspect activity before taking action.
+
+Choose **Continue** to focus the task's composer. Review your text before
+sending. Sending starts a new turn in this session. An unavailable checkout
+may require a new task.
+
+Choose **Acknowledge failure** on the card or in **Organize session** to
+clear this alert on your devices and keep the work in Recent. The failed
+status, check output, changes and history remain available. **Undo
+acknowledgment** restores the alert. A new failure, question, approval
+or blocker can still need attention.
+
+**Archive session** puts the current inactive version in Archived. Open
+**Archived** to find it under the current search and project, then choose
+**Restore session**. Newer versions reappear in Recent automatically.
+Older servers may offer fewer recovery actions.
+
 ## Resolve an interrupted submission
 
 While the app stays open, an unconfirmed new task keeps its instructions,

@@ -147,7 +147,7 @@ data class WorkbenchState(
     val canDecide get() = proposal != null && canRespond
     val canAnswer get() =
         access?.questions == true &&
-            selected?.question != null &&
+            selected?.openQuestion != null &&
             (selected.question?.items == null || (access.groupedQuestions && questionDrafts?.groupId == selected.question?.id)) &&
             canRespond
 
